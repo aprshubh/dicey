@@ -1,0 +1,199 @@
+name: Dicey CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/deploy.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dicey-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/dicey-backend
+
+jobs:
+  ci:
+    name: Type-check, test build and Docker build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Type-check
+        working-directory: server
+        run: npm run typecheck
+
+      - name: Build TypeScript
+        working-directory: server
+        run: npm run build
+
+      - name: Build Docker image (verification only)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          push: false
+          platforms: linux/amd64,linux/arm64
+          tags: dicey-backend:ci
+
+  publish:
+    name: Publish Docker image
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest
+
+      - name: Build and push multi-platform image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Oracle Cloud VM
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/oracle_key
+          chmod 600 ~/.ssh/oracle_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy container and verify health
+        env:
+          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
+          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+        run: |
+          set -eu
+          test -n "$SERVER_HOST"
+          test -n "$SERVER_USER"
+          test -n "$GHCR_USERNAME"
+          test -n "$GHCR_PULL_TOKEN"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dicey-backend:$IMAGE_TAG"
+
+          printf '%s' "$GHCR_PULL_TOKEN" | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "docker login ghcr.io -u '$GHCR_USERNAME' --password-stdin"
+
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "IMAGE='$IMAGE' bash -s" <<'REMOTE'
+          set -eu
+          test -f /opt/dicey/.env || {
+            echo "Missing /opt/dicey/.env; create it with production environment variables first."
+            exit 1
+          }
+
+          PREVIOUS_IMAGE=""
+          if docker container inspect dicey-backend >/dev/null 2>&1; then
+            PREVIOUS_IMAGE="$(docker inspect --format='{{.Config.Image}}' dicey-backend)"
+          fi
+
+          docker pull "$IMAGE"
+          docker rm -f dicey-backend >/dev/null 2>&1 || true
+          docker run -d \
+            --name dicey-backend \
+            --restart unless-stopped \
+            --env-file /opt/dicey/.env \
+            -p 10000:10000 \
+            "$IMAGE"
+
+          HEALTHY=0
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:10000/health >/dev/null; then
+              HEALTHY=1
+              break
+            fi
+            sleep 3
+          done
+
+          if [ "$HEALTHY" -eq 1 ]; then
+            echo "Deployment healthy: $IMAGE"
+            docker image prune -f >/dev/null 2>&1 || true
+            exit 0
+          fi
+
+          echo "New deployment failed health check."
+          docker logs --tail 100 dicey-backend || true
+          docker rm -f dicey-backend >/dev/null 2>&1 || true
+
+          if [ -n "$PREVIOUS_IMAGE" ]; then
+            echo "Rolling back to $PREVIOUS_IMAGE"
+            docker run -d \
+              --name dicey-backend \
+              --restart unless-stopped \
+              --env-file /opt/dicey/.env \
+              -p 10000:10000 \
+              "$PREVIOUS_IMAGE"
+          fi
+          exit 1
+          REMOTE
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/oracle_key
