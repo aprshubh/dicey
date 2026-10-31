@@ -1,0 +1,84 @@
+import { Router } from 'express';
+import authController from './auth.controller.js';
+import { authenticate } from './middlewares/authenticate.middleware.js';
+import { validate } from './middlewares/validate.middleware.js';
+import { rateLimiter } from './middlewares/rate-limiter.middleware.js';
+import {
+    registerSchema,
+    loginSchema,
+    refreshTokenSchema,
+    changePasswordSchema,
+    forgotPasswordSchema,
+    resetPasswordSchema,
+    updateProfileSchema,
+} from './auth.validator.js';
+
+const router = Router();
+
+// Public routes with rate limiting
+router.post(
+    '/register',
+    rateLimiter({ prefix: 'ratelimit:register', maxRequests: 10, windowSeconds: 3600 }),
+    validate(registerSchema),
+    authController.register
+);
+
+router.post(
+    '/login',
+    rateLimiter({ prefix: 'ratelimit:login', maxRequests: 5, windowSeconds: 900 }),
+    validate(loginSchema),
+    authController.login
+);
+
+router.post(
+    '/refresh-token',
+    validate(refreshTokenSchema),
+    authController.refreshToken
+);
+
+router.post(
+    '/logout',
+    authController.logout
+);
+
+router.post(
+    '/forgot-password',
+    rateLimiter({ prefix: 'ratelimit:forgot-password', maxRequests: 3, windowSeconds: 900 }),
+    validate(forgotPasswordSchema),
+    authController.forgotPassword
+);
+
+router.post(
+    '/reset-password',
+    validate(resetPasswordSchema),
+    authController.resetPassword
+);
+
+// Protected routes (require valid JWT access token)
+router.get(
+    '/me',
+    authenticate,
+    authController.getProfile
+);
+
+router.patch(
+    '/me',
+    authenticate,
+    validate(updateProfileSchema),
+    authController.updateProfile
+);
+
+router.post(
+    '/change-password',
+    authenticate,
+    validate(changePasswordSchema),
+    authController.changePassword
+);
+
+router.post(
+    '/logout-all',
+    authenticate,
+    authController.logoutAll
+);
+
+export default router;

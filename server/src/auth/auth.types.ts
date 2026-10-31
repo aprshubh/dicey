@@ -1,0 +1,66 @@
+import type { Request } from 'express';
+import type { Document, Types } from 'mongoose';
+
+export type UserRole = 'user' | 'admin' | 'moderator';
+
+export interface IUser {
+    _id: Types.ObjectId;
+    name: string;
+    email: string;
+    password?: string;
+    role: UserRole;
+    isActive: boolean;
+    isVerified: boolean;
+    lastLogin?: Date;
+    passwordChangedAt?: Date;
+    createdAt: Date;
+    updatedAt: Date;
+    comparePassword(candidatePassword: string): Promise<boolean>;
+}
+
+export type IUserDocument = IUser & Document<Types.ObjectId>;
+
+export interface IUserResponse {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+    isActive: boolean;
+    isVerified: boolean;
+    lastLogin?: Date;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface IJwtPayload {
+    userId: string;
+    email: string;
+    role: UserRole;
+    jti?: string;
+}
+
+export interface ITokenPair {
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: string;
+}
+
+export interface IRefreshTokenSession {
+    userId: string;
+    tokenId: string;
+    userAgent?: string;
+    ipAddress?: string;
+    createdAt: string;
+}
+
+export interface AuthenticatedRequest extends Request {
+    user?: IJwtPayload;
+}
+
+declare global {
+    namespace Express {
+        interface Request {
+            user?: IJwtPayload;
+        }
+    }
+}

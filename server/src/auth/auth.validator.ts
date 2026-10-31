@@ -1,0 +1,92 @@
+import { z } from 'zod';
+
+const passwordValidation = z
+    .string()
+    .min(8, 'Password must be at least 8 characters long')
+    .max(100, 'Password cannot exceed 100 characters')
+    .regex(
+        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`])/,
+        'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
+    );
+
+export const registerSchema = z.object({
+    body: z.object({
+        name: z
+            .string()
+            .trim()
+            .min(2, 'Name must be at least 2 characters long')
+            .max(50, 'Name cannot exceed 50 characters'),
+        email: z
+            .string()
+            .trim()
+            .toLowerCase()
+            .email('Please provide a valid email address'),
+        password: passwordValidation,
+    }),
+});
+
+export const loginSchema = z.object({
+    body: z.object({
+        email: z
+            .string()
+            .trim()
+            .toLowerCase()
+            .email('Please provide a valid email address'),
+        password: z.string().min(1, 'Password cannot be empty'),
+    }),
+});
+
+export const refreshTokenSchema = z.object({
+    body: z
+        .object({
+            refreshToken: z.string().optional(),
+        })
+        .optional(),
+});
+
+export const changePasswordSchema = z.object({
+    body: z
+        .object({
+            currentPassword: z.string().min(1, 'Current password is required'),
+            newPassword: passwordValidation,
+        })
+        .refine((data) => data.currentPassword !== data.newPassword, {
+            message: 'New password must be different from current password',
+            path: ['newPassword'],
+        }),
+});
+
+export const forgotPasswordSchema = z.object({
+    body: z.object({
+        email: z
+            .string()
+            .trim()
+            .toLowerCase()
+            .email('Please provide a valid email address'),
+    }),
+});
+
+export const resetPasswordSchema = z.object({
+    body: z.object({
+        token: z.string().min(10, 'Invalid reset token format'),
+        newPassword: passwordValidation,
+    }),
+});
+
+export const updateProfileSchema = z.object({
+    body: z.object({
+        name: z
+            .string()
+            .trim()
+            .min(2, 'Name must be at least 2 characters long')
+            .max(50, 'Name cannot exceed 50 characters')
+            .optional(),
+    }),
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>['body'];
+export type LoginInput = z.infer<typeof loginSchema>['body'];
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>['body'];
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>['body'];
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>['body'];
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>['body'];
