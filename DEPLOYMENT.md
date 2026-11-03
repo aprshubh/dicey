@@ -73,6 +73,6 @@ Configure these GitHub Actions secrets in the repository:
 - GHCR_USERNAME: GitHub username with package read access.
 - GHCR_PULL_TOKEN: token with read:packages permission for the private GHCR image.
 
-On a push to main, Actions publishes an immutable SHA-tagged image and updates /opt/dicey/app using Docker Compose. The workflow keeps /opt/dicey/.env and persistent data directories outside the source sync, takes a local MongoDB backup when the database is already running, checks backend readiness and attempts to roll back to the previous image if readiness fails.
+On a push to main, Actions publishes an immutable SHA-tagged image and updates /opt/dicey/app using Docker Compose. The workflow keeps /opt/dicey/.env, the server-specific nginx/default.conf, TLS material and persistent data directories outside the source sync. It seeds the bootstrap Nginx config only on first deployment, takes a local MongoDB backup when the database is already running, checks backend and Nginx readiness, and attempts to roll back to the previous image if readiness fails.
 
 Do not merge until the VM environment file and all required Actions secrets are configured. A successful GitHub workflow is not a substitute for a first-run manual smoke test on the actual Oracle ARM64 VM.
