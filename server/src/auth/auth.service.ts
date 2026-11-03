@@ -211,7 +211,7 @@ export class AuthService {
         const resetToken = await createPasswordResetToken(user.id, 900);
 
         if (config.isProduction) {
-            const resetUrl = `${config.appUrl!.replace(/\\/$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
+            const resetUrl = `${config.appUrl!.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
             const response = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
                 headers: {
