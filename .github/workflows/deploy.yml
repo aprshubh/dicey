@@ -154,9 +154,9 @@ jobs:
           set -eu
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\\n' "$SSH_PRIVATE_KEY" > ~/.ssh/oracle_key
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/oracle_key
           chmod 600 ~/.ssh/oracle_key
-          printf '%s\\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
       - name: Sync deployment files to Oracle VM
@@ -206,6 +206,7 @@ jobs:
           cd /opt/dicey/app
           ln -sfn /opt/dicey/.env .env
           mkdir -p certbot/www certbot/conf backups/mongodb
+          if [ ! -f nginx/default.conf ]; then cp nginx/default.conf.example nginx/default.conf; fi
           docker compose --env-file /opt/dicey/.env config --quiet
 
           PREVIOUS_IMAGE=""
