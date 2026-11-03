@@ -5,7 +5,7 @@ services:
     image: dicey-backend:production
     restart: unless-stopped
     init: true
-    env_file: [./server/.env]
+    env_file: [./.env]
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
