@@ -220,6 +220,7 @@ jobs:
           fi
 
           docker pull "$IMAGE"
+          docker logout ghcr.io >/dev/null 2>&1 || true
           docker rm -f dicey-backend >/dev/null 2>&1 || true
           BACKEND_IMAGE="$IMAGE" docker compose --env-file /opt/dicey/.env up -d --no-build
 
