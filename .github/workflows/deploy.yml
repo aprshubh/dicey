@@ -159,6 +159,17 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+      - name: Grant deployment user Docker access
+        env:
+          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
+          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
+        run: |
+          set -eu
+          test -n "$SERVER_HOST"
+          test -n "$SERVER_USER"
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "sudo usermod -aG docker '$SERVER_USER' && getent group docker"
+
       - name: Configure production environment on Oracle VM
         env:
           SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
