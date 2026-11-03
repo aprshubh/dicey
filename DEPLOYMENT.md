@@ -19,13 +19,13 @@ Allow inbound TCP 22 only from your administrator IP/CIDR, and TCP 80/443 from t
 1. Assign a reserved public IP if a stable endpoint is required and point the API DNS A record to it.
 2. Install Docker Engine and the Compose plugin on Ubuntu ARM64 using Docker's official Ubuntu instructions.
 3. Clone the repository and checkout the reviewed deployment branch/merged commit.
-4. Create runtime configuration: cp .env.example server/.env
-5. Edit server/.env. Set unique long random Mongo root/app passwords, Redis password, two different JWT secrets, exact CLIENT_URL, Resend API key, verified MAIL_FROM and APP_URL. Generate secrets with: openssl rand -hex 32
-6. Protect the file: chmod 600 server/.env
+4. Create runtime configuration in the repository root: cp .env.example .env
+5. Edit root .env. Set unique long random Mongo root/app passwords, Redis password, two different JWT secrets, exact CLIENT_URL, Resend API key, verified MAIL_FROM and APP_URL. Generate each secret with openssl rand -hex 32. Generate secrets with: openssl rand -hex 32
+6. Protect the file: chmod 600 .env
 7. Start and inspect: docker compose up -d --build; docker compose ps; docker compose logs -f backend
 8. Verify: curl -fsS http://127.0.0.1/health and curl -fsS http://127.0.0.1/readyz
 
-Mongo's init script creates the least-privilege dicey_app user only when the Mongo data volume is initialized for the first time. Changing environment values does not rotate credentials in an existing volume; rotate the database user explicitly before changing app credentials.
+The backend receives only the app-level MongoDB and Redis credentials; the Mongo root credentials stay out of the backend container. Mongo's init script creates the least-privilege dicey_app user only when the Mongo data volume is initialized for the first time. Changing environment values does not rotate credentials in an existing volume; rotate the database user explicitly before changing app credentials.
 
 ## Enable HTTPS
 
@@ -37,7 +37,7 @@ The checked-in Nginx config is an HTTP bootstrap config for ACME issuance. Set r
 4. Validate and reload: docker compose exec nginx nginx -t; docker compose restart nginx
 5. Schedule scripts/renew-certificates.sh daily on the host and verify renewal periodically.
 
-Do not call the deployment production-ready until DNS, HTTPS, frontend CORS and email delivery are verified.
+Production password-reset email is sent through Resend. Verify the sender domain in Resend, set RESEND_API_KEY and MAIL_FROM, and test delivery before launch. Do not call the deployment production-ready until DNS, HTTPS, frontend CORS and email delivery are verified.
 
 ## Backups and restore
 
