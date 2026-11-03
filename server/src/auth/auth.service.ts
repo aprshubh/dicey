@@ -212,24 +212,27 @@ export class AuthService {
 
         if (config.isProduction) {
             const resetUrl = `${config.appUrl!.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
-            const response = await fetch('https://api.resend.com/emails', {
-                method: 'POST',
-                headers: {
-                    Authorization: `Bearer ${config.resendApiKey}`,
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    from: config.mailFrom,
-                    to: [user.email],
-                    subject: 'Reset your Dicey password',
-                    html: `<p>We received a request to reset your Dicey password.</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in 15 minutes. If you did not request this, you can ignore this email.</p>`,
-                }),
-            });
+            try {
+                const response = await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${config.resendApiKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        from: config.mailFrom,
+                        to: [user.email],
+                        subject: 'Reset your Dicey password',
+                        html: `<p>We received a request to reset your Dicey password.</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in 15 minutes. If you did not request this, you can ignore this email.</p>`,
+                    }),
+                    signal: AbortSignal.timeout(10_000),
+                });
 
-            if (!response.ok) {
-                const providerMessage = await response.text();
-                console.error('Password reset email provider rejected the request:', response.status, providerMessage);
-                throw new Error('Password reset email delivery failed');
+                if (!response.ok) {
+                    console.error('Password reset email provider rejected the request:', response.status);
+                }
+            } catch (error) {
+                console.error('Password reset email delivery failed:', error);
             }
 
             return {
