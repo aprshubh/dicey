@@ -1,29 +1,73 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
+import mongoose from 'mongoose';
 import { authRouter, AppError } from '../auth/index.js';
+import { redisClient } from '../config/redis.js';
+import config from '../config/config.js';
 
 const app = express();
+app.set('trust proxy', config.trustProxy);
 
-// Global Middlewares
 app.use(cors({
-    origin: process.env.CLIENT_URL || true,
+    origin: (origin, callback) => {
+        if (!origin || config.allowedOrigins.includes(origin)) {
+            callback(null, true);
+            return;
+        }
+        callback(null, false);
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
-// Health check endpoint
+// Reject cross-site state-changing browser requests to protect cookie-authenticated routes.
+const stateChangingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!stateChangingMethods.has(req.method)) {
+        next();
+        return;
+    }
+
+    const origin = req.get('origin');
+    const fetchSite = req.get('sec-fetch-site');
+    const originIsTrusted = origin
+        ? config.allowedOrigins.includes(origin)
+        : fetchSite !== 'cross-site';
+    if (!originIsTrusted) {
+        res.status(403).json({
+            success: false,
+            message: 'Request origin is not allowed',
+            code: 'ORIGIN_NOT_ALLOWED',
+        });
+        return;
+    }
+    next();
+});
+
 app.get('/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// Auth Routes (mounted on both /api/v1/auth and /api/auth)
+app.get('/readyz', (_req: Request, res: Response) => {
+    const mongoReady = mongoose.connection.readyState === 1;
+    const redisReady = redisClient.isReady;
+    const ready = mongoReady && redisReady;
+    res.status(ready ? 200 : 503).json({
+        status: ready ? 'ready' : 'not_ready',
+        dependencies: { mongodb: mongoReady, redis: redisReady },
+        timestamp: new Date().toISOString(),
+    });
+});
+
 app.use('/api/v1/auth', authRouter);
 app.use('/api/auth', authRouter);
 
-// Catch 404
 app.use((req: Request, res: Response) => {
     res.status(404).json({
         success: false,
@@ -31,7 +75,6 @@ app.use((req: Request, res: Response) => {
     });
 });
 
-// Centralized Global Error Handler
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) {
         res.status(err.statusCode).json({
@@ -43,7 +86,6 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
         return;
     }
 
-    // Handle Mongoose duplicate key error (E11000)
     if (err && typeof err === 'object' && 'code' in err && (err as { code: number }).code === 11000) {
         const keyValue = (err as { keyValue?: Record<string, string> }).keyValue;
         const field = keyValue ? Object.keys(keyValue)[0] : 'field';
@@ -55,8 +97,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
         return;
     }
 
-    console.error('Unhandled Server Error:', err);
-
+    console.error('Unhandled server error:', err);
     res.status(500).json({
         success: false,
         message: 'Internal server error occurred',

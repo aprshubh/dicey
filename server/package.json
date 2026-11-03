@@ -1,11 +1,11 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "description": "",
+  "description": "Dicey API backend built with Node.js, TypeScript, Express, MongoDB and Redis",
   "license": "ISC",
   "author": "shubh",
   "type": "module",
-  "main": "server.ts",
+  "main": "dist/server.js",
   "scripts": {
     "test": "tsx --env-file=.env test/auth.e2e.test.ts",
     "dev": "tsx watch --env-file=.env src/server.ts",

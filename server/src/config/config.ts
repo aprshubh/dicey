@@ -1,22 +1,22 @@
 const requiredEnv = (name: string): string => {
-    const value = process.env[name];
-
-    if (!value) {
-        throw new Error(`Missing required environment variable: ${name}`);
-    }
-
+    const value = process.env[name]?.trim();
+    if (!value) throw new Error(`Missing required environment variable: ${name}`);
     return value;
 };
 
 const port = Number(requiredEnv('PORT'));
-
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer between 1 and 65535');
 }
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProduction = nodeEnv === 'production';
 const rawRedisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const redisUrl = rawRedisUrl.replace(/^redis-cli\s+-u\s+/, '').trim();
-const nodeEnv = process.env.NODE_ENV || 'development';
+const allowedOrigins = (process.env.CLIENT_URL || (isProduction ? '' : 'http://localhost:5173'))
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
 const config = {
     port,
@@ -29,7 +29,45 @@ const config = {
     refreshTokenExpiry: process.env.REFRESH_TOKEN_EXPIRY || '7d',
     refreshTokenExpirySeconds: Number(process.env.REFRESH_TOKEN_EXPIRY_SECONDS) || 7 * 24 * 60 * 60,
     nodeEnv,
-    isProduction: nodeEnv === 'production',
+    isProduction,
+    allowedOrigins,
+    trustProxy: process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY === 'true',
+    resendApiKey: isProduction ? requiredEnv('RESEND_API_KEY') : process.env.RESEND_API_KEY,
+    mailFrom: isProduction ? requiredEnv('MAIL_FROM') : process.env.MAIL_FROM,
+    appUrl: isProduction ? requiredEnv('APP_URL') : process.env.APP_URL,
 };
+
+if (config.accessTokenSecret.length < 32 || config.refreshTokenSecret.length < 32) {
+    throw new Error('ACCESS_TOKEN_SECRET and REFRESH_TOKEN_SECRET must each be at least 32 characters');
+}
+if (config.accessTokenSecret === config.refreshTokenSecret) {
+    throw new Error('ACCESS_TOKEN_SECRET and REFRESH_TOKEN_SECRET must be different');
+}
+if (isProduction && allowedOrigins.length === 0) {
+    throw new Error('CLIENT_URL must contain at least one trusted frontend origin in production');
+}
+if (isProduction) {
+    for (const origin of allowedOrigins) {
+        let parsedOrigin: URL;
+        try {
+            parsedOrigin = new URL(origin);
+        } catch {
+            throw new Error(`Invalid CLIENT_URL origin: ${origin}`);
+        }
+        if (parsedOrigin.protocol !== 'https:' || parsedOrigin.origin !== origin) {
+            throw new Error('Every CLIENT_URL entry must be an exact HTTPS origin without a path or trailing slash');
+        }
+    }
+
+    let parsedAppUrl: URL;
+    try {
+        parsedAppUrl = new URL(config.appUrl!);
+    } catch {
+        throw new Error('APP_URL must be a valid HTTPS URL');
+    }
+    if (parsedAppUrl.protocol !== 'https:') {
+        throw new Error('APP_URL must use HTTPS in production');
+    }
+}
 
 export default config;

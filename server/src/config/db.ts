@@ -1,13 +1,17 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 
-
-const connectDB = async (uri: string) => { 
-    try {   
-        const conn = await mongoose.connect(uri);
-        console.log(`MongoDB Connected: ${conn.connection.host}`);
+const connectDB = async (uri: string): Promise<void> => {
+    try {
+        await mongoose.connect(uri, {
+            serverSelectionTimeoutMS: 10_000,
+            connectTimeoutMS: 10_000,
+            maxPoolSize: 10,
+            minPoolSize: 0,
+        });
+        console.log(`MongoDB connected: ${mongoose.connection.name}`);
     } catch (error) {
-        console.error(`Error: ${(error as Error).message}`);
-        process.exit(1);
-    }   
+        throw new Error('MongoDB connection failed', { cause: error });
+    }
 };
+
 export default connectDB;

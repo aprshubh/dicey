@@ -26,6 +26,7 @@ import type {
     UpdateProfileInput,
 } from './auth.validator.js';
 import type { ITokenPair, IUserResponse } from './auth.types.js';
+import config from '../config/config.js';
 
 export interface RequestMetadata {
     userAgent?: string;
@@ -209,9 +210,39 @@ export class AuthService {
 
         const resetToken = await createPasswordResetToken(user.id, 900);
 
+        if (config.isProduction) {
+            const resetUrl = `${config.appUrl!.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
+            try {
+                const response = await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${config.resendApiKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        from: config.mailFrom,
+                        to: [user.email],
+                        subject: 'Reset your Dicey password',
+                        html: `<p>We received a request to reset your Dicey password.</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in 15 minutes. If you did not request this, you can ignore this email.</p>`,
+                    }),
+                    signal: AbortSignal.timeout(10_000),
+                });
+
+                if (!response.ok) {
+                    console.error('Password reset email provider rejected the request:', response.status);
+                }
+            } catch (error) {
+                console.error('Password reset email delivery failed:', error);
+            }
+
+            return {
+                message: 'If an active account exists with that email, a password reset link has been dispatched.',
+            };
+        }
+
         return {
             message: 'If an active account exists with that email, a password reset link has been dispatched.',
-            resetToken, // Returned for dev/test workflows; in production dispatch via email/SMS
+            resetToken,
         };
     }
 
