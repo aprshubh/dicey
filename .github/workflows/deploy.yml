@@ -168,14 +168,14 @@ jobs:
           test -n "$SERVER_HOST"
           test -n "$SERVER_USER"
           tar \
-            --exclude=.git \
-            --exclude=.env \
-            --exclude=server/node_modules \
-            --exclude=server/dist \
-            --exclude=backups \
-            --exclude=certbot/conf \
-            --exclude=certbot/www \
-            --exclude=nginx/default.conf \
+            --exclude=./.git \
+            --exclude=./.env \
+            --exclude=./server/node_modules \
+            --exclude=./server/dist \
+            --exclude=./backups \
+            --exclude=./certbot/conf \
+            --exclude=./certbot/www \
+            --exclude=./nginx/default.conf \
             -czf - . | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
               "mkdir -p /opt/dicey/app && tar -xzf - -C /opt/dicey/app"
 
