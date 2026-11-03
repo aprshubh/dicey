@@ -35,13 +35,13 @@ The checked-in Nginx config is an HTTP bootstrap config for ACME issuance. Set r
 2. Request a certificate: docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d api.your-domain.example --email you@your-domain.example --agree-tos --no-eff-email
 3. Copy nginx/tls.conf.example to nginx/default.conf and replace every api.example.com with the real API hostname.
 4. Validate and reload: docker compose exec nginx nginx -t; docker compose restart nginx
-5. Schedule scripts/renew-certificates.sh daily on the host and verify renewal periodically.
+5. Schedule bash /absolute/path/to/scripts/renew-certificates.sh daily on the host and verify renewal periodically.
 
 Production password-reset email is sent through Resend. Verify the sender domain in Resend, set RESEND_API_KEY and MAIL_FROM, and test delivery before launch. Do not call the deployment production-ready until DNS, HTTPS, frontend CORS and email delivery are verified.
 
 ## Backups and restore
 
-Run ./scripts/backup-mongodb.sh. Local backups are retained for 14 days. Copy backups to Oracle Object Storage or another off-VM destination; local backups alone do not protect against VM/volume loss. Encrypt backups and restrict access. Test restore procedures before launch.
+Run bash scripts/backup-mongodb.sh. Local backups are retained for 14 days. Copy backups to Oracle Object Storage or another off-VM destination; local backups alone do not protect against VM/volume loss. Encrypt backups and restrict access. Test restore procedures before launch.
 
 Restore example after stopping API writes:
 gunzip -c backups/mongodb/dicey-YYYYMMDDTHHMMSSZ.archive.gz | docker compose exec -T mongodb mongorestore --username "$MONGO_ROOT_USERNAME" --password "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --drop
