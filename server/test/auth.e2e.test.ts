@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import { createServer } from 'node:http';
 import app from '../src/app/app.js';
 import connectDB from '../src/config/db.js';
@@ -313,13 +314,15 @@ const runTests = async () => {
         console.log('🎉 ALL 16 INTEGRATION TESTS PASSED PERFECTLY!');
         console.log('=============================================');
     } finally {
-        server.close();
-        await redisClient.quit();
-        process.exit(0);
+        await new Promise<void>((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+        });
+        if (redisClient.isOpen) await redisClient.quit();
+        await mongoose.disconnect();
     }
 };
 
 runTests().catch((err) => {
     console.error('Test Suite Failed:', err);
-    process.exit(1);
+    process.exitCode = 1;
 });
