@@ -18,7 +18,12 @@ Allow inbound TCP 22 only from your administrator IP/CIDR, and TCP 80/443 from t
 
 1. Assign a reserved public IP if a stable endpoint is required and point the API DNS A record to it.
 2. Install Docker Engine and the Compose plugin on Ubuntu ARM64 using Docker's official Ubuntu instructions.
-3. Clone the repository and checkout the reviewed deployment branch/merged commit.
+3. Enable Linux memory overcommit for Redis persistence:
+   ```bash
+   echo 'vm.overcommit_memory=1' | sudo tee /etc/sysctl.d/99-dicey-redis.conf
+   sudo sysctl --system
+   ```
+4. Clone the repository and checkout the reviewed deployment branch/merged commit.
 4. Create runtime configuration in the repository root: cp .env.example .env
 5. Edit root .env. Set unique long random Mongo root/app passwords, Redis password, two different JWT secrets, exact CLIENT_URL, Resend API key, verified MAIL_FROM and APP_URL. Generate each secret with openssl rand -hex 32. Generate secrets with: openssl rand -hex 32
 6. Protect the file: chmod 600 .env
