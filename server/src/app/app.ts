@@ -36,8 +36,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
     const origin = req.get('origin');
     const fetchSite = req.get('sec-fetch-site');
-    const originIsTrusted = !origin || config.allowedOrigins.includes(origin);
-    if (!originIsTrusted || fetchSite === 'cross-site') {
+    const originIsTrusted = origin
+        ? config.allowedOrigins.includes(origin)
+        : fetchSite !== 'cross-site';
+    if (!originIsTrusted) {
         res.status(403).json({
             success: false,
             message: 'Request origin is not allowed',
