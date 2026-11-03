@@ -7,7 +7,7 @@ import type { ITokenPair } from './auth.types.js';
 const getCookieOptions = (maxAgeMs: number): CookieOptions => ({
     httpOnly: true,
     secure: config.isProduction,
-    sameSite: config.isProduction ? 'strict' : 'lax',
+    sameSite: config.isProduction ? 'none' : 'lax',
     path: '/',
     maxAge: maxAgeMs,
 });
