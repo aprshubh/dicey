@@ -26,6 +26,28 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
+// Reject cross-site state-changing browser requests to protect cookie-authenticated routes.
+const stateChangingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!stateChangingMethods.has(req.method)) {
+        next();
+        return;
+    }
+
+    const origin = req.get('origin');
+    const fetchSite = req.get('sec-fetch-site');
+    const originIsTrusted = !origin || config.allowedOrigins.includes(origin);
+    if (!originIsTrusted || fetchSite === 'cross-site') {
+        res.status(403).json({
+            success: false,
+            message: 'Request origin is not allowed',
+            code: 'ORIGIN_NOT_ALLOWED',
+        });
+        return;
+    }
+    next();
+});
+
 app.get('/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
 });
