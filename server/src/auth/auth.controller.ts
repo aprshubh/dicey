@@ -27,7 +27,7 @@ const clearAuthCookies = (res: Response): void => {
     const clearOptions: CookieOptions = {
         httpOnly: true,
         secure: config.isProduction,
-        sameSite: config.isProduction ? 'strict' : 'lax',
+        sameSite: config.isProduction ? 'none' : 'lax',
         path: '/',
     };
     res.clearCookie('accessToken', clearOptions);
