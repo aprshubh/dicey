@@ -183,7 +183,7 @@ jobs:
           ENV_FILE="$(mktemp)"
           trap 'rm -f "$ENV_FILE"' EXIT
           umask 077
-          printf '%s\\n' \
+          printf '%s\n' \
             'NODE_ENV=production' \
             'PORT=10000' \
             'HOST=0.0.0.0' \
