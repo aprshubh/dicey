@@ -2,7 +2,8 @@ name: dicey
 services:
   backend:
     build: { context: ./server, dockerfile: Dockerfile }
-    image: dicey-backend:production
+    image: ${BACKEND_IMAGE:-dicey-backend:production}
+    container_name: dicey-backend
     restart: unless-stopped
     logging:
       driver: json-file
