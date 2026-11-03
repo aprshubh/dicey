@@ -53,3 +53,26 @@ Monitor docker compose ps, docker stats, df -h and free -h. Check /health for li
 ## ARM64
 
 Official Node.js, MongoDB, Redis and Nginx images publish ARM64 variants. The build runs on the Oracle host, so Docker selects the host architecture. CI currently validates TypeScript and application compilation; perform an ARM64 image build on the target VM before production cutover.
+
+## GitHub Actions CI/CD
+
+The repository workflow validates TypeScript, runs the authentication integration suite against temporary MongoDB/Redis services, validates the Compose file and builds AMD64 + ARM64 images. Pull requests only validate; pushing to main publishes a multi-platform image to GHCR and deploys the Compose stack.
+
+Before merging the deployment PR, prepare the Oracle VM:
+
+1. Install Docker Engine and the Docker Compose plugin.
+2. Create the production environment file at /opt/dicey/.env using the variables from the root .env.example. Keep it outside the synced application directory and set permissions to 600.
+3. Ensure the SSH deployment user can run Docker commands and write to /opt/dicey/app.
+4. Ensure DNS, TLS bootstrap, MongoDB/Redis persistence, and Resend settings are configured.
+
+Configure these GitHub Actions secrets in the repository:
+- ORACLE_SSH_PRIVATE_KEY: private SSH key for the deployment user.
+- ORACLE_SSH_KNOWN_HOSTS: verified known_hosts entry for the VM.
+- ORACLE_SERVER_HOST: VM public IP or DNS hostname.
+- ORACLE_SERVER_USER: SSH username.
+- GHCR_USERNAME: GitHub username with package read access.
+- GHCR_PULL_TOKEN: token with read:packages permission for the private GHCR image.
+
+On a push to main, Actions publishes an immutable SHA-tagged image and updates /opt/dicey/app using Docker Compose. The workflow keeps /opt/dicey/.env and persistent data directories outside the source sync, takes a local MongoDB backup when the database is already running, checks backend readiness and attempts to roll back to the previous image if readiness fails.
+
+Do not merge until the VM environment file and all required Actions secrets are configured. A successful GitHub workflow is not a substitute for a first-run manual smoke test on the actual Oracle ARM64 VM.
