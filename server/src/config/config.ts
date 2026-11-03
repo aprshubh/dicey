@@ -46,5 +46,28 @@ if (config.accessTokenSecret === config.refreshTokenSecret) {
 if (isProduction && allowedOrigins.length === 0) {
     throw new Error('CLIENT_URL must contain at least one trusted frontend origin in production');
 }
+if (isProduction) {
+    for (const origin of allowedOrigins) {
+        let parsedOrigin: URL;
+        try {
+            parsedOrigin = new URL(origin);
+        } catch {
+            throw new Error(`Invalid CLIENT_URL origin: ${origin}`);
+        }
+        if (parsedOrigin.protocol !== 'https:' || parsedOrigin.origin !== origin) {
+            throw new Error('Every CLIENT_URL entry must be an exact HTTPS origin without a path or trailing slash');
+        }
+    }
+
+    let parsedAppUrl: URL;
+    try {
+        parsedAppUrl = new URL(config.appUrl!);
+    } catch {
+        throw new Error('APP_URL must be a valid HTTPS URL');
+    }
+    if (parsedAppUrl.protocol !== 'https:') {
+        throw new Error('APP_URL must use HTTPS in production');
+    }
+}
 
 export default config;
