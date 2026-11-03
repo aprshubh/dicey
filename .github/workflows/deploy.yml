@@ -159,6 +159,56 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+      - name: Configure production environment on Oracle VM
+        env:
+          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
+          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
+          MONGO_ROOT_PASSWORD: ${{ secrets.MONGO_ROOT_PASSWORD }}
+          MONGO_APP_PASSWORD: ${{ secrets.MONGO_APP_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SERVER_HOST"
+          test -n "$SERVER_USER"
+          test -n "$MONGO_ROOT_PASSWORD"
+          test -n "$MONGO_APP_PASSWORD"
+          test -n "$REDIS_PASSWORD"
+          test -n "$ACCESS_TOKEN_SECRET"
+          test -n "$REFRESH_TOKEN_SECRET"
+          test -n "$RESEND_API_KEY"
+
+          ENV_FILE="$(mktemp)"
+          trap 'rm -f "$ENV_FILE"' EXIT
+          umask 077
+          printf '%s\\n' \
+            'NODE_ENV=production' \
+            'PORT=10000' \
+            'HOST=0.0.0.0' \
+            'TRUST_PROXY=1' \
+            'CLIENT_URL=https://www.dicey.in' \
+            'MONGO_ROOT_USERNAME=dicey_root' \
+            "MONGO_ROOT_PASSWORD=$MONGO_ROOT_PASSWORD" \
+            'MONGO_APP_USERNAME=dicey_app' \
+            "MONGO_APP_PASSWORD=$MONGO_APP_PASSWORD" \
+            "REDIS_PASSWORD=$REDIS_PASSWORD" \
+            "ACCESS_TOKEN_SECRET=$ACCESS_TOKEN_SECRET" \
+            "REFRESH_TOKEN_SECRET=$REFRESH_TOKEN_SECRET" \
+            'ACCESS_TOKEN_EXPIRY=15m' \
+            'REFRESH_TOKEN_EXPIRY=7d' \
+            'REFRESH_TOKEN_EXPIRY_SECONDS=604800' \
+            "RESEND_API_KEY=$RESEND_API_KEY" \
+            'MAIL_FROM="Dicey <no-reply@dicey.in>"' \
+            'APP_URL=https://www.dicey.in' > "$ENV_FILE"
+
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "umask 077 && cat > /opt/dicey/.env" < "$ENV_FILE"
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "chmod 600 /opt/dicey/.env"
+          echo "Production environment file securely updated on Oracle VM."
+
       - name: Sync deployment files to Oracle VM
         env:
           SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
