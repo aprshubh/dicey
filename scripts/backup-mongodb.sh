@@ -2,9 +2,9 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-[[ -f server/.env ]] || { echo "Missing server/.env" >&2; exit 1; }
+[[ -f .env ]] || { echo "Missing .env" >&2; exit 1; }
 set -a
-source server/.env
+source .env
 set +a
 : "${MONGO_ROOT_USERNAME:?MONGO_ROOT_USERNAME is required}"
 : "${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD is required}"
