@@ -5,7 +5,6 @@ services:
     image: dicey-backend:production
     restart: unless-stopped
     init: true
-    env_file: [./.env]
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -13,6 +12,15 @@ services:
       TRUST_PROXY: "1"
       MONGO_URI: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongodb:27017/dicey?authSource=dicey
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      CLIENT_URL: ${CLIENT_URL:?Set CLIENT_URL}
+      ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:?Set ACCESS_TOKEN_SECRET}
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?Set REFRESH_TOKEN_SECRET}
+      ACCESS_TOKEN_EXPIRY: ${ACCESS_TOKEN_EXPIRY:-15m}
+      REFRESH_TOKEN_EXPIRY: ${REFRESH_TOKEN_EXPIRY:-7d}
+      REFRESH_TOKEN_EXPIRY_SECONDS: ${REFRESH_TOKEN_EXPIRY_SECONDS:-604800}
+      RESEND_API_KEY: ${RESEND_API_KEY:?Set RESEND_API_KEY}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM}
+      APP_URL: ${APP_URL:?Set APP_URL}
     expose: ["10000"]
     depends_on:
       mongodb: { condition: service_healthy }
