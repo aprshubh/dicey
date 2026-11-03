@@ -41,6 +41,16 @@ const runTests = async () => {
         assert.equal(healthData.status, 'ok');
         console.log('✓ Health check passed');
 
+        // 1b. Reject cross-site state-changing requests
+        const foreignOriginRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+            method: 'POST',
+            headers: { Origin: 'https://attacker.example' },
+        });
+        assert.equal(foreignOriginRes.status, 403);
+        const foreignOriginData = await foreignOriginRes.json();
+        assert.equal(foreignOriginData.code, 'ORIGIN_NOT_ALLOWED');
+        console.log('✓ Cross-site state-changing request rejected');
+
         // 2. Weak password registration test
         console.log('\n[2] Testing registration with weak password...');
         const weakRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
