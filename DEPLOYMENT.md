@@ -24,11 +24,11 @@ Allow inbound TCP 22 only from your administrator IP/CIDR, and TCP 80/443 from t
    sudo sysctl --system
    ```
 4. Clone the repository and checkout the reviewed deployment branch/merged commit.
-4. Create runtime configuration in the repository root: cp .env.example .env
-5. Edit root .env. Set unique long random Mongo root/app passwords, Redis password, two different JWT secrets, exact CLIENT_URL, Resend API key, verified MAIL_FROM and APP_URL. Generate each secret with openssl rand -hex 32. Generate secrets with: openssl rand -hex 32
-6. Protect the file: chmod 600 .env
-7. Start and inspect: docker compose up -d --build; docker compose ps; docker compose logs -f backend
-8. Verify: curl -fsS http://127.0.0.1/health and curl -fsS http://127.0.0.1/readyz
+5. Create runtime configuration in the repository root: cp .env.example .env
+6. Edit root .env. Set unique long random Mongo root/app passwords, Redis password, two different JWT secrets, exact CLIENT_URL, Resend API key, verified MAIL_FROM and APP_URL. Generate each secret with openssl rand -hex 32.
+7. Protect the file: chmod 600 .env
+8. Start and inspect: docker compose up -d --build; docker compose ps; docker compose logs -f backend
+9. Verify: curl -fsS http://127.0.0.1/health and curl -fsS http://127.0.0.1/readyz
 
 The backend receives only the app-level MongoDB and Redis credentials; the Mongo root credentials stay out of the backend container. Mongo's init script creates the least-privilege dicey_app user only when the Mongo data volume is initialized for the first time. Changing environment values does not rotate credentials in an existing volume; rotate the database user explicitly before changing app credentials.
 
