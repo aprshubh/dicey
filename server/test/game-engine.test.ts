@@ -80,3 +80,27 @@ test('bot chooses a legal move and does not alter dice randomness', () => {
   assert.ok(decision);
   assert.deepEqual(legalMoves(game, game.players[0], game.lastDice!).map((move) => move.tokenId).includes(decision!.tokenId), true);
 });
+
+test('a six with no legal token move grants another roll', () => {
+  let game = createGame('six-no-move', players);
+  game.players[0].tokens.forEach((token) => { token.status = 'home'; token.homeStep = 5; });
+  game = rollDice(game, 11, 6).state;
+  assert.equal(game.currentPlayerIndex, 0);
+  assert.equal(game.phase, 'roll');
+  assert.equal(game.lastDice, null);
+});
+
+test('bot prioritizes a legal capture over a quiet move', () => {
+  const botPlayers = [
+    { id: 11, displayName: 'Bot', color: 'red' as const, isBot: true },
+    { id: 22, displayName: 'Human', color: 'green' as const },
+  ];
+  const game = createGame('bot-capture', botPlayers);
+  game.players[0].tokens[0] = { id: 0, status: 'track', trackPosition: 4, homeStep: 0 };
+  game.players[0].tokens[1] = { id: 1, status: 'track', trackPosition: 20, homeStep: 0 };
+  game.players[1].tokens[0] = { id: 0, status: 'track', trackPosition: 7, homeStep: 0 };
+  game.lastDice = 3;
+  game.phase = 'move';
+  const decision = chooseBotMove(game);
+  assert.equal(decision?.tokenId, 0);
+});
