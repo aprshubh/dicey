@@ -50,6 +50,10 @@ const requireRoom = async (id: string): Promise<GameRoomDocument> => {
     if (!room || room.status === 'closed') {
         throw new GameServiceError('ROOM_NOT_FOUND');
     }
+    if (room.expiresAt.getTime() <= Date.now()) {
+        await Promise.all([room.deleteOne(), redisClient.del(stateKey(room.id))]);
+        throw new GameServiceError('ROOM_EXPIRED');
+    }
     return room;
 };
 
@@ -83,7 +87,7 @@ export const createRoom = async (
 };
 
 export const joinRoom = async (userId: string, code: string) => {
-    const room = await GameRoom.findOne({ code: code.toUpperCase(), status: 'waiting' });
+    const room = await GameRoom.findOne({ code: code.toUpperCase(), status: 'waiting', expiresAt: { $gt: new Date() } });
     if (!room) throw new GameServiceError('ROOM_NOT_JOINABLE');
     const existing = room.players.find((player) => String(player.userId) === userId);
     if (existing) return publicRoom(room);
@@ -105,7 +109,7 @@ export const joinRoom = async (userId: string, code: string) => {
 };
 
 export const listPublicRooms = async () => {
-    const rooms = await GameRoom.find({ visibility: 'public', status: 'waiting' })
+    const rooms = await GameRoom.find({ visibility: 'public', status: 'waiting', expiresAt: { $gt: new Date() } })
         .sort({ createdAt: -1 }).limit(30);
     return rooms.map(publicRoom);
 };
@@ -238,6 +242,7 @@ export const resumeUserRooms = async (userId: string) => {
     const rooms = await GameRoom.find({
         'players.userId': new Types.ObjectId(userId),
         status: { $in: ['waiting', 'active', 'completed'] },
+        expiresAt: { $gt: new Date() },
     }).sort({ updatedAt: -1 }).limit(10);
 
     const sessions: Array<{ room: ReturnType<typeof publicRoom>; state: LudoGameState | null }> = [];
