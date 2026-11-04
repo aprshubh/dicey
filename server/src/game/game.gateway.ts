@@ -136,8 +136,13 @@ export const createGameGateway = async (httpServer: HttpServer) => {
             if (!token) return next(new Error('AUTHENTICATION_REQUIRED'));
             if (await isAccessTokenBlacklisted(token)) return next(new Error('TOKEN_REVOKED'));
             const payload = verifyAccessToken(token);
-            const user = await User.findById(payload.userId).select('_id isActive');
+            const user = await User.findById(payload.userId).select('_id isActive +passwordChangedAt');
             if (!user || !user.isActive) return next(new Error('ACCOUNT_UNAVAILABLE'));
+            const issuedAt = (payload as { iat?: number }).iat;
+            if (user.passwordChangedAt && issuedAt
+                && Math.floor(user.passwordChangedAt.getTime() / 1000) > issuedAt) {
+                return next(new Error('PASSWORD_CHANGED'));
+            }
             socket.data.user = {
                 userId: String(user._id),
                 email: payload.email,
@@ -266,6 +271,12 @@ export const createGameGateway = async (httpServer: HttpServer) => {
                 io.to(roomChannel(input.roomId)).emit('game:state', result);
                 return result;
             });
+        });
+
+        socket.conn.on('packet', (packet) => {
+            if (packet.type === 'pong') {
+                void redisClient.expire(presenceKey, 120).catch(() => undefined);
+            }
         });
 
         socket.on('disconnect', () => {
