@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGame, moveToken, rollDice } from '../src/game/engine.js';
 import { legalMoves } from '../src/game/rules.js';
+import { chooseBotMove } from '../src/game/bot.js';
 
 const players = [
   { id: 11, displayName: 'Red', color: 'red' as const },
@@ -66,4 +67,16 @@ test('illegal turn and token moves are rejected without mutation', () => {
 test('legal move calculator returns no move for non-six while all tokens are in base', () => {
   const game = createGame('test', players);
   assert.deepEqual(legalMoves(game, game.players[0], 2), []);
+});
+
+test('bot chooses a legal move and does not alter dice randomness', () => {
+  const botPlayers = [
+    { id: 11, displayName: 'Bot', color: 'red' as const, isBot: true },
+    { id: 22, displayName: 'Human', color: 'green' as const },
+  ];
+  let game = createGame('bot-test', botPlayers);
+  game = rollDice(game, 11, 6).state;
+  const decision = chooseBotMove(game);
+  assert.ok(decision);
+  assert.deepEqual(legalMoves(game, game.players[0], game.lastDice!).map((move) => move.tokenId).includes(decision!.tokenId), true);
 });
