@@ -104,7 +104,6 @@ const acknowledge = async (
     try {
         const token = socket.data.accessToken as string | undefined;
         if (!token || await isAccessTokenBlacklisted(token)) {
-            socket.disconnect(true);
             throw new GameServiceError('TOKEN_REVOKED', 'Your session has expired. Reconnect to continue.');
         }
         const data = await task();
