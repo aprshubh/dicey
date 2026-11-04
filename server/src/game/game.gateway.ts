@@ -167,10 +167,15 @@ export const createGameGateway = async (httpServer: HttpServer) => {
         try {
             await redisClient.sAdd(presenceKey, socket.id);
             await redisClient.expire(presenceKey, 120);
+            const firstConnection = await redisClient.sCard(presenceKey) === 1;
             const sessions = await resumeUserRooms(user.userId);
             for (const session of sessions) {
-                socket.join(roomChannel(session.room.id));
+                const channel = roomChannel(session.room.id);
+                socket.join(channel);
                 socket.emit('game:room:resumed', session);
+                if (firstConnection) {
+                    socket.to(channel).emit('game:player:presence', { userId: user.userId, online: true });
+                }
             }
         } catch (error) {
             console.error('Socket initialization failed:', error);
@@ -287,7 +292,18 @@ export const createGameGateway = async (httpServer: HttpServer) => {
         });
 
         socket.on('disconnect', () => {
-            void redisClient.sRem(presenceKey, socket.id).catch((error) => {
+            void (async () => {
+                await redisClient.sRem(presenceKey, socket.id);
+                const remainingConnections = await redisClient.sCard(presenceKey);
+                if (remainingConnections !== 0) return;
+                const sessions = await resumeUserRooms(user.userId);
+                for (const session of sessions) {
+                    io.to(roomChannel(session.room.id)).emit('game:player:presence', {
+                        userId: user.userId,
+                        online: false,
+                    });
+                }
+            })().catch((error) => {
                 console.error('Presence cleanup failed:', error);
             });
         });
