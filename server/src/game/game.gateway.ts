@@ -102,6 +102,10 @@ const acknowledge = async (
     task: () => Promise<unknown>,
 ): Promise<void> => {
     try {
+        const token = socket.data.accessToken as string | undefined;
+        if (!token || await isAccessTokenBlacklisted(token)) {
+            throw new GameServiceError('TOKEN_REVOKED', 'Your session has expired. Reconnect to continue.');
+        }
         const data = await task();
         if (typeof ack === 'function') (ack as Ack)({ ok: true, data });
     } catch (error) {
@@ -153,6 +157,10 @@ export const createGameGateway = async (httpServer: HttpServer) => {
                 && Math.floor(user.passwordChangedAt.getTime() / 1000) > issuedAt) {
                 return next(new Error('PASSWORD_CHANGED'));
             }
+            const expiresAt = (payload as { exp?: number }).exp;
+            if (!expiresAt || expiresAt * 1000 <= Date.now()) return next(new Error('ACCESS_TOKEN_EXPIRED'));
+            socket.data.accessToken = token;
+            socket.data.expiresAt = expiresAt;
             socket.data.user = {
                 userId: String(user._id),
                 email: payload.email,
@@ -167,6 +175,8 @@ export const createGameGateway = async (httpServer: HttpServer) => {
     io.on('connection', (socket) => {
         const user = socket.data.user as SocketUserData;
         const presenceKey = `presence:user:${user.userId}`;
+        const expiryTimer = setTimeout(() => socket.disconnect(true), Math.max(0, (socket.data.expiresAt as number) * 1000 - Date.now()));
+        expiryTimer.unref();
         // Register event handlers synchronously before any asynchronous Redis/DB work.
         // Otherwise a fast client can emit immediately after "connect" and lose its first event.
         void (async () => {
@@ -301,6 +311,7 @@ export const createGameGateway = async (httpServer: HttpServer) => {
         });
 
         socket.on('disconnect', () => {
+            clearTimeout(expiryTimer);
             void (async () => {
                 await redisClient.sRem(presenceKey, socket.id);
                 const remainingConnections = await redisClient.sCard(presenceKey);
