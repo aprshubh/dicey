@@ -10,21 +10,6 @@ import connectRedis, { redisClient } from '../src/config/redis.js';
 import GameRoom from '../src/game/game-room.model.js';
 import { createGameGateway } from '../src/game/game.gateway.js';
 
-const connectSocket = async (token: string): Promise<ClientSocket> => {
-    const socket = createClient('http://127.0.0.1', {
-        autoConnect: false,
-        transports: ['websocket'],
-        auth: { token },
-        reconnection: false,
-    });
-    await new Promise<void>((resolve, reject) => {
-        socket.once('connect', resolve);
-        socket.once('connect_error', reject);
-        socket.connect();
-    });
-    return socket;
-};
-
 const emitAck = <T>(socket: ClientSocket, event: string, payload?: unknown): Promise<T> =>
     new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${event} acknowledgement`)), 5_000);
