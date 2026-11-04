@@ -122,7 +122,7 @@ export function moveToken(state: GameState, playerId: number, tokenId: number): 
     next.phase = 'finished';
     next.winnerPlayerId = next.players.find((item) => item.finished)?.id ?? playerId;
     events.push({ type: 'game-finished', winnerPlayerId: next.winnerPlayerId });
-  } else if (next.lastDice === 6 || captured) {
+  } else if (!movingPlayer.finished && (next.lastDice === 6 || captured)) {
     next.phase = 'roll';
     next.lastDice = null;
   } else {
