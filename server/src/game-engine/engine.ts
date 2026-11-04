@@ -65,8 +65,13 @@ const isBlockedByOpponent = (
     cell: number,
 ): boolean => {
     if (!state.rules.blockadesEnabled) return false;
-    const occupants = tokensOnCell(state, cell);
-    return occupants.filter((token) => token.playerId !== movingPlayerId).length >= 2;
+    const occupants = tokensOnCell(state, cell).filter((token) => token.playerId !== movingPlayerId);
+    const countsByPlayer = new Map<string, number>();
+    for (const token of occupants) {
+        countsByPlayer.set(token.playerId, (countsByPlayer.get(token.playerId) ?? 0) + 1);
+    }
+    // A blockade is formed by two or more tokens belonging to the same player.
+    return [...countsByPlayer.values()].some((count) => count >= 2);
 };
 
 const canMoveToken = (
