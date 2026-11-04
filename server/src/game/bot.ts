@@ -32,7 +32,7 @@ export function chooseBotMove(state: GameState): BotDecision | null {
     if (after.status === 'home') score += 110;
     if (after.status === 'track' && after.trackPosition !== null) {
       if (isSafeCell(after.trackPosition)) score += 28;
-      score += Math.min(20, after.trackPosition / 52);
+      const playerIndex = state.players.findIndex((item) => item.id === player.id);\n      const startCell = [0, 13, 39, 26][playerIndex];\n      const progress = (after.trackPosition - startCell + 52) % 52;\n      score += Math.floor((progress * 20) / 52);
 
       for (const opponent of state.players) {
         if (opponent.id === player.id || opponent.finished) continue;
