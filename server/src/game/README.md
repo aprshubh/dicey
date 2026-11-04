@@ -10,7 +10,7 @@ The game gateway is Socket.IO on the same HTTP server as the REST API:
 
 ## State ownership
 
-- MongoDB stores room configuration and the current room roster while a room is waiting or active.
+- MongoDB stores room configuration and the current room roster while a room is waiting, active, or briefly completed.
 - Redis stores the live Ludo engine snapshot with a six-hour expiry.
 - Every state-changing action includes `expectedVersion`. A Redis Lua compare-and-set verifies the current version and writes the next snapshot atomically, preventing two concurrent socket actions from both winning.
 - Dice values are generated on the server by the game engine. Clients never submit dice results or token positions.
@@ -48,7 +48,7 @@ All client events accept an optional Socket.IO acknowledgement callback. A succe
 
 ## Reconnection
 
-On every authenticated socket connection the server restores the user's waiting and active rooms and emits `game:room:resumed`. The client should treat the returned state as authoritative and discard any locally cached state with an older `version`. A disconnected player remains in the room; reconnecting does not create a new player identity.
+On every authenticated socket connection the server restores the user's waiting, active, and recently completed rooms and emits `game:room:resumed`. The client should treat the returned state as authoritative and discard any locally cached state with an older `version`. A disconnected player remains in the room; reconnecting does not create a new player identity.
 
 ## Example client connection
 
