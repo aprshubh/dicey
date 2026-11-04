@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     services:
       mongodb:
         image: mongo:7.0
@@ -55,6 +56,7 @@ jobs:
             git add package-lock.json
             git commit -m "chore(deps): refresh npm lockfile"
             git push origin "HEAD:${GITHUB_HEAD_REF}"
+            GH_TOKEN="${{ github.token }}" gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/dispatches" -f ref="${GITHUB_HEAD_REF}"
           fi
 
       - name: Install dependencies
