@@ -48,13 +48,20 @@ const createRoomSchema = z.object({
         exactFinishRequired: z.boolean().optional(),
     }).optional(),
 });
-const codeSchema = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9]{8}$/) });
+const codeSchema = z.object({ code: z.string().trim().regex(/^[A-Fa-f0-9]{12}$/) });
 const roomIdSchema = z.object({ roomId: z.string().regex(/^[a-f\d]{24}$/i) });
 const actionSchema = z.object({
     roomId: z.string().regex(/^[a-f\d]{24}$/i),
     expectedVersion: z.number().int().nonnegative(),
 });
 const moveSchema = actionSchema.extend({ tokenId: z.string().min(1).max(100) });
+
+const enforceRoomRateLimit = async (userId: string): Promise<void> => {
+    const key = `rate:game-room:${userId}`;
+    const count = await redisClient.incr(key);
+    if (count === 1) await redisClient.expire(key, 10);
+    if (count > 10) throw new GameServiceError('RATE_LIMITED', 'Too many room requests. Slow down.');
+};
 
 const getSocketToken = (socket: Socket): string | undefined => {
     const authToken = socket.handshake.auth?.token;
@@ -172,6 +179,7 @@ export const createGameGateway = async (httpServer: HttpServer) => {
 
         socket.on('game:room:create', (payload: unknown, ack?: Ack) => {
             void acknowledge(socket, ack, async () => {
+                await enforceRoomRateLimit(user.userId);
                 const input = createRoomSchema.parse(payload ?? {});
                 const room = await createRoom(user.userId, input);
                 socket.join(roomChannel(room.id));
@@ -182,6 +190,7 @@ export const createGameGateway = async (httpServer: HttpServer) => {
 
         socket.on('game:room:join', (payload: unknown, ack?: Ack) => {
             void acknowledge(socket, ack, async () => {
+                await enforceRoomRateLimit(user.userId);
                 const input = codeSchema.parse(payload);
                 const room = await joinRoom(user.userId, input.code);
                 socket.join(roomChannel(room.id));
@@ -230,10 +239,8 @@ export const createGameGateway = async (httpServer: HttpServer) => {
         socket.on('game:state:get', (payload: unknown, ack?: Ack) => {
             void acknowledge(socket, ack, async () => {
                 const input = roomIdSchema.parse(payload);
-                const [room, state] = await Promise.all([
-                    getRoomForUser(input.roomId, user.userId),
-                    getGameState(input.roomId, user.userId),
-                ]);
+                const room = await getRoomForUser(input.roomId, user.userId);
+                const state = room.status === 'waiting' ? null : await getGameState(input.roomId, user.userId);
                 return { room, state };
             });
         });
