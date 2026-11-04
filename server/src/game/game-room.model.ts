@@ -20,6 +20,7 @@ export interface IGameRoom {
     players: IGameRoomPlayer[];
     createdAt: Date;
     updatedAt: Date;
+    expiresAt: Date;
 }
 
 const playerSchema = new Schema<IGameRoomPlayer>({
@@ -36,6 +37,7 @@ const roomSchema = new Schema<IGameRoom>({
     status: { type: String, enum: ['waiting', 'active', 'completed', 'closed'], required: true, default: 'waiting', index: true },
     rules: { type: Schema.Types.Mixed, required: true },
     players: { type: [playerSchema], default: [] },
+    expiresAt: { type: Date, required: true, index: { expires: 0 } },
 }, {
     timestamps: true,
     optimisticConcurrency: true,
@@ -43,6 +45,7 @@ const roomSchema = new Schema<IGameRoom>({
 });
 
 roomSchema.index({ visibility: 1, status: 1, createdAt: -1 });
+roomSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export type GameRoomDocument = HydratedDocument<IGameRoom>;
 const GameRoom: Model<IGameRoom> = mongoose.models.GameRoom
