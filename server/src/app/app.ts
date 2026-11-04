@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import { authRouter, AppError } from '../auth/index.js';
-import { redisClient } from '../config/redis.js';
+import { redisClient } from '../config/redis.js';\nimport gameRoomRouter from '../game/room.routes.js';
 import config from '../config/config.js';
 
 const app = express();
@@ -65,7 +65,7 @@ app.get('/readyz', (_req: Request, res: Response) => {
     });
 });
 
-app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/auth', authRouter);\napp.use('/api/v1/game/rooms', gameRoomRouter);
 app.use('/api/auth', authRouter);
 
 app.use((req: Request, res: Response) => {
