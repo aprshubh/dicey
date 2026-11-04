@@ -55,7 +55,7 @@ const handle = (fn: RequestHandler): RequestHandler => (req, res, next) => {
 async function withRoomLock<T>(code: string, operation: () => Promise<T>): Promise<T> {
   const key = `dicey:room:lock:${code}`;
   const token = randomUUID();
-  const acquired = await redisClient.set(key, token, { NX: true, PX: 5000 });
+  const acquired = await redisClient.set(key, token, { NX: true, PX: 15000 });
   if (acquired !== 'OK') throw new RoomError(409, 'Room is busy. Retry the action.', 'ROOM_BUSY');
   try {
     return await operation();
@@ -200,8 +200,12 @@ router.post('/:code/start', handle(async (req, res) => {
 
     const botResult = runBotTurns(room.game);
     room.game = botResult.game;
+    if (room.game.status === 'finished') {
+      await redisClient.del(roomKey(code));
+      return { room, events: botResult.events, roomClosed: true };
+    }
     await saveRoom(room);
-    return { room, events: botResult.events };
+    return { room, events: botResult.events, roomClosed: false };
   });
   res.json({ success: true, data: result });
 }));
