@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction, type RequestHandler } from 'express';
-import { authenticate } from '../auth/middlewares/authenticate.middleware.js';\nimport { rateLimiter } from '../auth/middlewares/rate-limiter.middleware.js';
+import { authenticate } from '../auth/middlewares/authenticate.middleware.js';
+import { rateLimiter } from '../auth/middlewares/rate-limiter.middleware.js';
 import User from '../auth/auth.model.js';
 import { redisClient } from '../config/redis.js';
 import { chooseBotMove } from './bot.js';
@@ -115,7 +116,15 @@ function runBotTurns(game: GameState): { game: GameState; events: unknown[] } {
   return { game, events };
 }
 
-router.use(\n  authenticate,\n  rateLimiter({\n    prefix: 'ratelimit:game-room',\n    maxRequests: 180,\n    windowSeconds: 60,\n    keyGenerator: (req) => req.user?.userId || req.ip || 'unknown',\n  }),\n);
+router.use(
+  authenticate,
+  rateLimiter({
+    prefix: 'ratelimit:game-room',
+    maxRequests: 180,
+    windowSeconds: 60,
+    keyGenerator: (req) => req.user?.userId || req.ip || 'unknown',
+  }),
+);
 
 router.post('/', handle(async (req, res) => {
   const userId = requireUserId(req);
