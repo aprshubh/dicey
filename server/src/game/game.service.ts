@@ -240,13 +240,20 @@ export const resumeUserRooms = async (userId: string) => {
         status: { $in: ['waiting', 'active', 'completed'] },
     }).sort({ updatedAt: -1 }).limit(10);
 
-    return Promise.all(rooms.map(async (room) => {
-        const rawState = room.status === 'active' ? await redisClient.get(stateKey(room.id)) : null;
-        return {
+    const sessions: Array<{ room: ReturnType<typeof publicRoom>; state: LudoGameState | null }> = [];
+    for (const room of rooms) {
+        const rawState = room.status === 'waiting' ? null : await redisClient.get(stateKey(room.id));
+        if (room.status !== 'waiting' && !rawState) {
+            // Redis is the live-state authority. Never resume a room without its snapshot.
+            await room.deleteOne();
+            continue;
+        }
+        sessions.push({
             room: publicRoom(room),
             state: rawState ? JSON.parse(rawState) as LudoGameState : null,
-        };
-    }));
+        });
+    }
+    return sessions;
 };
 
 export const roomChannel = (roomId: string): string => `game:${roomId}`;
