@@ -179,7 +179,7 @@ export const createGameGateway = async (httpServer: HttpServer) => {
                 const sessions = await resumeUserRooms(user.userId);
                 for (const session of sessions) {
                     const channel = roomChannel(session.room.id);
-                    socket.join(channel);
+                    await socket.join(channel);
                     socket.emit('game:room:resumed', session);
                     if (firstConnection) {
                         socket.to(channel).emit('game:player:presence', { userId: user.userId, online: true });
@@ -196,7 +196,7 @@ export const createGameGateway = async (httpServer: HttpServer) => {
                 await enforceRoomRateLimit(user.userId);
                 const input = createRoomSchema.parse(payload ?? {});
                 const room = await createRoom(user.userId, input);
-                socket.join(roomChannel(room.id));
+                await socket.join(roomChannel(room.id));
                 io.emit('game:lobby:updated');
                 return room;
             });
@@ -232,7 +232,7 @@ export const createGameGateway = async (httpServer: HttpServer) => {
             void acknowledge(socket, ack, async () => {
                 const input = roomIdSchema.parse(payload);
                 const room = await leaveRoom(input.roomId, user.userId);
-                socket.leave(roomChannel(input.roomId));
+                await socket.leave(roomChannel(input.roomId));
                 io.to(roomChannel(input.roomId)).emit('game:room:updated', room);
                 io.emit('game:lobby:updated');
                 return room;
