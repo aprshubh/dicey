@@ -140,3 +140,38 @@ test('supports a configurable no-exact-finish ruleset', () => {
     assert.equal(result.state.tokens.p1[0]!.progress, 57);
     assert.equal(result.state.status, 'active');
 });
+
+test('safe squares protect opponent tokens from capture', () => {
+    const base = newGame();
+    const state: LudoGameState = {
+        ...base,
+        diceValue: 1,
+        tokens: {
+            ...base.tokens,
+            p1: base.tokens.p1.map((token, index) => ({ ...token, progress: index === 0 ? 7 : -1 })),
+            p2: base.tokens.p2.map((token, index) => ({ ...token, progress: index === 0 ? 47 : -1 })),
+        },
+    };
+    const result = moveToken(state, 'p1', state.tokens.p1[0]!.id);
+    assert.equal(result.state.tokens.p2[0]!.progress, 47);
+    assert.ok(!result.events.some((event) => event.type === 'TOKEN_CAPTURED'));
+});
+
+test('finishes the game when the final token reaches the home square', () => {
+    const base = newGame();
+    const state: LudoGameState = {
+        ...base,
+        diceValue: 1,
+        tokens: {
+            ...base.tokens,
+            p1: base.tokens.p1.map((token, index) => ({
+                ...token,
+                progress: index === 0 ? 56 : 57,
+            })),
+        },
+    };
+    const result = moveToken(state, 'p1', state.tokens.p1[0]!.id);
+    assert.equal(result.state.status, 'completed');
+    assert.equal(result.state.winnerId, 'p1');
+    assert.ok(result.events.some((event) => event.type === 'GAME_WON'));
+});
