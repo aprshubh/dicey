@@ -15,7 +15,7 @@ The game gateway is Socket.IO on the same HTTP server as the REST API:
 - Every state-changing action includes `expectedVersion`. A Redis Lua compare-and-set verifies the current version and writes the next snapshot atomically, preventing two concurrent socket actions from both winning.
 - Dice values are generated on the server by the game engine. Clients never submit dice results or token positions.
 - The game engine is the only source of legal moves, turn changes, captures, and win detection.
-- No match history, move archive, replay log, or completed-match collection is written. Completed live state expires after ten minutes; room configuration is not retained as a match record.
+- No match history, move archive, replay log, or completed-match collection is written. Waiting rooms expire after 24 hours, active rooms after six hours, and completed live state plus room configuration expire after ten minutes.
 
 ## Client event contract
 
@@ -43,6 +43,7 @@ All client events accept an optional Socket.IO acknowledgement callback. A succe
 - `game:state`: authoritative next state and engine events.
 - `game:finished`: final state after a winner is detected.
 - `game:lobby:updated`: public lobby should refresh.
+- `game:player:presence`: online/offline status of room members.
 - `game:error`: an unacknowledged event failed.
 
 ## Reconnection
