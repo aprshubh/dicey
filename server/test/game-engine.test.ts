@@ -89,3 +89,54 @@ test('returns new immutable state snapshots', () => {
     assert.equal(state.version, 0);
     assert.equal(next.version, 1);
 });
+
+test('captures a single opponent token on a non-safe square', () => {
+    const base = newGame();
+    const state: LudoGameState = {
+        ...base,
+        diceValue: 1,
+        tokens: {
+            ...base.tokens,
+            p1: base.tokens.p1.map((token, index) => ({ ...token, progress: index === 0 ? 4 : -1 })),
+            p2: base.tokens.p2.map((token, index) => ({ ...token, progress: index === 0 ? 44 : -1 })),
+        },
+    };
+    const result = moveToken(state, 'p1', state.tokens.p1[0]!.id);
+    assert.equal(result.state.tokens.p2[0]!.progress, -1);
+    assert.ok(result.events.some((event) => event.type === 'TOKEN_CAPTURED'));
+    assert.equal(result.state.currentPlayerIndex, 0);
+});
+
+test('does not allow landing on an opponent blockade', () => {
+    const base = newGame();
+    const state: LudoGameState = {
+        ...base,
+        diceValue: 1,
+        tokens: {
+            ...base.tokens,
+            p1: base.tokens.p1.map((token, index) => ({ ...token, progress: index === 0 ? 4 : -1 })),
+            p2: base.tokens.p2.map((token, index) => ({ ...token, progress: index < 2 ? 44 : -1 })),
+        },
+    };
+    assert.deepEqual(getLegalMoves(state, 'p1'), []);
+    assert.throws(() => moveToken(state, 'p1', state.tokens.p1[0]!.id), /ILLEGAL_MOVE/);
+});
+
+test('supports a configurable no-exact-finish ruleset', () => {
+    const base = createGame({
+        id: 'overshoot-game',
+        players: [{ id: 'p1', color: 'red' }, { id: 'p2', color: 'green' }],
+        rules: { exactFinishRequired: false },
+    });
+    const state: LudoGameState = {
+        ...base,
+        diceValue: 3,
+        tokens: {
+            ...base.tokens,
+            p1: base.tokens.p1.map((token, index) => ({ ...token, progress: index === 0 ? 55 : -1 })),
+        },
+    };
+    const result = moveToken(state, 'p1', state.tokens.p1[0]!.id);
+    assert.equal(result.state.tokens.p1[0]!.progress, 57);
+    assert.equal(result.state.status, 'active');
+});
