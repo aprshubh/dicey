@@ -63,11 +63,23 @@ const requireMember = (room: GameRoomDocument, userId: string): void => {
     }
 };
 
+const ensureRoomCapacityForUser = async (userId: string): Promise<void> => {
+    const activeRooms = await GameRoom.countDocuments({
+        'players.userId': new Types.ObjectId(userId),
+        status: { $in: ['waiting', 'active'] },
+        expiresAt: { $gt: new Date() },
+    });
+    if (activeRooms >= 3) {
+        throw new GameServiceError('ROOM_LIMIT_REACHED', 'You can be in at most three open rooms at a time.');
+    }
+};
+
 export const createRoom = async (
     userId: string,
     input: { visibility: RoomVisibility; maxPlayers: 2 | 3 | 4; rules?: Partial<LudoRules> },
 ) => {
     if (!Types.ObjectId.isValid(userId)) throw new GameServiceError('INVALID_USER');
+    await ensureRoomCapacityForUser(userId);
     let code = roomCode();
     for (let attempt = 0; attempt < 5; attempt += 1) {
         if (!await GameRoom.exists({ code })) break;
@@ -91,6 +103,7 @@ export const joinRoom = async (userId: string, code: string) => {
     if (!room) throw new GameServiceError('ROOM_NOT_JOINABLE');
     const existing = room.players.find((player) => String(player.userId) === userId);
     if (existing) return publicRoom(room);
+    await ensureRoomCapacityForUser(userId);
     if (room.players.length >= room.maxPlayers) throw new GameServiceError('ROOM_FULL');
     room.players.push({
         userId: new Types.ObjectId(userId),
