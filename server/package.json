@@ -7,11 +7,12 @@
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
-    "test": "tsx --env-file=.env test/auth.e2e.test.ts",
+    "test": "tsx --env-file=.env test/auth.e2e.test.ts && npm run test:engine",
     "dev": "tsx watch --env-file=.env src/server.ts",
     "start": "node dist/server.js",
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:engine": "tsx --test test/game-engine.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
