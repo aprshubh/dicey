@@ -145,7 +145,7 @@ export const getLegalMoves = (
     playerId: string,
     diceValue = state.diceValue,
 ): string[] => {
-    if (state.status !== 'active' || diceValue === null || diceValue < 1 || diceValue > 6) return [];
+    if (state.status !== 'active' || diceValue === null || !Number.isInteger(diceValue) || diceValue < 1 || diceValue > 6) return [];
     getPlayer(state, playerId);
     return (state.tokens[playerId] ?? [])
         .filter((token) => canMoveToken(state, playerId, token, diceValue))
