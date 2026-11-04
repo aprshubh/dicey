@@ -37,7 +37,7 @@ const roomSchema = new Schema<IGameRoom>({
     status: { type: String, enum: ['waiting', 'active', 'completed', 'closed'], required: true, default: 'waiting', index: true },
     rules: { type: Schema.Types.Mixed, required: true },
     players: { type: [playerSchema], default: [] },
-    expiresAt: { type: Date, required: true, index: { expires: 0 } },
+    expiresAt: { type: Date, required: true },
 }, {
     timestamps: true,
     optimisticConcurrency: true,
