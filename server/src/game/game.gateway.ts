@@ -164,28 +164,32 @@ export const createGameGateway = async (httpServer: HttpServer) => {
         }
     });
 
-    io.on('connection', async (socket) => {
+    io.on('connection', (socket) => {
         const user = socket.data.user as SocketUserData;
         const presenceKey = `presence:user:${user.userId}`;
-        try {
-            await redisClient.eval(
-                "redis.call('SADD', KEYS[1], ARGV[1]); redis.call('EXPIRE', KEYS[1], ARGV[2]); return 1",
-                { keys: [presenceKey], arguments: [socket.id, '120'] },
-            );
-            const firstConnection = await redisClient.sCard(presenceKey) === 1;
-            const sessions = await resumeUserRooms(user.userId);
-            for (const session of sessions) {
-                const channel = roomChannel(session.room.id);
-                socket.join(channel);
-                socket.emit('game:room:resumed', session);
-                if (firstConnection) {
-                    socket.to(channel).emit('game:player:presence', { userId: user.userId, online: true });
+        // Register event handlers synchronously before any asynchronous Redis/DB work.
+        // Otherwise a fast client can emit immediately after "connect" and lose its first event.
+        void (async () => {
+            try {
+                await redisClient.eval(
+                    "redis.call('SADD', KEYS[1], ARGV[1]); redis.call('EXPIRE', KEYS[1], ARGV[2]); return 1",
+                    { keys: [presenceKey], arguments: [socket.id, '120'] },
+                );
+                const firstConnection = await redisClient.sCard(presenceKey) === 1;
+                const sessions = await resumeUserRooms(user.userId);
+                for (const session of sessions) {
+                    const channel = roomChannel(session.room.id);
+                    socket.join(channel);
+                    socket.emit('game:room:resumed', session);
+                    if (firstConnection) {
+                        socket.to(channel).emit('game:player:presence', { userId: user.userId, online: true });
+                    }
                 }
+            } catch (error) {
+                console.error('Socket initialization failed:', error);
+                socket.emit('game:error', { code: 'RESUME_FAILED', message: 'Could not restore active rooms.' });
             }
-        } catch (error) {
-            console.error('Socket initialization failed:', error);
-            socket.emit('game:error', { code: 'RESUME_FAILED', message: 'Could not restore active rooms.' });
-        }
+        })();
 
         socket.on('game:room:create', (payload: unknown, ack?: Ack) => {
             void acknowledge(socket, ack, async () => {
