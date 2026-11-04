@@ -11,7 +11,9 @@
     "dev": "tsx watch --env-file=.env src/server.ts",
     "start": "node dist/server.js",
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:game": "tsx --test test/game-engine.test.ts",
+    "test:all": "npm run typecheck && npm run test:game && npm test"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
