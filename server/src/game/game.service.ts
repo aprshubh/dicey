@@ -129,13 +129,19 @@ export const startGame = async (roomId: string, userId: string) => {
         })),
         rules: room.rules,
     });
-    await redisClient.set(stateKey(room.id), JSON.stringify(state), { EX: GAME_TTL_SECONDS });
+    // Claim the waiting room with MongoDB optimistic concurrency before writing Redis.
+    // A losing concurrent start request must never delete the winner's live game state.
     room.status = 'active';
     room.expiresAt = new Date(Date.now() + GAME_TTL_SECONDS * 1000);
+    await room.save();
     try {
-        await room.save();
+        await redisClient.set(stateKey(room.id), JSON.stringify(state), { EX: GAME_TTL_SECONDS });
     } catch (error) {
-        await redisClient.del(stateKey(room.id));
+        room.status = 'waiting';
+        room.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await room.save().catch((rollbackError) => {
+            console.error('Failed to roll back room after Redis start failure:', rollbackError);
+        });
         throw error;
     }
     return { room: publicRoom(room), state };
