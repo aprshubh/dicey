@@ -56,10 +56,15 @@ const actionSchema = z.object({
 });
 const moveSchema = actionSchema.extend({ tokenId: z.string().min(1).max(100) });
 
+const incrementWindowCounter = async (key: string, ttlSeconds: number): Promise<number> => Number(
+    await redisClient.eval(
+        "local count = redis.call('INCR', KEYS[1]); if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return count",
+        { keys: [key], arguments: [String(ttlSeconds)] },
+    ),
+);
+
 const enforceRoomRateLimit = async (userId: string): Promise<void> => {
-    const key = `rate:game-room:${userId}`;
-    const count = await redisClient.incr(key);
-    if (count === 1) await redisClient.expire(key, 10);
+    const count = await incrementWindowCounter(`rate:game-room:${userId}`, 10);
     if (count > 10) throw new GameServiceError('RATE_LIMITED', 'Too many room requests. Slow down.');
 };
 
@@ -107,9 +112,7 @@ const acknowledge = async (
 };
 
 const enforceRateLimit = async (userId: string): Promise<void> => {
-    const key = `rate:game-action:${userId}`;
-    const count = await redisClient.incr(key);
-    if (count === 1) await redisClient.expire(key, 1);
+    const count = await incrementWindowCounter(`rate:game-action:${userId}`, 1);
     if (count > 20) throw new GameServiceError('RATE_LIMITED', 'Too many game actions. Slow down.');
 };
 
@@ -165,8 +168,10 @@ export const createGameGateway = async (httpServer: HttpServer) => {
         const user = socket.data.user as SocketUserData;
         const presenceKey = `presence:user:${user.userId}`;
         try {
-            await redisClient.sAdd(presenceKey, socket.id);
-            await redisClient.expire(presenceKey, 120);
+            await redisClient.eval(
+                "redis.call('SADD', KEYS[1], ARGV[1]); redis.call('EXPIRE', KEYS[1], ARGV[2]); return 1",
+                { keys: [presenceKey], arguments: [socket.id, '120'] },
+            );
             const firstConnection = await redisClient.sCard(presenceKey) === 1;
             const sessions = await resumeUserRooms(user.userId);
             for (const session of sessions) {
