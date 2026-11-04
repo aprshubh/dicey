@@ -19,7 +19,7 @@ const FINISHED_GAME_TTL_SECONDS = 10 * 60;
 const ROOM_COLORS = PLAYER_COLORS;
 
 const stateKey = (roomId: string): string => `game:state:${roomId}`;
-const roomCode = (): string => randomBytes(4).toString('hex').toUpperCase();
+const roomCode = (): string => randomBytes(6).toString('hex').toUpperCase();
 
 export class GameServiceError extends Error {
     constructor(public readonly code: string, message = code) {
