@@ -47,7 +47,7 @@ const publicRoom = (room: GameRoomDocument) => ({
 const requireRoom = async (id: string): Promise<GameRoomDocument> => {
     if (!Types.ObjectId.isValid(id)) throw new GameServiceError('ROOM_NOT_FOUND');
     const room = await GameRoom.findById(id);
-    if (!room || room.status === 'closed' || room.status === 'completed') {
+    if (!room || room.status === 'closed') {
         throw new GameServiceError('ROOM_NOT_FOUND');
     }
     return room;
@@ -77,6 +77,7 @@ export const createRoom = async (
         status: 'waiting',
         rules: { ...DEFAULT_LUDO_RULES, ...input.rules },
         players: [{ userId: new Types.ObjectId(userId), color: ROOM_COLORS[0], joinedAt: new Date() }],
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
     return publicRoom(room);
 };
@@ -130,6 +131,7 @@ export const startGame = async (roomId: string, userId: string) => {
     });
     await redisClient.set(stateKey(room.id), JSON.stringify(state), { EX: GAME_TTL_SECONDS });
     room.status = 'active';
+    room.expiresAt = new Date(Date.now() + GAME_TTL_SECONDS * 1000);
     try {
         await room.save();
     } catch (error) {
@@ -199,6 +201,7 @@ export const applyGameAction = async (
     await compareAndSetState(room.id, current.version, result.state);
     if (result.state.status === 'completed') {
         room.status = 'completed';
+        room.expiresAt = new Date(Date.now() + FINISHED_GAME_TTL_SECONDS * 1000);
         await room.save();
         // No match archive is kept. The final live snapshot expires shortly for reconnecting clients.
     }
@@ -228,7 +231,7 @@ export const closeRoom = async (roomId: string, userId: string) => {
 export const resumeUserRooms = async (userId: string) => {
     const rooms = await GameRoom.find({
         'players.userId': new Types.ObjectId(userId),
-        status: { $in: ['waiting', 'active'] },
+        status: { $in: ['waiting', 'active', 'completed'] },
     }).sort({ updatedAt: -1 }).limit(10);
 
     return Promise.all(rooms.map(async (room) => {
