@@ -200,9 +200,9 @@ export const moveToken = (
     if (getCurrentPlayer(currentState).id !== playerId) throw new Error('NOT_YOUR_TURN');
     if (currentState.diceValue === null) throw new Error('DICE_NOT_ROLLED');
 
+    const diceValue = currentState.diceValue;
     const state = cloneState(currentState);
     const token = getToken(state, playerId, tokenId);
-    const diceValue = state.diceValue;
     if (!canMoveToken(state, playerId, token, diceValue)) throw new Error('ILLEGAL_MOVE');
 
     const previousProgress = token.progress;
