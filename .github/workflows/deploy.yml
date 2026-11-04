@@ -52,6 +52,10 @@ jobs:
         working-directory: server
         run: npm run build
 
+      - name: Run Ludo game engine unit tests
+        working-directory: server
+        run: npm run test:game
+
       - name: Run authentication integration tests
         working-directory: server
         env:
