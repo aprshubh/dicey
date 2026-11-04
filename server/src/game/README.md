@@ -24,7 +24,7 @@ All client events accept an optional Socket.IO acknowledgement callback. A succe
 | Client event | Payload | Purpose |
 | --- | --- | --- |
 | `game:room:create` | `{ visibility: "public" \| "private", maxPlayers: 2 \| 3 \| 4, rules? }` | Create a waiting room; creator joins as red |
-| `game:room:join` | `{ code }` | Join a waiting room by its 8-character code |
+| `game:room:join` | `{ code }` | Join a waiting room by its 12-character code |
 | `game:room:list` | none | List up to 30 public waiting rooms |
 | `game:room:start` | `{ roomId }` | Owner starts a room with at least two players |
 | `game:room:leave` | `{ roomId }` | Leave a waiting room (owner must close it) |
