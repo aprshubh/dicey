@@ -80,8 +80,7 @@ const canMoveToken = (
     if (token.progress === -1) return diceValue === 6;
 
     const destination = token.progress + diceValue;
-    if (destination > FINISH_PROGRESS) return !state.rules.exactFinishRequired;
-    if (destination > FINISH_PROGRESS) return false;
+    if (destination > FINISH_PROGRESS && state.rules.exactFinishRequired) return false;
 
     if (state.rules.blockadesEnabled && state.rules.blockadesBlockPath && token.progress < TRACK_LENGTH) {
         const lastTrackProgress = Math.min(destination, TRACK_LENGTH - 1);
@@ -202,7 +201,11 @@ export const moveToken = (
     if (!canMoveToken(state, playerId, token, diceValue)) throw new Error('ILLEGAL_MOVE');
 
     const previousProgress = token.progress;
-    token.progress = previousProgress === -1 ? 0 : previousProgress + diceValue;
+    token.progress = previousProgress === -1
+        ? 0
+        : state.rules.exactFinishRequired
+            ? previousProgress + diceValue
+            : Math.min(previousProgress + diceValue, FINISH_PROGRESS);
     const events: GameEvent[] = [
         { type: 'TOKEN_MOVED', playerId, tokenId, from: previousProgress, to: token.progress },
     ];
