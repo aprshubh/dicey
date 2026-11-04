@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { DEFAULT_LUDO_RULES } from '../game-engine/constants.js';
 import { Types } from 'mongoose';
 import { redisClient } from '../config/redis.js';
 import {
@@ -68,7 +69,6 @@ export const createRoom = async (
         if (!await GameRoom.exists({ code })) break;
         code = roomCode();
     }
-    const { DEFAULT_LUDO_RULES } = await import('../game-engine/constants.js');
     const room = await GameRoom.create({
         code,
         ownerId: new Types.ObjectId(userId),
@@ -231,12 +231,13 @@ export const resumeUserRooms = async (userId: string) => {
         status: { $in: ['waiting', 'active'] },
     }).sort({ updatedAt: -1 }).limit(10);
 
-    return Promise.all(rooms.map(async (room) => ({
-        room: publicRoom(room),
-        state: room.status === 'active'
-            ? (await redisClient.get(stateKey(room.id)) ? JSON.parse((await redisClient.get(stateKey(room.id))!)!) as LudoGameState : null)
-            : null,
-    })));
+    return Promise.all(rooms.map(async (room) => {
+        const rawState = room.status === 'active' ? await redisClient.get(stateKey(room.id)) : null;
+        return {
+            room: publicRoom(room),
+            state: rawState ? JSON.parse(rawState) as LudoGameState : null,
+        };
+    }));
 };
 
 export const roomChannel = (roomId: string): string => `game:${roomId}`;
