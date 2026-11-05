@@ -59,4 +59,19 @@ const players = [
   assert.ok(moved.events.some((event) => event.type === "game_finished"));
 }
 
+{
+  const state = createGame(players, "blocked-six-test");
+  for (const token of state.players[0].tokens) token.progress = 56;
+
+  const firstSix = rollDice(state, "red-player", 6);
+  assert.equal(firstSix.state.phase, "awaiting_roll");
+  assert.equal(firstSix.state.consecutiveSixes, 1);
+  assert.equal(firstSix.state.currentPlayerIndex, 0);
+
+  const secondSix = rollDice(firstSix.state, "red-player", 6);
+  assert.equal(secondSix.state.consecutiveSixes, 2);
+  const thirdSix = rollDice(secondSix.state, "red-player", 6);
+  assert.equal(thirdSix.state.currentPlayerIndex, 1);
+}
+
 console.log("Game engine tests passed.");

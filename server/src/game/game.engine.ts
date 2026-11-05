@@ -139,10 +139,10 @@ export const rollDice = (
   if (legal.length === 0 && !(value === 6 && config.extraTurnOnSix)) {
     advanceTurn(next, events);
   } else if (legal.length === 0) {
+    // A six still grants another roll even when no token can move.
+    // Keep the consecutive-six counter so the configured penalty remains enforceable.
     next.phase = "awaiting_roll";
     next.diceValue = null;
-    next.consecutiveSixes = 0;
-    events.push({ type: "turn_changed", playerId });
   }
   return { state: next, events };
 };
