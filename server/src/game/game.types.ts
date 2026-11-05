@@ -1,0 +1,62 @@
+export type PlayerColor = "red" | "green" | "yellow" | "blue";
+export type GamePhase = "awaiting_roll" | "awaiting_move" | "finished";
+
+export interface GamePlayer {
+  id: string;
+  name: string;
+  color: PlayerColor;
+  tokens: GameToken[];
+  finishRank: number | null;
+}
+
+export interface GameToken {
+  id: string;
+  /** -1 = yard, 0..51 = shared circuit, 52..56 = home lane, 57 = finished. */
+  progress: number;
+}
+
+export interface GameState {
+  id: string;
+  players: GamePlayer[];
+  currentPlayerIndex: number;
+  phase: GamePhase;
+  diceValue: number | null;
+  consecutiveSixes: number;
+  winnerId: string | null;
+  revision: number;
+}
+
+export interface GameConfig {
+  safeCells: readonly number[];
+  homeLaneLength: number;
+  extraTurnOnSix: boolean;
+  extraTurnOnCapture: boolean;
+  threeSixesForfeit: boolean;
+}
+
+export const DEFAULT_GAME_CONFIG: GameConfig = {
+  safeCells: [0, 8, 13, 21, 26, 34, 39, 47],
+  homeLaneLength: 5,
+  extraTurnOnSix: true,
+  extraTurnOnCapture: false,
+  threeSixesForfeit: true,
+};
+
+export type GameEvent =
+  | { type: "dice_rolled"; playerId: string; value: number }
+  | { type: "turn_changed"; playerId: string }
+  | { type: "token_moved"; playerId: string; tokenId: string; from: number; to: number }
+  | { type: "token_captured"; playerId: string; tokenId: string; byPlayerId: string }
+  | { type: "token_finished"; playerId: string; tokenId: string }
+  | { type: "game_finished"; winnerId: string };
+
+export interface EngineResult {
+  state: GameState;
+  events: GameEvent[];
+}
+
+export interface PlayerInput {
+  id: string;
+  name: string;
+  color: PlayerColor;
+}
