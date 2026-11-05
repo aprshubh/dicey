@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import {
+  createGame,
+  getLegalTokenIds,
+  moveToken,
+  rollDice,
+} from "../src/game/game.engine.js";
+
+const players = [
+  { id: "red-player", name: "Red", color: "red" as const },
+  { id: "green-player", name: "Green", color: "green" as const },
+];
+
+{
+  const initial = createGame(players, "entry-test");
+  const rolled = rollDice(initial, "red-player", 6);
+  assert.equal(rolled.state.phase, "awaiting_move");
+  assert.equal(getLegalTokenIds(rolled.state, "red-player", 6).length, 4);
+
+  const tokenId = rolled.state.players[0].tokens[0].id;
+  const moved = moveToken(rolled.state, "red-player", tokenId);
+  assert.equal(moved.state.players[0].tokens[0].progress, 0);
+  assert.equal(moved.state.currentPlayerIndex, 0, "a six grants another roll");
+  assert.equal(moved.state.phase, "awaiting_roll");
+}
+
+{
+  let state = createGame(players, "turn-test");
+  let result = rollDice(state, "red-player", 6);
+  state = moveToken(result.state, "red-player", state.players[0].tokens[0].id).state;
+  result = rollDice(state, "red-player", 6);
+  state = moveToken(result.state, "red-player", state.players[0].tokens[0].id).state;
+  result = rollDice(state, "red-player", 6);
+  assert.equal(result.state.currentPlayerIndex, 1, "three consecutive sixes forfeit the turn");
+  assert.equal(result.state.phase, "awaiting_roll");
+}
+
+{
+  const state = createGame(players, "capture-test");
+  state.players[0].tokens[0].progress = 13;
+  state.players[1].tokens[0].progress = 1;
+  const rolled = rollDice(state, "red-player", 1);
+  const moved = moveToken(rolled.state, "red-player", state.players[0].tokens[0].id);
+  assert.equal(moved.state.players[1].tokens[0].progress, -1);
+  assert.ok(moved.events.some((event) => event.type === "token_captured"));
+}
+
+{
+  const state = createGame(players, "finish-test");
+  const redTokens = state.players[0].tokens;
+  redTokens[0].progress = 56;
+  redTokens[1].progress = 57;
+  redTokens[2].progress = 57;
+  redTokens[3].progress = 57;
+  const rolled = rollDice(state, "red-player", 1);
+  const moved = moveToken(rolled.state, "red-player", redTokens[0].id);
+  assert.equal(moved.state.winnerId, "red-player");
+  assert.equal(moved.state.phase, "finished");
+  assert.ok(moved.events.some((event) => event.type === "game_finished"));
+}
+
+console.log("Game engine tests passed.");
