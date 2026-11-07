@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { redisClient } from '../config/redis.js';
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from '../auth/auth.errors.js';
 import { createGame, moveToken, rollDice, rollSecureDice } from '../game/game.engine.js';
+import { persistCompletedMatch } from '../matches/match-history.service.js';
 import type { GameState, PlayerColor, PlayerInput } from '../game/game.types.js';
 
 const ROOM_PREFIX = 'dicey:room:';
@@ -22,6 +23,7 @@ export interface RoomDocument {
     isPrivate: boolean;
     players: RoomPlayer[];
     game: GameState | null;
+    startedAt?: string;
     revision: number;
     createdAt: string;
     updatedAt: string;
@@ -170,6 +172,7 @@ export class RoomService {
         const expectedRevision = room.revision;
         room.game = createGame(room.players.map(({ id, name, color }) => ({ id, name, color })));
         room.status = 'playing';
+        room.startedAt = new Date().toISOString();
         room.revision += 1;
         room.updatedAt = new Date().toISOString();
         await saveRoom(room, expectedRevision);
@@ -210,6 +213,7 @@ export class RoomService {
         room.revision += 1;
         room.updatedAt = new Date().toISOString();
         await saveRoom(room, expectedRoomRevision);
+        if (room.status === 'finished') await persistCompletedMatch(room);
         return room;
     }
 
