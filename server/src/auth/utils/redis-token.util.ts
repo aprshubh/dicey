@@ -62,7 +62,6 @@ export const storeRefreshToken = async (
 ): Promise<void> => {
     const sessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${tokenId}`;
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
-    const graceKey = `${ROTATED_REFRESH_PREFIX}${userId}:${oldTokenId}`;
     const sessionData: IRefreshTokenSession = {
         userId,
         tokenId,
@@ -82,10 +81,11 @@ export const validateAndRotateRefreshToken = async (
     oldTokenId: string,
     newTokenId: string,
     metadata: { userAgent?: string; ipAddress?: string } = {},
-): Promise<void> => {
+): Promise<string> => {
     const oldSessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${oldTokenId}`;
     const newSessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${newTokenId}`;
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
+    const graceKey = `${ROTATED_REFRESH_PREFIX}${userId}:${oldTokenId}`;
     const sessionData: IRefreshTokenSession = {
         userId,
         tokenId: newTokenId,
@@ -103,15 +103,17 @@ export const validateAndRotateRefreshToken = async (
             REFRESH_TOKEN_PREFIX,
             userId,
             newTokenId,
+            '3',
         ],
     });
 
-    if (Number(result) !== 1) {
+    if (!result || Number(result) === 0) {
         throw new UnauthorizedError(
             'Security violation: Refresh token reuse or revocation detected. All active sessions have been terminated.',
             'TOKEN_REUSE_DETECTED',
         );
     }
+    return String(result);
 };
 
 export const revokeRefreshToken = async (userId: string, tokenId: string): Promise<void> => {
