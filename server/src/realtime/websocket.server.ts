@@ -23,6 +23,8 @@ class WebSocketPeer implements Peer {
     public readonly rooms = new Set<string>();
     private buffer = Buffer.alloc(0);
     private closed = false;
+    private messageWindowStartedAt = Date.now();
+    private messagesInWindow = 0;
     public readonly connectionId = randomUUID();
     public onHeartbeat?: () => void;
     public onText?: (text: string) => void;
@@ -117,10 +119,23 @@ class WebSocketPeer implements Peer {
                 this.close(1003, 'Only text messages are supported');
                 return;
             }
+            if (!this.allowMessage()) {
+                this.close(1008, 'Message rate limit exceeded');
+                return;
+            }
             this.onText?.(payload.toString('utf8'));
         }
     }
 
+    private allowMessage(): boolean {
+        const now = Date.now();
+        if (now - this.messageWindowStartedAt >= 1_000) {
+            this.messageWindowStartedAt = now;
+            this.messagesInWindow = 0;
+        }
+        this.messagesInWindow += 1;
+        return this.messagesInWindow <= 30;
+    }
     private writeFrame(opcode: number, payload: Buffer): void {
         if (this.socket.destroyed) return;
         let header: Buffer;
@@ -175,6 +190,10 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         if (!roomId || roomId.length > 64) {
             sendError(peer, 'INVALID_ROOM', 'A valid roomId is required.');
+            return;
+        }
+        if (!peer.rooms.has(roomId) && peer.rooms.size >= 10) {
+            sendError(peer, 'ROOM_SUBSCRIPTION_LIMIT', 'A connection can subscribe to at most 10 rooms.');
             return;
         }
         if (!await roomService.isMember(roomId, peer.userId)) {
