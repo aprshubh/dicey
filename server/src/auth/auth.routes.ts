@@ -48,6 +48,7 @@ router.post(
 
 router.post(
     '/refresh-token',
+    rateLimiter({ prefix: 'ratelimit:refresh', maxRequests: 20, windowSeconds: 900 }),
     validate(refreshTokenSchema),
     authController.refreshToken
 );
@@ -66,6 +67,7 @@ router.post(
 
 router.post(
     '/reset-password',
+    rateLimiter({ prefix: 'ratelimit:reset-password', maxRequests: 5, windowSeconds: 900 }),
     validate(resetPasswordSchema),
     authController.resetPassword
 );
