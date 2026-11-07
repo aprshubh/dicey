@@ -4,7 +4,7 @@ import app from './app/app.js';
 import connectDB from './config/db.js';
 import config from './config/config.js';
 import connectRedis, { redisClient } from './config/redis.js';
-import { attachRealtimeServer } from './realtime/websocket.server.js';
+import { attachRealtimeServer, closeRealtimeConnections } from './realtime/websocket.server.js';
 
 const server = createServer(app);
 let shuttingDown = false;
@@ -19,6 +19,8 @@ const shutdown = async (signal: string): Promise<void> => {
         process.exit(1);
     }, 15_000);
     forceExit.unref();
+
+    closeRealtimeConnections();
 
     if (server.listening) {
         await new Promise<void>((resolve) => server.close(() => resolve()));
