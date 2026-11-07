@@ -40,9 +40,13 @@ export const persistCompletedMatch = async (room: RoomDocument): Promise<void> =
     try {
         await writeHistory(record);
     } catch (error) {
-        console.error('Match history persistence failed; queued for retry:', error);
-        await redisClient.set(pendingKey(room.id), JSON.stringify(record), { EX: 30 * 24 * 60 * 60 });
-        await redisClient.sAdd(PENDING_INDEX, room.id);
+        console.error('Match history persistence failed; attempting durable Redis retry queue:', error);
+        try {
+            await redisClient.set(pendingKey(room.id), JSON.stringify(record), { EX: 30 * 24 * 60 * 60 });
+            await redisClient.sAdd(PENDING_INDEX, room.id);
+        } catch (queueError) {
+            console.error('Could not queue pending match history; manual reconciliation may be required:', queueError);
+        }
     }
 };
 
