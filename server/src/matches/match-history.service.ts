@@ -1,6 +1,7 @@
 import MatchHistory from './match-history.model.js';
 import { redisClient } from '../config/redis.js';
 import type { RoomDocument } from '../rooms/room.service.js';
+import type { PlayerColor } from '../game/game.types.js';
 
 const PENDING_INDEX = 'dicey:match-history:pending';
 const pendingKey = (roomId: string): string => 'dicey:match-history:pending:' + roomId;
@@ -57,7 +58,7 @@ export const flushPendingMatchHistory = async (): Promise<void> => {
             const record = JSON.parse(raw) as {
                 roomId: string;
                 ownerId: string;
-                players: Array<{ userId: string; name: string; color: string }>;
+                players: Array<{ userId: string; name: string; color: PlayerColor }>;
                 winnerId: string;
                 startedAt: string;
                 completedAt: string;
