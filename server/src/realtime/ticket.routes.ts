@@ -11,10 +11,11 @@ router.post('/ticket', rateLimiter({ prefix: 'ratelimit:realtime-ticket', maxReq
     try {
         const ticket = randomBytes(32).toString('base64url');
         const ticketHash = createHash('sha256').update(ticket).digest('hex');
-        await redisClient.set(`realtime:ticket:${ticketHash}`, req.user!.userId, {
+        const stored = await redisClient.set(`realtime:ticket:${ticketHash}`, req.user!.userId, {
             EX: TICKET_TTL_SECONDS,
             NX: true,
         });
+        if (stored !== 'OK') throw new Error('Could not allocate a WebSocket ticket.');
         res.status(201).json({
             success: true,
             data: {
