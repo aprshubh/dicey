@@ -38,6 +38,11 @@ const moveSchema = z.object({
     }),
 });
 
+const getRoomId = (req: Request): string => {
+    const value = req.params.roomId;
+    return Array.isArray(value) ? (value[0] ?? '') : value;
+};
+
 const asyncRoute = (
     handler: (req: Request, res: Response) => Promise<void>,
 ) => (req: Request, res: Response, next: NextFunction): void => {
