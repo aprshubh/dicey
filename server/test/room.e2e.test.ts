@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { ConflictError, ForbiddenError } from '../src/auth/auth.errors.js';
+import connectRedis, { redisClient } from '../src/config/redis.js';
+import roomService from '../src/rooms/room.service.js';
+
+const runTests = async (): Promise<void> => {
+    await connectRedis();
+
+    const owner = { userId: 'room-test-owner', email: 'owner@example.test' };
+    const guest = { userId: 'room-test-guest', email: 'guest@example.test' };
+    const stranger = { userId: 'room-test-stranger', email: 'stranger@example.test' };
+
+    let roomId = '';
+    let roomCode = '';
+
+    try {
+        let room = await roomService.createRoom(owner, { maxPlayers: 2, isPrivate: true });
+        roomId = room.id;
+        roomCode = room.code;
+        assert.equal(room.status, 'waiting');
+        assert.equal(room.players.length, 1);
+        assert.equal(room.ownerId, owner.userId);
+
+        room = await roomService.joinRoom(guest, room.code.toLowerCase());
+        assert.equal(room.players.length, 2);
+        assert.equal(room.players[1].id, guest.userId);
+
+        const duplicateJoin = await roomService.joinRoom(guest, room.code);
+        assert.equal(duplicateJoin.players.length, 2, 'joining twice is idempotent');
+
+        await assert.rejects(
+            roomService.joinRoom(stranger, room.code),
+            (error: unknown) => error instanceof ConflictError,
+        );
+        await assert.rejects(
+            roomService.getRoomForMember(room.id, stranger.userId),
+            (error: unknown) => error instanceof ForbiddenError,
+        );
+        await assert.rejects(
+            roomService.startRoom(room.id, guest.userId),
+            (error: unknown) => error instanceof ForbiddenError,
+        );
+
+        room = await roomService.startRoom(room.id, owner.userId);
+        assert.equal(room.status, 'playing');
+        assert.equal(room.game?.phase, 'awaiting_roll');
+        assert.ok(room.startedAt);
+
+        await assert.rejects(
+            roomService.roll(room.id, owner.userId, room.revision - 1),
+            (error: unknown) => error instanceof ConflictError,
+        );
+
+        let attempts = 0;
+        while (room.game?.phase !== 'awaiting_move' && attempts < 80) {
+            const activePlayer = room.game!.players[room.game!.currentPlayerIndex];
+            room = await roomService.roll(room.id, activePlayer.id, room.revision);
+            attempts += 1;
+        }
+
+        assert.equal(room.game?.phase, 'awaiting_move', 'a secure dice roll should eventually allow a token move');
+        const activePlayer = room.game!.players[room.game!.currentPlayerIndex];
+        const token = activePlayer.tokens.find((item) => item.progress === -1);
+        assert.ok(token, 'a token in the yard should be available after rolling a six');
+
+        room = await roomService.move(room.id, activePlayer.id, token.id, room.revision);
+        const movedToken = room.game!.players
+            .find((player) => player.id === activePlayer.id)!
+            .tokens.find((item) => item.id === token.id);
+        assert.equal(movedToken?.progress, 0);
+        assert.ok(room.revision > 1);
+        console.log('Room integration tests passed.');
+    } finally {
+        if (roomId) {
+            await redisClient.del([
+                'dicey:room:' + roomId,
+                'dicey:room-code:' + roomCode,
+            ]);
+        }
+        if (redisClient.isOpen) await redisClient.quit();
+    }
+};
+
+runTests().catch((error: unknown) => {
+    console.error('Room integration tests failed:', error);
+    process.exitCode = 1;
+});
