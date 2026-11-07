@@ -1,4 +1,4 @@
-import { createHash, createServer as createHttpServer } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Server, IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { redisClient } from '../config/redis.js';
@@ -262,8 +262,6 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
         return;
     }
 
-    const accept = createHttpServer; // keep Node HTTP implementation isolated from WebSocket framing
-    void accept;
     const acceptKey = createHash('sha1')
         .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
         .digest('base64');
