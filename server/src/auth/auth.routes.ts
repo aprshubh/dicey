@@ -11,6 +11,8 @@ import {
     forgotPasswordSchema,
     resetPasswordSchema,
     updateProfileSchema,
+    verifyEmailSchema,
+    resendVerificationSchema,
 } from './auth.validator.js';
 
 const router = Router();
@@ -28,6 +30,20 @@ router.post(
     rateLimiter({ prefix: 'ratelimit:login', maxRequests: 5, windowSeconds: 900 }),
     validate(loginSchema),
     authController.login
+);
+
+router.post(
+    '/verify-email',
+    rateLimiter({ prefix: 'ratelimit:verify-email', maxRequests: 10, windowSeconds: 3600 }),
+    validate(verifyEmailSchema),
+    authController.verifyEmail
+);
+
+router.post(
+    '/resend-verification',
+    rateLimiter({ prefix: 'ratelimit:resend-verification', maxRequests: 3, windowSeconds: 900 }),
+    validate(resendVerificationSchema),
+    authController.resendVerification
 );
 
 router.post(
