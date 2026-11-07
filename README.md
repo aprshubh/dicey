@@ -39,15 +39,21 @@ DEPLOYMENT.md
 
 ## Local development
 
-1. Install Node.js 22, Docker Engine/Desktop and Docker Compose.
-2. Copy the root environment template:
+1. Install Node.js 22 and Docker Engine/Desktop.
+2. Copy the local environment template:
 
    ```bash
-   cp .env.example .env
+   cp server/.env.example server/.env
    ```
 
-3. For local development, set `NODE_ENV=development`, `CLIENT_URL=http://localhost:5173`, local MongoDB/Redis URLs and two different JWT secrets of at least 32 characters.
-4. Start MongoDB and Redis, then install and run the API:
+3. Start local MongoDB and Redis (without authentication; development only):
+
+   ```bash
+   docker run -d --name dicey-mongo -p 27017:27017 mongo:8
+   docker run -d --name dicey-redis -p 6379:6379 redis:8-alpine
+   ```
+
+4. Install and run the API:
 
    ```bash
    cd server
@@ -55,7 +61,7 @@ DEPLOYMENT.md
    npm run dev
    ```
 
-The API defaults to port 10000. The development server expects `.env` in the `server/` directory because the `dev` script loads it from that working directory. For Compose, use the root `.env`.
+The API defaults to port 10000. The development server and tests load `server/.env`. For Docker Compose deployment, use the root `.env.example` as the template for the root `.env`.
 
 ## Authentication
 
