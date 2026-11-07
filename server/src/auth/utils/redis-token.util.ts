@@ -6,6 +6,7 @@ import type { IRefreshTokenSession } from '../auth.types.js';
 
 const REFRESH_TOKEN_PREFIX = 'auth:refresh:';
 const USER_TOKENS_PREFIX = 'auth:user_tokens:';
+const ROTATED_REFRESH_PREFIX = 'auth:refresh_grace:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
 const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
@@ -23,6 +24,11 @@ return 1
 const ROTATE_REFRESH_SESSION_SCRIPT = `
 local existing = redis.call('GET', KEYS[1])
 if not existing then
+    local rotatedTokenId = redis.call('GET', KEYS[4])
+    if rotatedTokenId then
+        return rotatedTokenId
+    end
+
     local ids = redis.call('SMEMBERS', KEYS[2])
     for _, id in ipairs(ids) do
         redis.call('DEL', ARGV[4] .. ARGV[5] .. ':' .. id)
@@ -36,7 +42,8 @@ redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('SET', KEYS[3], ARGV[2], 'EX', ARGV[3])
 redis.call('SADD', KEYS[2], ARGV[6])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]) + 3600)
-return 1
+redis.call('SET', KEYS[4], ARGV[6], 'EX', ARGV[7])
+return ARGV[6]
 `;
 
 const REVOKE_ALL_SESSIONS_SCRIPT = `
@@ -55,6 +62,7 @@ export const storeRefreshToken = async (
 ): Promise<void> => {
     const sessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${tokenId}`;
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
+    const graceKey = `${ROTATED_REFRESH_PREFIX}${userId}:${oldTokenId}`;
     const sessionData: IRefreshTokenSession = {
         userId,
         tokenId,
@@ -87,7 +95,7 @@ export const validateAndRotateRefreshToken = async (
     };
 
     const result = await redisClient.eval(ROTATE_REFRESH_SESSION_SCRIPT, {
-        keys: [oldSessionKey, userTokensKey, newSessionKey],
+        keys: [oldSessionKey, userTokensKey, newSessionKey, graceKey],
         arguments: [
             oldTokenId,
             JSON.stringify(sessionData),
