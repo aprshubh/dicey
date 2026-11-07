@@ -57,29 +57,35 @@ const assertConfig = (config: GameConfig): void => {
 
 const assertState = (state: GameState, config: GameConfig): void => {
   assertConfig(config);
-  if (!state || !Array.isArray(state.players) ||
+  if (!state || typeof state.id !== 'string' || !state.id ||
+      !['awaiting_roll', 'awaiting_move', 'finished'].includes(state.phase) ||
+      !Array.isArray(state.players) ||
       state.players.length < 2 || state.players.length > 4 ||
       !Number.isInteger(state.currentPlayerIndex) ||
       state.currentPlayerIndex < 0 || state.currentPlayerIndex >= state.players.length ||
-      !Number.isInteger(state.revision) || state.revision < 0) {
+      !Number.isInteger(state.revision) || state.revision < 0 ||
+      !Number.isInteger(state.consecutiveSixes) || state.consecutiveSixes < 0) {
     throw new GameRuleError('Game state is malformed.', 'INVALID_STATE');
   }
 
   const ids = new Set<string>();
   const colors = new Set<string>();
+  const tokenIds = new Set<string>();
   for (const player of state.players) {
     if (!player.id || !player.name || ids.has(player.id) || colors.has(player.color) ||
         !Array.isArray(player.tokens) || player.tokens.length !== TOKENS_PER_PLAYER ||
+        (player.finishRank !== null && (!Number.isInteger(player.finishRank) || player.finishRank < 1)) ||
         !['red', 'green', 'yellow', 'blue'].includes(player.color)) {
       throw new GameRuleError('Game player data is malformed.', 'INVALID_STATE');
     }
     ids.add(player.id);
     colors.add(player.color);
     for (const token of player.tokens) {
-      if (!token.id || !Number.isInteger(token.progress) ||
+      if (!token.id || tokenIds.has(token.id) || !Number.isInteger(token.progress) ||
           token.progress < -1 || token.progress > finishProgress(config)) {
         throw new GameRuleError('Game token data is malformed.', 'INVALID_STATE');
       }
+      tokenIds.add(token.id);
     }
   }
 
@@ -90,8 +96,13 @@ const assertState = (state: GameState, config: GameConfig): void => {
   if (state.phase !== 'awaiting_move' && state.diceValue !== null) {
     throw new GameRuleError('Dice value must be empty outside the move phase.', 'INVALID_STATE');
   }
-  if (state.phase === 'finished' && !state.winnerId) {
-    throw new GameRuleError('Finished game must contain a winner.', 'INVALID_STATE');
+  const winnerExists = state.winnerId !== null &&
+    state.players.some((player) => player.id === state.winnerId);
+  if (state.phase === 'finished' && (!state.winnerId || !winnerExists)) {
+    throw new GameRuleError('Finished game must contain a valid winner.', 'INVALID_STATE');
+  }
+  if (state.phase !== 'finished' && state.winnerId !== null) {
+    throw new GameRuleError('Only a finished game can contain a winner.', 'INVALID_STATE');
   }
 };
 
