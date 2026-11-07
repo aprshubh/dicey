@@ -1,4 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
+import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import mongoose from 'mongoose';
@@ -29,6 +31,26 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestId = randomUUID();
+    const startedAt = performance.now();
+    res.setHeader('X-Request-Id', requestId);
+
+    res.on('finish', () => {
+        console.log(JSON.stringify({
+            level: 'info',
+            event: 'http_request',
+            requestId,
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
+        }));
+    });
+    next();
+});
+
 
 // Reject cross-site state-changing browser requests to protect cookie-authenticated routes.
 const stateChangingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -89,6 +111,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
             success: false,
             message: err.message,
             code: err.code,
+            requestId: res.getHeader('X-Request-Id'),
         });
         return;
     }
@@ -98,6 +121,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
             success: false,
             message: err.message,
             code: err.code,
+            requestId: res.getHeader('X-Request-Id'),
             errors: (err as unknown as { errors?: unknown }).errors,
         });
         return;
@@ -119,6 +143,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
         success: false,
         message: 'Internal server error occurred',
         code: 'INTERNAL_SERVER_ERROR',
+        requestId: res.getHeader('X-Request-Id'),
     });
 });
 
