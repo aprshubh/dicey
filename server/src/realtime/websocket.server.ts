@@ -268,7 +268,10 @@ const authenticateUpgrade = async (request: IncomingMessage): Promise<string | n
 
 const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buffer): Promise<void> => {
     const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
-    if (requestUrl.pathname !== REALTIME_PATH) return;
+    if (requestUrl.pathname !== REALTIME_PATH) {
+        writeHttpError(socket, 404, 'Not Found');
+        return;
+    }
     const origin = request.headers.origin;
     if (origin && !config.allowedOrigins.includes(origin)) {
         writeHttpError(socket, 403, 'Forbidden');
@@ -283,7 +286,7 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
     }
 
     const key = request.headers['sec-websocket-key'];
-    if (typeof key !== 'string' || !/^[A-Za-z0-9+/]{22}==$/.test(key)) {
+    if (typeof key !== 'string' || !/^[A-Za-z0-9+/]{22}==$/.test(key) || Buffer.from(key, 'base64').length !== 16) {
         writeHttpError(socket, 400, 'Bad Request');
         return;
     }
@@ -330,7 +333,7 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
 };
 
 export const closeRealtimeConnections = (): void => {
-    for (const peers of connectionsByRoom.values()) {
+    for (const peers of connectionsByUser.values()) {
         for (const peer of peers) peer.close(1001, 'Server shutting down');
     }
 };
