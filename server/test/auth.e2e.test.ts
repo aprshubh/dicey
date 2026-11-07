@@ -94,6 +94,20 @@ const runTests = async () => {
         assert.ok(cookies.includes('refreshToken='), 'refreshToken cookie must be present');
         assert.ok(cookies.includes('accessToken='), 'accessToken cookie must be present');
         console.log('✓ User registered and cookies set properly');
+        const unverifiedMeRes = await fetch(baseUrl + '/api/v1/auth/me', {
+            headers: { Authorization: 'Bearer ' + regData.data.tokens.accessToken },
+        });
+        assert.equal(unverifiedMeRes.status, 401);
+        assert.equal((await unverifiedMeRes.json()).code, 'EMAIL_NOT_VERIFIED');
+
+        const unverifiedLoginRes = await fetch(baseUrl + '/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: TEST_PASSWORD }),
+        });
+        assert.equal(unverifiedLoginRes.status, 401);
+        assert.equal((await unverifiedLoginRes.json()).code, 'EMAIL_NOT_VERIFIED');
+
         const verificationToken = regData.data.verificationToken;
         assert.ok(verificationToken, 'A development verification token must be returned');
         const verifyRes = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
@@ -102,7 +116,14 @@ const runTests = async () => {
             body: JSON.stringify({ token: verificationToken }),
         });
         assert.equal(verifyRes.status, 200);
-        console.log('✓ Email verification succeeded');
+        const reusedVerificationRes = await fetch(baseUrl + '/api/v1/auth/verify-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: verificationToken }),
+        });
+        assert.equal(reusedVerificationRes.status, 401);
+        assert.equal((await reusedVerificationRes.json()).code, 'EMAIL_VERIFICATION_TOKEN_INVALID');
+        console.log('✓ Email verification and single-use token behavior succeeded');
 
 
         // 4. Duplicate registration test
