@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { authRouter, AppError } from '../auth/index.js';
 import { redisClient } from '../config/redis.js';
 import config from '../config/config.js';
+import { GameRuleError } from '../game/game.engine.js';
 import roomRouter from '../rooms/room.routes.js';
 import realtimeTicketRouter from '../realtime/ticket.routes.js';
 import matchRouter from '../matches/match.routes.js';
@@ -82,6 +83,16 @@ app.use((req: Request, res: Response) => {
 });
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof GameRuleError) {
+        const statusCode = err.code === 'INVALID_DICE' ? 400 : 409;
+        res.status(statusCode).json({
+            success: false,
+            message: err.message,
+            code: err.code,
+        });
+        return;
+    }
+
     if (err instanceof AppError) {
         res.status(err.statusCode).json({
             success: false,
