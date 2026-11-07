@@ -25,6 +25,18 @@ export const registerSchema = z.object({
     }),
 });
 
+export const verifyEmailSchema = z.object({
+    body: z.object({
+        token: z.string().min(20, 'Invalid verification token'),
+    }),
+});
+
+export const resendVerificationSchema = z.object({
+    body: z.object({
+        email: z.string().trim().toLowerCase().email('Please provide a valid email address'),
+    }),
+});
+
 export const loginSchema = z.object({
     body: z.object({
         email: z
