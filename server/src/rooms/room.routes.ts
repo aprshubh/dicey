@@ -44,6 +44,11 @@ const getRoomId = (req: Request): string => {
     return Array.isArray(value) ? (value[0] ?? '') : value;
 };
 
+const createRoomLimiter = rateLimiter({ prefix: 'ratelimit:room-create', maxRequests: 10, windowSeconds: 3600 });
+const joinRoomLimiter = rateLimiter({ prefix: 'ratelimit:room-join', maxRequests: 20, windowSeconds: 900 });
+const gameStartLimiter = rateLimiter({ prefix: 'ratelimit:game-start', maxRequests: 10, windowSeconds: 60 });
+const gameActionLimiter = rateLimiter({ prefix: 'ratelimit:game-action', maxRequests: 60, windowSeconds: 60 });
+
 const asyncRoute = (
     handler: (req: Request, res: Response) => Promise<void>,
 ) => (req: Request, res: Response, next: NextFunction): void => {
@@ -52,38 +57,38 @@ const asyncRoute = (
 
 router.use(authenticate);
 
-router.post('/', rateLimiter({ prefix: 'ratelimit:room-create', maxRequests: 10, windowSeconds: 3600 }), validate(createRoomSchema), asyncRoute(async (req, res) => {
+router.post('/', createRoomLimiter, validate(createRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.createRoom(req.user!, req.body);
     res.status(201).json({ success: true, data: { room } });
 }));
 
-router.post('/join', rateLimiter({ prefix: 'ratelimit:room-join', maxRequests: 20, windowSeconds: 900 }), validate(joinRoomSchema), asyncRoute(async (req, res) => {
+router.post('/join', joinRoomLimiter, validate(joinRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.joinRoom(req.user!, req.body.code);
     res.status(200).json({ success: true, data: { room } });
 }));
 
 router.get('/:roomId', validate(roomIdSchema), asyncRoute(async (req, res) => {
-    const room = await roomService.getRoomForMember(req.params.roomId, req.user!.userId);
+    const room = await roomService.getRoomForMember(getRoomId(req), req.user!.userId);
     res.status(200).json({ success: true, data: { room } });
 }));
 
-router.post('/:roomId/start', rateLimiter({ prefix: 'ratelimit:game-start', maxRequests: 10, windowSeconds: 60 }), validate(roomIdSchema), asyncRoute(async (req, res) => {
-    const room = await roomService.startRoom(req.params.roomId, req.user!.userId);
+router.post('/:roomId/start', gameStartLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
+    const room = await roomService.startRoom(getRoomId(req), req.user!.userId);
     res.status(200).json({ success: true, data: { room } });
 }));
 
-router.post('/:roomId/roll', rateLimiter({ prefix: 'ratelimit:game-roll', maxRequests: 60, windowSeconds: 60 }), validate(gameActionSchema), asyncRoute(async (req, res) => {
+router.post('/:roomId/roll', gameActionLimiter, validate(gameActionSchema), asyncRoute(async (req, res) => {
     const room = await roomService.roll(
-        req.params.roomId,
+        getRoomId(req),
         req.user!.userId,
         req.body.expectedRevision,
     );
     res.status(200).json({ success: true, data: { room } });
 }));
 
-router.post('/:roomId/moves', rateLimiter({ prefix: 'ratelimit:game-move', maxRequests: 60, windowSeconds: 60 }), validate(moveSchema), asyncRoute(async (req, res) => {
+router.post('/:roomId/moves', gameActionLimiter, validate(moveSchema), asyncRoute(async (req, res) => {
     const room = await roomService.move(
-        req.params.roomId,
+        getRoomId(req),
         req.user!.userId,
         req.body.tokenId,
         req.body.expectedRevision,
