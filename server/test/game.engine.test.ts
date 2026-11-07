@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {
   createGame,
+  GameRuleError,
+  rollSecureDice,
   getLegalTokenIds,
   moveToken,
   rollDice,
@@ -74,4 +76,27 @@ const players = [
   assert.equal(thirdSix.state.currentPlayerIndex, 1);
 }
 
-console.log("Game engine tests passed.");
+
+{
+  const state = createGame(players, 'blockade-test');
+  state.players[0].tokens[0].progress = 0;
+  state.players[1].tokens[0].progress = 40;
+  state.players[1].tokens[1].progress = 40;
+  const result = rollDice(state, 'red-player', 1);
+  assert.equal(result.state.currentPlayerIndex, 1, 'opponent blockade prevents passing through the blocked cell');
+  assert.ok(result.events.some((event) => event.type === 'turn_changed'));
+}
+
+{
+  const state = createGame(players, 'invalid-state-test');
+  assert.throws(() => rollDice({ ...state, currentPlayerIndex: 99 }, 'red-player', 1),
+    (error: unknown) => error instanceof GameRuleError && error.code === 'INVALID_STATE');
+}
+
+{
+  for (let index = 0; index < 100; index += 1) {
+    const value = rollSecureDice();
+    assert.ok(Number.isInteger(value) && value >= 1 && value <= 6);
+  }
+}
+console.log('Game engine tests passed.');
