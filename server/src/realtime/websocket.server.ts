@@ -181,6 +181,11 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
             sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
             return;
         }
+        const room = await roomService.getRoomForMember(roomId, peer.userId);
+        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+        await redisClient.sAdd(presenceKey, peer.connectionId);
+        await redisClient.expire(presenceKey, 90);
+
         let peers = connectionsByRoom.get(roomId);
         if (!peers) {
             peers = new Set<WebSocketPeer>();
@@ -188,16 +193,12 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         }
         peers.add(peer);
         peer.rooms.add(roomId);
-        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
-        await redisClient.sAdd(presenceKey, peer.connectionId);
-        await redisClient.expire(presenceKey, 90);
         await redisClient.publish('dicey:realtime', JSON.stringify({
             type: 'room:presence',
             roomId,
             userId: peer.userId,
             status: 'online',
         }));
-        const room = await roomService.getRoomForMember(roomId, peer.userId);
         peer.send({ type: 'room:subscribed', roomId });
         peer.send({ type: 'room:snapshot', room });
         return;
@@ -206,20 +207,24 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
     if (message.type === 'room:unsubscribe') {
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         peer.rooms.delete(roomId);
-        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
-        await redisClient.sRem(presenceKey, peer.connectionId);
-        if (await redisClient.sCard(presenceKey) === 0) {
-            await redisClient.del(presenceKey);
-            await redisClient.publish('dicey:realtime', JSON.stringify({
-                type: 'room:presence',
-                roomId,
-                userId: peer.userId,
-                status: 'offline',
-            }));
-        }
         const peers = connectionsByRoom.get(roomId);
         peers?.delete(peer);
         if (peers?.size === 0) connectionsByRoom.delete(roomId);
+        try {
+            const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+            await redisClient.sRem(presenceKey, peer.connectionId);
+            if (await redisClient.sCard(presenceKey) === 0) {
+                await redisClient.del(presenceKey);
+                await redisClient.publish('dicey:realtime', JSON.stringify({
+                    type: 'room:presence',
+                    roomId,
+                    userId: peer.userId,
+                    status: 'offline',
+                }));
+            }
+        } catch (error) {
+            console.error('Room presence unsubscribe cleanup failed:', error);
+        }
         peer.send({ type: 'room:unsubscribed', roomId });
         return;
     }
@@ -228,27 +233,38 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
 };
 
 const removePeer = async (peer: WebSocketPeer): Promise<void> => {
-    for (const roomId of peer.rooms) {
-        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
-        await redisClient.sRem(presenceKey, peer.connectionId);
-        if (await redisClient.sCard(presenceKey) === 0) {
-            await redisClient.del(presenceKey);
-            await redisClient.publish('dicey:realtime', JSON.stringify({
-                type: 'room:presence',
-                roomId,
-                userId: peer.userId,
-                status: 'offline',
-            }));
-        }
+    const roomIds = [...peer.rooms];
+    peer.rooms.clear();
+
+    // Remove local subscriptions first so a Redis outage cannot leak closed sockets.
+    for (const roomId of roomIds) {
         const peers = connectionsByRoom.get(roomId);
         peers?.delete(peer);
         if (peers?.size === 0) connectionsByRoom.delete(roomId);
     }
-    peer.rooms.clear();
 
     const userPeers = connectionsByUser.get(peer.userId);
     userPeers?.delete(peer);
     if (userPeers?.size === 0) connectionsByUser.delete(peer.userId);
+
+    for (const roomId of roomIds) {
+        try {
+            const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+            await redisClient.sRem(presenceKey, peer.connectionId);
+            if (await redisClient.sCard(presenceKey) === 0) {
+                await redisClient.del(presenceKey);
+                await redisClient.publish('dicey:realtime', JSON.stringify({
+                    type: 'room:presence',
+                    roomId,
+                    userId: peer.userId,
+                    status: 'offline',
+                }));
+            }
+        } catch (error) {
+            // Redis TTL is the fallback when a process disappears during disconnect cleanup.
+            console.error('Room presence disconnect cleanup failed:', error);
+        }
+    }
 };
 
 const writeHttpError = (socket: Socket, status: number, message: string): void => {
