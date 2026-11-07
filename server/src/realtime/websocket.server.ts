@@ -369,7 +369,7 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
     server.on('upgrade', (request, socket, head) => {
         void acceptUpgrade(request, socket as Socket, head).catch((error: unknown) => {
             console.error('WebSocket upgrade failed:', error);
-            writeHttpError(socket, 500, 'Internal Server Error');
+            writeHttpError(socket as Socket, 500, 'Internal Server Error');
         });
     });
 
