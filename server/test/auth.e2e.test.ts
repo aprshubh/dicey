@@ -94,6 +94,16 @@ const runTests = async () => {
         assert.ok(cookies.includes('refreshToken='), 'refreshToken cookie must be present');
         assert.ok(cookies.includes('accessToken='), 'accessToken cookie must be present');
         console.log('✓ User registered and cookies set properly');
+        const verificationToken = regData.data.verificationToken;
+        assert.ok(verificationToken, 'A development verification token must be returned');
+        const verifyRes = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: verificationToken }),
+        });
+        assert.equal(verifyRes.status, 200);
+        console.log('✓ Email verification succeeded');
+
 
         // 4. Duplicate registration test
         console.log('\n[4] Testing duplicate email registration...');
