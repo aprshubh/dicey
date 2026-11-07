@@ -170,13 +170,16 @@ export class AuthService {
     ): Promise<{ tokens: ITokenPair }> {
         const decoded = verifyRefreshToken(refreshToken);
 
-        const user = await User.findById(decoded.userId).select('+isActive');
+        const user = await User.findById(decoded.userId).select('+isActive +isVerified');
         if (!user) {
             throw new UnauthorizedError('The user associated with this token no longer exists', 'USER_NOT_FOUND');
         }
 
         if (!user.isActive) {
             throw new UnauthorizedError('Your account has been deactivated.', 'ACCOUNT_DEACTIVATED');
+        }
+        if (!user.isVerified) {
+            throw new UnauthorizedError('Please verify your email address before refreshing a session.', 'EMAIL_NOT_VERIFIED');
         }
 
         const newTokenId = generateTokenId();
