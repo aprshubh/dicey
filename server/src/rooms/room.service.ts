@@ -35,6 +35,7 @@ if not current then return -1 end
 local decoded = cjson.decode(current)
 if tonumber(decoded.revision) ~= tonumber(ARGV[1]) then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
 return 1
 `;
 
@@ -62,7 +63,7 @@ const getRoom = async (id: string): Promise<RoomDocument> => {
 
 const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<void> => {
     const result = await redisClient.eval(ROOM_CAS_SCRIPT, {
-        keys: [roomKey(room.id)],
+        keys: [roomKey(room.id), `${ROOM_CODE_PREFIX}${room.code}`],
         arguments: [String(expectedRevision), JSON.stringify(room), String(ROOM_TTL_SECONDS)],
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
