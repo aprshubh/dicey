@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../auth/middlewares/authenticate.middleware.js';
+import { rateLimiter } from '../auth/middlewares/rate-limiter.middleware.js';
 import { validate } from '../auth/middlewares/validate.middleware.js';
 import roomService from './room.service.js';
 
@@ -51,12 +52,12 @@ const asyncRoute = (
 
 router.use(authenticate);
 
-router.post('/', validate(createRoomSchema), asyncRoute(async (req, res) => {
+router.post('/', rateLimiter({ prefix: 'ratelimit:room-create', maxRequests: 10, windowSeconds: 3600 }), validate(createRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.createRoom(req.user!, req.body);
     res.status(201).json({ success: true, data: { room } });
 }));
 
-router.post('/join', validate(joinRoomSchema), asyncRoute(async (req, res) => {
+router.post('/join', rateLimiter({ prefix: 'ratelimit:room-join', maxRequests: 20, windowSeconds: 900 }), validate(joinRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.joinRoom(req.user!, req.body.code);
     res.status(200).json({ success: true, data: { room } });
 }));
@@ -66,12 +67,12 @@ router.get('/:roomId', validate(roomIdSchema), asyncRoute(async (req, res) => {
     res.status(200).json({ success: true, data: { room } });
 }));
 
-router.post('/:roomId/start', validate(roomIdSchema), asyncRoute(async (req, res) => {
+router.post('/:roomId/start', rateLimiter({ prefix: 'ratelimit:game-start', maxRequests: 10, windowSeconds: 60 }), validate(roomIdSchema), asyncRoute(async (req, res) => {
     const room = await roomService.startRoom(req.params.roomId, req.user!.userId);
     res.status(200).json({ success: true, data: { room } });
 }));
 
-router.post('/:roomId/roll', validate(gameActionSchema), asyncRoute(async (req, res) => {
+router.post('/:roomId/roll', rateLimiter({ prefix: 'ratelimit:game-roll', maxRequests: 60, windowSeconds: 60 }), validate(gameActionSchema), asyncRoute(async (req, res) => {
     const room = await roomService.roll(
         req.params.roomId,
         req.user!.userId,
@@ -80,7 +81,7 @@ router.post('/:roomId/roll', validate(gameActionSchema), asyncRoute(async (req, 
     res.status(200).json({ success: true, data: { room } });
 }));
 
-router.post('/:roomId/moves', validate(moveSchema), asyncRoute(async (req, res) => {
+router.post('/:roomId/moves', rateLimiter({ prefix: 'ratelimit:game-move', maxRequests: 60, windowSeconds: 60 }), validate(moveSchema), asyncRoute(async (req, res) => {
     const room = await roomService.move(
         req.params.roomId,
         req.user!.userId,
