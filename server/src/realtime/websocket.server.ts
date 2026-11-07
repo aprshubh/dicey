@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Server, IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { redisClient } from '../config/redis.js';
@@ -14,6 +14,7 @@ type Peer = {
     userId: string;
     socket: Socket;
     rooms: Set<string>;
+    connectionId: string;
     send: (message: JsonMessage) => void;
     close: (code?: number, reason?: string) => void;
 };
@@ -22,6 +23,8 @@ class WebSocketPeer implements Peer {
     public readonly rooms = new Set<string>();
     private buffer = Buffer.alloc(0);
     private closed = false;
+    public readonly connectionId = randomUUID();
+    public onHeartbeat?: () => void;
     public onText?: (text: string) => void;
     public onClose?: () => void;
 
@@ -104,6 +107,7 @@ class WebSocketPeer implements Peer {
                 return;
             }
             if (opcode === 0x9) {
+                this.onHeartbeat?.();
                 this.writeFrame(0xA, payload);
                 continue;
             }
@@ -159,6 +163,9 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
     }
 
     if (message.type === 'ping') {
+        await Promise.all([...peer.rooms].map((roomId) =>
+            redisClient.expire('dicey:presence:' + roomId + ':' + peer.userId, 90),
+        ));
         peer.send({ type: 'pong', timestamp: Date.now() });
         return;
     }
@@ -180,6 +187,15 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         }
         peers.add(peer);
         peer.rooms.add(roomId);
+        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+        await redisClient.sAdd(presenceKey, peer.connectionId);
+        await redisClient.expire(presenceKey, 90);
+        await redisClient.publish('dicey:realtime', JSON.stringify({
+            type: 'room:presence',
+            roomId,
+            userId: peer.userId,
+            status: 'online',
+        }));
         const room = await roomService.getRoomForMember(roomId, peer.userId);
         peer.send({ type: 'room:subscribed', roomId });
         peer.send({ type: 'room:snapshot', room });
@@ -189,6 +205,17 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
     if (message.type === 'room:unsubscribe') {
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         peer.rooms.delete(roomId);
+        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+        await redisClient.sRem(presenceKey, peer.connectionId);
+        if (await redisClient.sCard(presenceKey) === 0) {
+            await redisClient.del(presenceKey);
+            await redisClient.publish('dicey:realtime', JSON.stringify({
+                type: 'room:presence',
+                roomId,
+                userId: peer.userId,
+                status: 'offline',
+            }));
+        }
         const peers = connectionsByRoom.get(roomId);
         peers?.delete(peer);
         if (peers?.size === 0) connectionsByRoom.delete(roomId);
@@ -199,8 +226,19 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
     sendError(peer, 'UNSUPPORTED_MESSAGE', 'Use room:subscribe, room:unsubscribe or ping.');
 };
 
-const removePeer = (peer: WebSocketPeer): void => {
+const removePeer = async (peer: WebSocketPeer): Promise<void> => {
     for (const roomId of peer.rooms) {
+        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+        await redisClient.sRem(presenceKey, peer.connectionId);
+        if (await redisClient.sCard(presenceKey) === 0) {
+            await redisClient.del(presenceKey);
+            await redisClient.publish('dicey:realtime', JSON.stringify({
+                type: 'room:presence',
+                roomId,
+                userId: peer.userId,
+                status: 'offline',
+            }));
+        }
         const peers = connectionsByRoom.get(roomId);
         peers?.delete(peer);
         if (peers?.size === 0) connectionsByRoom.delete(roomId);
@@ -282,8 +320,19 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
     }
     userPeers.add(peer);
     peer.onText = (text) => { void handleClientMessage(peer, text); };
-    peer.onClose = () => removePeer(peer);
+    peer.onHeartbeat = () => {
+        void Promise.all([...peer.rooms].map((roomId) =>
+            redisClient.expire('dicey:presence:' + roomId + ':' + peer.userId, 90),
+        ));
+    };
+    peer.onClose = () => { void removePeer(peer); };
     if (head.length > 0) peer.consume(head);
+};
+
+export const closeRealtimeConnections = (): void => {
+    for (const peers of connectionsByRoom.values()) {
+        for (const peer of peers) peer.close(1001, 'Server shutting down');
+    }
 };
 
 export const attachRealtimeServer = async (server: Server): Promise<void> => {
@@ -313,9 +362,7 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
 
     server.once('close', () => {
         void subscriber.unsubscribe('dicey:realtime').finally(() => subscriber.quit());
-        for (const peers of connectionsByRoom.values()) {
-            for (const peer of peers) peer.close(1001, 'Server shutting down');
-        }
+        closeRealtimeConnections();
         connectionsByRoom.clear();
         connectionsByUser.clear();
     });
