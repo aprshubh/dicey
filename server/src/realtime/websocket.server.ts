@@ -193,6 +193,8 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         }
         peers.add(peer);
         peer.rooms.add(roomId);
+        peer.send({ type: 'room:subscribed', roomId });
+        peer.send({ type: 'room:snapshot', room });
         try {
             await redisClient.publish('dicey:realtime', JSON.stringify({
                 type: 'room:presence',
@@ -203,8 +205,6 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         } catch (error) {
             console.error('Room presence subscribe broadcast failed:', error);
         }
-        peer.send({ type: 'room:subscribed', roomId });
-        peer.send({ type: 'room:snapshot', room });
         return;
     }
 
