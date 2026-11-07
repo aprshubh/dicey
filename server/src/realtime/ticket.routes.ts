@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { authenticate } from '../auth/middlewares/authenticate.middleware.js';
+import { rateLimiter } from '../auth/middlewares/rate-limiter.middleware.js';
 import { redisClient } from '../config/redis.js';
 
 const router = Router();
 const TICKET_TTL_SECONDS = 30;
 
-router.post('/ticket', authenticate, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/ticket', rateLimiter({ prefix: 'ratelimit:realtime-ticket', maxRequests: 30, windowSeconds: 60 }), authenticate, async (req: Request, res: Response, next: NextFunction) => {
     try {
         const ticket = randomBytes(32).toString('base64url');
         const ticketHash = createHash('sha256').update(ticket).digest('hex');
