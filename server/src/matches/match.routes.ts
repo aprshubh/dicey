@@ -1,0 +1,38 @@
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import { z } from 'zod';
+import { authenticate } from '../auth/middlewares/authenticate.middleware.js';
+import { validate } from '../auth/middlewares/validate.middleware.js';
+import { getUserMatchHistory, getUserMatchStats } from './match-history.service.js';
+
+const router = Router();
+
+const historyQuerySchema = z.object({
+    query: z.object({
+        page: z.coerce.number().int().min(1).default(1),
+        limit: z.coerce.number().int().min(1).max(50).default(20),
+    }),
+});
+
+const asyncRoute = (
+    handler: (req: Request, res: Response) => Promise<void>,
+) => (req: Request, res: Response, next: NextFunction): void => {
+    void handler(req, res).catch(next);
+};
+
+router.use(authenticate);
+
+router.get('/history', validate(historyQuerySchema), asyncRoute(async (req, res) => {
+    const result = await getUserMatchHistory(
+        req.user!.userId,
+        Number(req.query.page),
+        Number(req.query.limit),
+    );
+    res.status(200).json({ success: true, data: result });
+}));
+
+router.get('/stats', asyncRoute(async (req, res) => {
+    const stats = await getUserMatchStats(req.user!.userId);
+    res.status(200).json({ success: true, data: { stats } });
+}));
+
+export default router;

@@ -94,6 +94,37 @@ const runTests = async () => {
         assert.ok(cookies.includes('refreshToken='), 'refreshToken cookie must be present');
         assert.ok(cookies.includes('accessToken='), 'accessToken cookie must be present');
         console.log('✓ User registered and cookies set properly');
+        const unverifiedMeRes = await fetch(baseUrl + '/api/v1/auth/me', {
+            headers: { Authorization: 'Bearer ' + regData.data.tokens.accessToken },
+        });
+        assert.equal(unverifiedMeRes.status, 401);
+        assert.equal((await unverifiedMeRes.json()).code, 'EMAIL_NOT_VERIFIED');
+
+        const unverifiedLoginRes = await fetch(baseUrl + '/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: TEST_PASSWORD }),
+        });
+        assert.equal(unverifiedLoginRes.status, 401);
+        assert.equal((await unverifiedLoginRes.json()).code, 'EMAIL_NOT_VERIFIED');
+
+        const verificationToken = regData.data.verificationToken;
+        assert.ok(verificationToken, 'A development verification token must be returned');
+        const verifyRes = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: verificationToken }),
+        });
+        assert.equal(verifyRes.status, 200);
+        const reusedVerificationRes = await fetch(baseUrl + '/api/v1/auth/verify-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: verificationToken }),
+        });
+        assert.equal(reusedVerificationRes.status, 401);
+        assert.equal((await reusedVerificationRes.json()).code, 'EMAIL_VERIFICATION_TOKEN_INVALID');
+        console.log('✓ Email verification and single-use token behavior succeeded');
+
 
         // 4. Duplicate registration test
         console.log('\n[4] Testing duplicate email registration...');
@@ -185,23 +216,34 @@ const runTests = async () => {
         // 10. Token Refresh and Rotation
         console.log('\n[10] Testing POST /refresh-token (Rotation)...');
         const oldRefreshToken = refreshToken;
-        const refreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+        const refreshRequest = () => fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ refreshToken: oldRefreshToken }),
         });
+        const [refreshRes, parallelRefreshRes] = await Promise.all([
+            refreshRequest(),
+            refreshRequest(),
+        ]);
         assert.equal(refreshRes.status, 200);
+        assert.equal(parallelRefreshRes.status, 200, 'parallel refresh retry should reuse the canonical rotated session');
         const refreshData = await refreshRes.json();
+        const parallelRefreshData = await parallelRefreshRes.json();
         assert.ok(refreshData.data.tokens.accessToken);
         assert.ok(refreshData.data.tokens.refreshToken);
+        assert.ok(parallelRefreshData.data.tokens.refreshToken);
         assert.notEqual(refreshData.data.tokens.refreshToken, oldRefreshToken, 'Refresh token must be rotated');
+        const refreshJti = JSON.parse(Buffer.from(refreshData.data.tokens.refreshToken.split('.')[1], 'base64url').toString()).jti;
+        const parallelJti = JSON.parse(Buffer.from(parallelRefreshData.data.tokens.refreshToken.split('.')[1], 'base64url').toString()).jti;
+        assert.equal(refreshJti, parallelJti, 'parallel retries must share the canonical rotated session');
 
         accessToken = refreshData.data.tokens.accessToken;
         refreshToken = refreshData.data.tokens.refreshToken;
-        console.log('✓ Refresh token rotation succeeded');
+        console.log('✓ Atomic refresh rotation and concurrent retry succeeded');
 
         // 11. Security Theft Detection: Reusing old rotated refresh token
         console.log('\n[11] Testing Security: Refresh Token Reuse Detection...');
+        await new Promise((resolve) => setTimeout(resolve, 3_100));
         const reuseRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

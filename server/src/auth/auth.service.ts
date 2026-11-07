@@ -17,6 +17,8 @@ import {
     createPasswordResetToken,
     verifyAndConsumePasswordResetToken,
     blacklistAccessToken,
+    createEmailVerificationToken,
+    verifyAndConsumeEmailToken,
 } from './utils/redis-token.util.js';
 import type {
     RegisterInput,
@@ -27,6 +29,7 @@ import type {
 } from './auth.validator.js';
 import type { ITokenPair, IUserResponse } from './auth.types.js';
 import config from '../config/config.js';
+import { sendEmail } from '../notifications/email.service.js';
 
 export interface RequestMetadata {
     userAgent?: string;
@@ -37,7 +40,7 @@ export class AuthService {
     public async register(
         input: RegisterInput,
         metadata: RequestMetadata = {}
-    ): Promise<{ user: IUserResponse; tokens: ITokenPair }> {
+    ): Promise<{ user: IUserResponse; tokens: ITokenPair; verificationToken?: string }> {
         const existingUser = await User.findOne({ email: input.email.toLowerCase() });
         if (existingUser) {
             throw new ConflictError('A user with this email address already exists');
@@ -64,10 +67,59 @@ export class AuthService {
 
         await storeRefreshToken(user.id, tokenId, metadata);
 
+        const verificationToken = await createEmailVerificationToken(user.id);
+        if (config.isProduction) {
+            const verificationUrl = config.appUrl!.replace(/\/$/, '') + '/verify-email?token=' + encodeURIComponent(verificationToken);
+            try {
+                await sendEmail({
+                    to: user.email,
+                    subject: 'Verify your Dicey email address',
+                    html: '<p>Welcome to Dicey.</p><p><a href="' + verificationUrl + '">Verify your email address</a></p><p>This link expires in 24 hours.</p>',
+                });
+            } catch (error) {
+                console.error('Email verification delivery failed:', error);
+            }
+        }
+
         return {
             user: user.toJSON() as unknown as IUserResponse,
             tokens,
+            ...(!config.isProduction ? { verificationToken } : {}),
         };
+    }
+
+
+    public async verifyEmail(token: string): Promise<{ message: string }> {
+        const userId = await verifyAndConsumeEmailToken(token);
+        const user = await User.findById(userId);
+        if (!user || !user.isActive) throw new NotFoundError('User not found');
+        if (!user.isVerified) {
+            user.isVerified = true;
+            await user.save();
+        }
+        return { message: 'Email address verified successfully.' };
+    }
+
+    public async resendVerification(email: string): Promise<{ message: string; verificationToken?: string }> {
+        const message = 'If an unverified account exists with that email, a verification link has been sent.';
+        const user = await User.findOne({ email: email.toLowerCase() });
+        if (!user || !user.isActive || user.isVerified) return { message };
+
+        const verificationToken = await createEmailVerificationToken(user.id);
+        if (config.isProduction) {
+            const verificationUrl = config.appUrl!.replace(/\/$/, '') + '/verify-email?token=' + encodeURIComponent(verificationToken);
+            try {
+                await sendEmail({
+                    to: user.email,
+                    subject: 'Verify your Dicey email address',
+                    html: '<p><a href="' + verificationUrl + '">Verify your email address</a></p><p>This link expires in 24 hours.</p>',
+                });
+            } catch (error) {
+                console.error('Email verification resend failed:', error);
+            }
+            return { message };
+        }
+        return { message, verificationToken };
     }
 
     public async login(
@@ -86,6 +138,9 @@ export class AuthService {
 
         if (!user.isActive) {
             throw new UnauthorizedError('Your account has been deactivated. Please contact support.', 'ACCOUNT_DEACTIVATED');
+        }
+        if (!user.isVerified) {
+            throw new UnauthorizedError('Please verify your email address before signing in.', 'EMAIL_NOT_VERIFIED');
         }
 
         user.lastLogin = new Date();
@@ -115,7 +170,7 @@ export class AuthService {
     ): Promise<{ tokens: ITokenPair }> {
         const decoded = verifyRefreshToken(refreshToken);
 
-        const user = await User.findById(decoded.userId).select('+isActive');
+        const user = await User.findById(decoded.userId).select('+isActive +isVerified');
         if (!user) {
             throw new UnauthorizedError('The user associated with this token no longer exists', 'USER_NOT_FOUND');
         }
@@ -123,11 +178,14 @@ export class AuthService {
         if (!user.isActive) {
             throw new UnauthorizedError('Your account has been deactivated.', 'ACCOUNT_DEACTIVATED');
         }
+        if (!user.isVerified) {
+            throw new UnauthorizedError('Please verify your email address before refreshing a session.', 'EMAIL_NOT_VERIFIED');
+        }
 
         const newTokenId = generateTokenId();
 
         // Performs token rotation and reuse detection (theft protection)
-        await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
+        const rotatedTokenId = await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
 
         const tokens = generateTokenPair(
             {
@@ -135,7 +193,7 @@ export class AuthService {
                 email: user.email,
                 role: user.role,
             },
-            newTokenId
+            rotatedTokenId
         );
 
         return { tokens };
@@ -211,30 +269,16 @@ export class AuthService {
         const resetToken = await createPasswordResetToken(user.id, 900);
 
         if (config.isProduction) {
-            const resetUrl = `${config.appUrl!.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
+            const resetUrl = config.appUrl!.replace(/\/$/, '') + '/reset-password?token=' + encodeURIComponent(resetToken);
             try {
-                const response = await fetch('https://api.resend.com/emails', {
-                    method: 'POST',
-                    headers: {
-                        Authorization: `Bearer ${config.resendApiKey}`,
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        from: config.mailFrom,
-                        to: [user.email],
-                        subject: 'Reset your Dicey password',
-                        html: `<p>We received a request to reset your Dicey password.</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in 15 minutes. If you did not request this, you can ignore this email.</p>`,
-                    }),
-                    signal: AbortSignal.timeout(10_000),
+                await sendEmail({
+                    to: user.email,
+                    subject: 'Reset your Dicey password',
+                    html: '<p>We received a request to reset your Dicey password.</p><p><a href="' + resetUrl + '">Reset password</a></p><p>This link expires in 15 minutes. If you did not request this, you can ignore this email.</p>',
                 });
-
-                if (!response.ok) {
-                    console.error('Password reset email provider rejected the request:', response.status);
-                }
             } catch (error) {
                 console.error('Password reset email delivery failed:', error);
             }
-
             return {
                 message: 'If an active account exists with that email, a password reset link has been dispatched.',
             };

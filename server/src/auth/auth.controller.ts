@@ -43,7 +43,7 @@ export class AuthController {
     public register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
             const metadata = extractMetadata(req);
-            const { user, tokens } = await authService.register(req.body, metadata);
+            const { user, tokens, verificationToken } = await authService.register(req.body, metadata);
 
             setAuthCookies(res, tokens);
 
@@ -53,7 +53,32 @@ export class AuthController {
                 data: {
                     user,
                     tokens,
+                    ...(!config.isProduction && verificationToken ? { verificationToken } : {}),
                 },
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public verifyEmail = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const result = await authService.verifyEmail(req.body.token);
+            res.status(200).json({ success: true, message: result.message });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public resendVerification = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const result = await authService.resendVerification(req.body.email);
+            res.status(200).json({
+                success: true,
+                message: result.message,
+                ...(!config.isProduction && result.verificationToken
+                    ? { data: { verificationToken: result.verificationToken } }
+                    : {}),
             });
         } catch (error) {
             next(error);

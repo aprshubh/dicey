@@ -9,6 +9,15 @@ export interface RateLimiterOptions {
     keyGenerator?: (req: Request) => string;
 }
 
+const INCREMENT_RATE_LIMIT_SCRIPT = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+local ttl = redis.call('TTL', KEYS[1])
+return { count, ttl }
+`;
+
 export const rateLimiter = (options: RateLimiterOptions = {}) => {
     const {
         prefix = 'auth:ratelimit',
@@ -20,31 +29,36 @@ export const rateLimiter = (options: RateLimiterOptions = {}) => {
         },
     } = options;
 
+    if (!Number.isInteger(maxRequests) || maxRequests < 1 ||
+        !Number.isInteger(windowSeconds) || windowSeconds < 1) {
+        throw new Error('Rate limiter maxRequests and windowSeconds must be positive integers');
+    }
+
     return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
-            const key = keyGenerator(req);
-            const current = await redisClient.incr(key);
-            if (current === 1) await redisClient.expire(key, windowSeconds);
+            const result = await redisClient.eval(INCREMENT_RATE_LIMIT_SCRIPT, {
+                keys: [keyGenerator(req)],
+                arguments: [String(windowSeconds)],
+            }) as [number | string, number | string];
 
-            const ttl = await redisClient.ttl(key);
+            const current = Number(result[0]);
+            const ttl = Number(result[1]);
             const retryAfter = ttl > 0 ? ttl : windowSeconds;
+
             res.setHeader('RateLimit-Limit', maxRequests);
             res.setHeader('RateLimit-Remaining', Math.max(0, maxRequests - current));
             res.setHeader('RateLimit-Reset', retryAfter);
 
             if (current > maxRequests) {
                 res.setHeader('Retry-After', retryAfter);
-                throw new TooManyRequestsError(
+                next(new TooManyRequestsError(
                     `Too many attempts. Please try again in ${retryAfter} seconds.`,
                     retryAfter,
-                );
+                ));
+                return;
             }
             next();
         } catch (error) {
-            if (error instanceof TooManyRequestsError) {
-                next(error);
-                return;
-            }
             console.error('Rate limiter unavailable:', error);
             next(new ServiceUnavailableError('Authentication protection is temporarily unavailable'));
         }

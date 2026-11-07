@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   DEFAULT_GAME_CONFIG,
   type EngineResult,
@@ -7,12 +7,11 @@ import {
   type GamePlayer,
   type GameState,
   type PlayerInput,
-} from "./game.types.js";
+} from './game.types.js';
 
 const TRACK_LENGTH = 52;
 const TOKENS_PER_PLAYER = 4;
-const FINISH_PROGRESS = TRACK_LENGTH + DEFAULT_GAME_CONFIG.homeLaneLength;
-const START_OFFSETS: Record<GamePlayer["color"], number> = {
+const START_OFFSETS: Record<GamePlayer['color'], number> = {
   red: 0,
   green: 13,
   yellow: 26,
@@ -22,9 +21,12 @@ const START_OFFSETS: Record<GamePlayer["color"], number> = {
 export class GameRuleError extends Error {
   constructor(message: string, public readonly code: string) {
     super(message);
-    this.name = "GameRuleError";
+    this.name = 'GameRuleError';
   }
 }
+
+const finishProgress = (config: GameConfig): number =>
+  TRACK_LENGTH + config.homeLaneLength;
 
 const cloneState = (state: GameState): GameState => ({
   ...state,
@@ -34,7 +36,75 @@ const cloneState = (state: GameState): GameState => ({
   })),
 });
 
-const currentPlayer = (state: GameState): GamePlayer => state.players[state.currentPlayerIndex];
+const currentPlayer = (state: GameState): GamePlayer => {
+  const player = state.players[state.currentPlayerIndex];
+  if (!player) {
+    throw new GameRuleError('Game state has an invalid current player index.', 'INVALID_STATE');
+  }
+  return player;
+};
+
+const assertConfig = (config: GameConfig): void => {
+  if (!Number.isInteger(config.homeLaneLength) ||
+      config.homeLaneLength < 1 || config.homeLaneLength > 6) {
+    throw new GameRuleError('Home lane length must be between 1 and 6.', 'INVALID_CONFIG');
+  }
+  if (new Set(config.safeCells).size !== config.safeCells.length ||
+      config.safeCells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= TRACK_LENGTH)) {
+    throw new GameRuleError('Safe cells must be unique track positions from 0 to 51.', 'INVALID_CONFIG');
+  }
+};
+
+const assertState = (state: GameState, config: GameConfig): void => {
+  assertConfig(config);
+  if (!state || typeof state.id !== 'string' || !state.id ||
+      !['awaiting_roll', 'awaiting_move', 'finished'].includes(state.phase) ||
+      !Array.isArray(state.players) ||
+      state.players.length < 2 || state.players.length > 4 ||
+      !Number.isInteger(state.currentPlayerIndex) ||
+      state.currentPlayerIndex < 0 || state.currentPlayerIndex >= state.players.length ||
+      !Number.isInteger(state.revision) || state.revision < 0 ||
+      !Number.isInteger(state.consecutiveSixes) || state.consecutiveSixes < 0) {
+    throw new GameRuleError('Game state is malformed.', 'INVALID_STATE');
+  }
+
+  const ids = new Set<string>();
+  const colors = new Set<string>();
+  const tokenIds = new Set<string>();
+  for (const player of state.players) {
+    if (!player.id || !player.name || ids.has(player.id) || colors.has(player.color) ||
+        !Array.isArray(player.tokens) || player.tokens.length !== TOKENS_PER_PLAYER ||
+        (player.finishRank !== null && (!Number.isInteger(player.finishRank) || player.finishRank < 1)) ||
+        !['red', 'green', 'yellow', 'blue'].includes(player.color)) {
+      throw new GameRuleError('Game player data is malformed.', 'INVALID_STATE');
+    }
+    ids.add(player.id);
+    colors.add(player.color);
+    for (const token of player.tokens) {
+      if (!token.id || tokenIds.has(token.id) || !Number.isInteger(token.progress) ||
+          token.progress < -1 || token.progress > finishProgress(config)) {
+        throw new GameRuleError('Game token data is malformed.', 'INVALID_STATE');
+      }
+      tokenIds.add(token.id);
+    }
+  }
+
+  if (state.phase === 'awaiting_move' &&
+      (!Number.isInteger(state.diceValue) || state.diceValue! < 1 || state.diceValue! > 6)) {
+    throw new GameRuleError('Awaiting-move state must contain a valid dice value.', 'INVALID_STATE');
+  }
+  if (state.phase !== 'awaiting_move' && state.diceValue !== null) {
+    throw new GameRuleError('Dice value must be empty outside the move phase.', 'INVALID_STATE');
+  }
+  const winnerExists = state.winnerId !== null &&
+    state.players.some((player) => player.id === state.winnerId);
+  if (state.phase === 'finished' && (!state.winnerId || !winnerExists)) {
+    throw new GameRuleError('Finished game must contain a valid winner.', 'INVALID_STATE');
+  }
+  if (state.phase !== 'finished' && state.winnerId !== null) {
+    throw new GameRuleError('Only a finished game can contain a winner.', 'INVALID_STATE');
+  }
+};
 
 const nextActivePlayerIndex = (state: GameState): number => {
   for (let offset = 1; offset <= state.players.length; offset += 1) {
@@ -46,32 +116,63 @@ const nextActivePlayerIndex = (state: GameState): number => {
 
 const advanceTurn = (state: GameState, events: GameEvent[]): void => {
   state.currentPlayerIndex = nextActivePlayerIndex(state);
-  state.phase = "awaiting_roll";
+  state.phase = 'awaiting_roll';
   state.diceValue = null;
   state.consecutiveSixes = 0;
-  events.push({ type: "turn_changed", playerId: currentPlayer(state).id });
+  events.push({ type: 'turn_changed', playerId: currentPlayer(state).id });
 };
 
 const globalCell = (player: GamePlayer, progress: number): number =>
   (START_OFFSETS[player.color] + progress) % TRACK_LENGTH;
 
+const isBlockedByOpponentBlockade = (
+  player: GamePlayer,
+  from: number,
+  to: number,
+  players: GamePlayer[],
+): boolean => {
+  const pathStart = from < 0 ? 0 : from + 1;
+  for (let progress = pathStart; progress <= to && progress < TRACK_LENGTH; progress += 1) {
+    const cell = globalCell(player, progress);
+    for (const opponent of players) {
+      if (opponent.id === player.id) continue;
+      const occupying = opponent.tokens.filter(
+        (token) => token.progress >= 0 &&
+          token.progress < TRACK_LENGTH &&
+          globalCell(opponent, token.progress) === cell,
+      ).length;
+      if (occupying >= 2) return true;
+    }
+  }
+  return false;
+};
+
 export const createGame = (
   players: PlayerInput[],
   id = randomUUID(),
 ): GameState => {
-  if (players.length < 2 || players.length > 4) {
-    throw new GameRuleError("A Ludo game requires 2 to 4 players.", "INVALID_PLAYER_COUNT");
+  assertConfig(DEFAULT_GAME_CONFIG);
+  if (!Array.isArray(players) || players.length < 2 || players.length > 4) {
+    throw new GameRuleError('A Ludo game requires 2 to 4 players.', 'INVALID_PLAYER_COUNT');
+  }
+  if (players.some((player) =>
+    !player || typeof player.id !== 'string' || !player.id.trim() ||
+    typeof player.name !== 'string' || !player.name.trim() ||
+    !['red', 'green', 'yellow', 'blue'].includes(player.color))) {
+    throw new GameRuleError('Every player must have a valid ID, name and color.', 'INVALID_PLAYER');
   }
   if (new Set(players.map((player) => player.id)).size !== players.length) {
-    throw new GameRuleError("Player IDs must be unique.", "DUPLICATE_PLAYER");
+    throw new GameRuleError('Player IDs must be unique.', 'DUPLICATE_PLAYER');
   }
   if (new Set(players.map((player) => player.color)).size !== players.length) {
-    throw new GameRuleError("Player colors must be unique.", "DUPLICATE_COLOR");
+    throw new GameRuleError('Player colors must be unique.', 'DUPLICATE_COLOR');
   }
-  const state: GameState = {
+
+  return {
     id,
     players: players.map((player) => ({
       ...player,
+      name: player.name.trim(),
       tokens: Array.from({ length: TOKENS_PER_PLAYER }, (_, index) => ({
         id: `${player.id}:token:${index + 1}`,
         progress: -1,
@@ -79,13 +180,12 @@ export const createGame = (
       finishRank: null,
     })),
     currentPlayerIndex: 0,
-    phase: "awaiting_roll",
+    phase: 'awaiting_roll',
     diceValue: null,
     consecutiveSixes: 0,
     winnerId: null,
     revision: 0,
   };
-  return state;
 };
 
 export const getLegalTokenIds = (
@@ -94,15 +194,26 @@ export const getLegalTokenIds = (
   diceValue: number,
   config: GameConfig = DEFAULT_GAME_CONFIG,
 ): string[] => {
-  if (state.phase !== "awaiting_move" || state.diceValue !== diceValue) return [];
+  assertState(state, config);
+  if (state.phase !== 'awaiting_move' || state.diceValue !== diceValue) return [];
   const player = state.players.find((item) => item.id === playerId);
   if (!player || player.id !== currentPlayer(state).id || player.finishRank !== null) return [];
-  const finish = TRACK_LENGTH + config.homeLaneLength;
+
+  const finish = finishProgress(config);
   return player.tokens
     .filter((token) => {
-      if (token.progress === -1) return diceValue === 6;
+      if (token.progress === -1) {
+        if (diceValue !== 6) return false;
+        return !isBlockedByOpponentBlockade(player, -1, 0, state.players);
+      }
       if (token.progress >= finish) return false;
-      return token.progress + diceValue <= finish;
+      const target = token.progress + diceValue;
+      if (target > finish) return false;
+      if (target < TRACK_LENGTH &&
+          isBlockedByOpponentBlockade(player, token.progress, target, state.players)) {
+        return false;
+      }
+      return true;
     })
     .map((token) => token.id);
 };
@@ -113,18 +224,19 @@ export const rollDice = (
   value: number,
   config: GameConfig = DEFAULT_GAME_CONFIG,
 ): EngineResult => {
-  if (state.phase !== "awaiting_roll" || state.winnerId !== null) {
-    throw new GameRuleError("The game is not waiting for a dice roll.", "INVALID_PHASE");
+  assertState(state, config);
+  if (state.phase !== 'awaiting_roll' || state.winnerId !== null) {
+    throw new GameRuleError('The game is not waiting for a dice roll.', 'INVALID_PHASE');
   }
   if (currentPlayer(state).id !== playerId) {
-    throw new GameRuleError("It is not this player's turn.", "NOT_YOUR_TURN");
+    throw new GameRuleError('It is not this player\'s turn.', 'NOT_YOUR_TURN');
   }
   if (!Number.isInteger(value) || value < 1 || value > 6) {
-    throw new GameRuleError("Dice value must be an integer from 1 to 6.", "INVALID_DICE");
+    throw new GameRuleError('Dice value must be an integer from 1 to 6.', 'INVALID_DICE');
   }
 
   const next = cloneState(state);
-  const events: GameEvent[] = [{ type: "dice_rolled", playerId, value }];
+  const events: GameEvent[] = [{ type: 'dice_rolled', playerId, value }];
   next.diceValue = value;
   next.consecutiveSixes = value === 6 ? next.consecutiveSixes + 1 : 0;
   next.revision += 1;
@@ -134,14 +246,12 @@ export const rollDice = (
     return { state: next, events };
   }
 
-  next.phase = "awaiting_move";
+  next.phase = 'awaiting_move';
   const legal = getLegalTokenIds(next, playerId, value, config);
   if (legal.length === 0 && !(value === 6 && config.extraTurnOnSix)) {
     advanceTurn(next, events);
   } else if (legal.length === 0) {
-    // A six still grants another roll even when no token can move.
-    // Keep the consecutive-six counter so the configured penalty remains enforceable.
-    next.phase = "awaiting_roll";
+    next.phase = 'awaiting_roll';
     next.diceValue = null;
   }
   return { state: next, events };
@@ -153,26 +263,30 @@ export const moveToken = (
   tokenId: string,
   config: GameConfig = DEFAULT_GAME_CONFIG,
 ): EngineResult => {
-  if (state.phase !== "awaiting_move" || state.diceValue === null || state.winnerId !== null) {
-    throw new GameRuleError("The game is not waiting for a token move.", "INVALID_PHASE");
+  assertState(state, config);
+  if (state.phase !== 'awaiting_move' || state.diceValue === null || state.winnerId !== null) {
+    throw new GameRuleError('The game is not waiting for a token move.', 'INVALID_PHASE');
   }
   if (currentPlayer(state).id !== playerId) {
-    throw new GameRuleError("It is not this player's turn.", "NOT_YOUR_TURN");
+    throw new GameRuleError('It is not this player\'s turn.', 'NOT_YOUR_TURN');
   }
+
   const diceValue = state.diceValue;
   const legal = getLegalTokenIds(state, playerId, diceValue, config);
   if (!legal.includes(tokenId)) {
-    throw new GameRuleError("This token cannot make the rolled move.", "ILLEGAL_MOVE");
+    throw new GameRuleError('This token cannot make the rolled move.', 'ILLEGAL_MOVE');
   }
 
   const next = cloneState(state);
   const events: GameEvent[] = [];
   const player = currentPlayer(next);
-  const token = player.tokens.find((item) => item.id === tokenId)!;
+  const token = player.tokens.find((item) => item.id === tokenId);
+  if (!token) throw new GameRuleError('Token does not exist.', 'TOKEN_NOT_FOUND');
+
   const from = token.progress;
   const to = from === -1 ? 0 : from + diceValue;
   token.progress = to;
-  events.push({ type: "token_moved", playerId, tokenId, from, to });
+  events.push({ type: 'token_moved', playerId, tokenId, from, to });
 
   let captured = false;
   if (to < TRACK_LENGTH) {
@@ -180,34 +294,35 @@ export const moveToken = (
     if (!config.safeCells.includes(cell)) {
       for (const opponent of next.players) {
         if (opponent.id === playerId) continue;
-        for (const opponentToken of opponent.tokens) {
-          if (opponentToken.progress >= 0 && opponentToken.progress < TRACK_LENGTH &&
-              globalCell(opponent, opponentToken.progress) === cell) {
-            opponentToken.progress = -1;
-            captured = true;
-            events.push({
-              type: "token_captured",
-              playerId: opponent.id,
-              tokenId: opponentToken.id,
-              byPlayerId: playerId,
-            });
-          }
+        const occupants = opponent.tokens.filter(
+          (item) => item.progress >= 0 &&
+            item.progress < TRACK_LENGTH &&
+            globalCell(opponent, item.progress) === cell,
+        );
+        if (occupants.length === 1) {
+          occupants[0].progress = -1;
+          captured = true;
+          events.push({
+            type: 'token_captured',
+            playerId: opponent.id,
+            tokenId: occupants[0].id,
+            byPlayerId: playerId,
+          });
         }
       }
     }
   }
 
-  if (to === TRACK_LENGTH + config.homeLaneLength) {
-    events.push({ type: "token_finished", playerId, tokenId });
+  if (to === finishProgress(config)) {
+    events.push({ type: 'token_finished', playerId, tokenId });
   }
 
-  const finish = TRACK_LENGTH + config.homeLaneLength;
-  if (player.tokens.every((item) => item.progress === finish)) {
+  if (player.tokens.every((item) => item.progress === finishProgress(config))) {
     player.finishRank = 1;
     next.winnerId = player.id;
-    next.phase = "finished";
+    next.phase = 'finished';
     next.diceValue = null;
-    events.push({ type: "game_finished", winnerId: player.id });
+    events.push({ type: 'game_finished', winnerId: player.id });
     next.revision += 1;
     return { state: next, events };
   }
@@ -216,11 +331,12 @@ export const moveToken = (
     (config.extraTurnOnCapture && captured);
   next.revision += 1;
   if (extraTurn) {
-    next.phase = "awaiting_roll";
+    next.phase = 'awaiting_roll';
     next.diceValue = null;
-    // Consecutive six count persists until a non-six roll or turn change.
   } else {
     advanceTurn(next, events);
   }
   return { state: next, events };
 };
+
+export const rollSecureDice = (): number => randomInt(1, 7);

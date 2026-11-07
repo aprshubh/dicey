@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: dicey-production
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REGISTRY: ghcr.io
@@ -24,7 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mongodb:
-        image: mongo:7.0
+        image: mongo:8
+        env:
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports: ["27017:27017"]
       redis:
         image: redis:8-alpine
