@@ -27,13 +27,16 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
         const decoded = verifyAccessToken(token);
 
         // Verify that the user still exists and is active
-        const user = await User.findById(decoded.userId).select('+passwordChangedAt +isActive');
+        const user = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified');
         if (!user) {
             throw new UnauthorizedError('The user belonging to this token no longer exists.', 'USER_NOT_FOUND');
         }
 
         if (!user.isActive) {
             throw new UnauthorizedError('Your account has been deactivated.', 'ACCOUNT_DEACTIVATED');
+        }
+        if (!user.isVerified) {
+            throw new UnauthorizedError('Please verify your email address to access this resource.', 'EMAIL_NOT_VERIFIED');
         }
 
         // Check if user changed password after the token was issued
