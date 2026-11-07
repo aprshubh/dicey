@@ -7,6 +7,7 @@ import type { IRefreshTokenSession } from '../auth.types.js';
 const REFRESH_TOKEN_PREFIX = 'auth:refresh:';
 const USER_TOKENS_PREFIX = 'auth:user_tokens:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
+const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
 
 const hashToken = (token: string): string =>
@@ -116,6 +117,33 @@ export const revokeAllUserSessions = async (userId: string): Promise<void> => {
         keys: [`${USER_TOKENS_PREFIX}${userId}`],
         arguments: [REFRESH_TOKEN_PREFIX, userId],
     });
+};
+
+
+export const createEmailVerificationToken = async (
+    userId: string,
+    expirySeconds = 24 * 60 * 60,
+): Promise<string> => {
+    const rawToken = randomBytes(32).toString('hex');
+    await redisClient.set(
+        `${EMAIL_VERIFICATION_PREFIX}${hashToken(rawToken)}`,
+        userId,
+        { EX: expirySeconds },
+    );
+    return rawToken;
+};
+
+export const verifyAndConsumeEmailToken = async (rawToken: string): Promise<string> => {
+    const userId = await redisClient.getDel(
+        `${EMAIL_VERIFICATION_PREFIX}${hashToken(rawToken)}`,
+    );
+    if (!userId) {
+        throw new UnauthorizedError(
+            'Email verification link is invalid or has expired',
+            'EMAIL_VERIFICATION_TOKEN_INVALID',
+        );
+    }
+    return userId;
 };
 
 export const createPasswordResetToken = async (
