@@ -4,6 +4,7 @@ import app from './app/app.js';
 import connectDB from './config/db.js';
 import config from './config/config.js';
 import connectRedis, { redisClient } from './config/redis.js';
+import { attachRealtimeServer } from './realtime/websocket.server.js';
 
 const server = createServer(app);
 let shuttingDown = false;
@@ -36,6 +37,7 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 
 const startServer = async (): Promise<void> => {
     await Promise.all([connectDB(config.mongoUri), connectRedis()]);
+    await attachRealtimeServer(server);
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(config.port, config.host, () => {
