@@ -114,7 +114,15 @@ npm run build
 npm test
 ```
 
-The integration test requires MongoDB, Redis and a development `.env`. The game-engine tests are isolated and do not require external services.
+The integration tests require Redis and a development `.env`; the auth suite also requires MongoDB. The game-engine tests are isolated and do not require external services.
+
+A dependency-free HTTP smoke/load runner is available for staging checks:
+
+```bash
+BASE_URL=https://api.example.com REQUESTS=1000 CONCURRENCY=50 node scripts/load-test.mjs
+```
+
+Set `LOAD_PATH=/readyz` or `LOAD_AUTH_TOKEN` when exercising another GET endpoint. Run load tests against staging, not production, unless an explicit load window has been approved.
 
 ## Deployment
 
