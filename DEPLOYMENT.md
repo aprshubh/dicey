@@ -46,7 +46,7 @@ Production password-reset email is sent through Resend. Verify the sender domain
 
 ## Backups and restore
 
-Run bash scripts/backup-mongodb.sh. Local backups are retained for 14 days. To schedule a daily backup at 02:00 UTC, add this cron entry (adjust the path): 0 2 * * * cd /opt/dicey/app && bash scripts/backup-mongodb.sh >> /var/log/dicey-backup.log 2>&1. Copy backups to Oracle Object Storage or another off-VM destination; local backups alone do not protect against VM/volume loss. Encrypt backups and restrict access. Test restore procedures before launch.
+Run bash scripts/backup-mongodb.sh. Local backups are retained for 14 days. To schedule a daily backup at 02:00 UTC, add this cron entry (adjust the path): 0 2 * * * cd /opt/dicey/app && bash scripts/backup-mongodb.sh >> /var/log/dicey-backup.log 2>&1. Local backups alone do not protect against VM/volume loss. For an automatic off-VM copy, install and configure the OCI CLI to use the VM's instance principal, create a private Object Storage bucket, then set `OCI_NAMESPACE` and `OCI_BUCKET_NAME` in the backup script's environment. `scripts/backup-mongodb.sh` uploads each archive under `dicey/mongodb/` when `OCI_BUCKET_NAME` is set. Grant the instance principal only the required object create/read permissions, enable a bucket lifecycle retention rule, restrict bucket access, and test restore procedures before launch.
 
 Restore example after stopping API writes:
 gunzip -c backups/mongodb/dicey-YYYYMMDDTHHMMSSZ.archive.gz | docker compose exec -T mongodb mongorestore --username "$MONGO_ROOT_USERNAME" --password "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --drop
@@ -61,7 +61,7 @@ Official Node.js, MongoDB, Redis and Nginx images publish ARM64 variants. The bu
 
 ## GitHub Actions CI/CD
 
-The repository workflow validates TypeScript, runs the authentication integration suite against temporary MongoDB/Redis services, validates the Compose file and builds AMD64 + ARM64 images. Pull requests only validate; pushing to main publishes a multi-platform image to GHCR and deploys the Compose stack.
+The repository workflow validates TypeScript, runs the authentication integration suite against temporary MongoDB/Redis services, validates the Compose file and builds AMD64 + ARM64 images. The MongoDB CI service sets `GLIBC_TUNABLES=glibc.pthread.rseq=1` to avoid a false-positive startup guard on the hosted runner kernel; production remains on the pinned MongoDB major version and must be smoke-tested on the actual Oracle host. Pull requests only validate; pushing to main publishes a multi-platform image to GHCR and deploys the Compose stack.
 
 Before merging the deployment PR, prepare the Oracle VM:
 
