@@ -39,12 +39,17 @@ return 1
 `;
 
 const publishRoom = async (room: RoomDocument): Promise<void> => {
-    await redisClient.publish('dicey:realtime', JSON.stringify({
-        type: 'room:updated',
-        roomId: room.id,
-        revision: room.revision,
-        room,
-    }));
+    try {
+        await redisClient.publish('dicey:realtime', JSON.stringify({
+            type: 'room:updated',
+            roomId: room.id,
+            revision: room.revision,
+            room,
+        }));
+    } catch (error) {
+        // The room write is already committed; clients can recover through a fresh snapshot.
+        console.error('Room update broadcast failed:', error);
+    }
 };
 
 const roomKey = (id: string): string => `${ROOM_PREFIX}${id}`;
