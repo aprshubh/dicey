@@ -7,6 +7,7 @@ import { redisClient } from '../config/redis.js';
 import config from '../config/config.js';
 import roomRouter from '../rooms/room.routes.js';
 import realtimeTicketRouter from '../realtime/ticket.routes.js';
+import matchRouter from '../matches/match.routes.js';
 
 const app = express();
 app.set('trust proxy', config.trustProxy);
@@ -69,6 +70,7 @@ app.get('/readyz', (_req: Request, res: Response) => {
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/rooms', roomRouter);
+app.use('/api/v1/matches', matchRouter);
 app.use('/api/v1/realtime', realtimeTicketRouter);
 app.use('/api/auth', authRouter);
 
