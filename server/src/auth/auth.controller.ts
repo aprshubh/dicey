@@ -43,7 +43,7 @@ export class AuthController {
     public register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
             const metadata = extractMetadata(req);
-            const { user, tokens } = await authService.register(req.body, metadata);
+            const { user, tokens, verificationToken } = await authService.register(req.body, metadata);
 
             setAuthCookies(res, tokens);
 
@@ -53,6 +53,7 @@ export class AuthController {
                 data: {
                     user,
                     tokens,
+                    ...(!config.isProduction && verificationToken ? { verificationToken } : {}),
                 },
             });
         } catch (error) {
