@@ -60,12 +60,13 @@ class WebSocketPeer implements Peer {
             const first = this.buffer[0];
             const second = this.buffer[1];
             const fin = (first & 0x80) !== 0;
+            const reservedBits = first & 0x70;
             const opcode = first & 0x0f;
             const masked = (second & 0x80) !== 0;
             let length = second & 0x7f;
             let offset = 2;
 
-            if (!fin || !masked) {
+            if (!fin || !masked || reservedBits !== 0) {
                 this.close(1002, 'Invalid frame');
                 return;
             }
@@ -322,13 +323,22 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
         connectionsByUser.set(userId, userPeers);
     }
     userPeers.add(peer);
-    peer.onText = (text) => { void handleClientMessage(peer, text); };
+    peer.onText = (text) => {
+        void handleClientMessage(peer, text).catch((error: unknown) => {
+            console.error('WebSocket message handling failed:', error);
+            sendError(peer, 'INTERNAL_ERROR', 'The request could not be processed.');
+        });
+    };
     peer.onHeartbeat = () => {
         void Promise.all([...peer.rooms].map((roomId) =>
             redisClient.expire('dicey:presence:' + roomId + ':' + peer.userId, 90),
         ));
     };
-    peer.onClose = () => { void removePeer(peer); };
+    peer.onClose = () => {
+        void removePeer(peer).catch((error: unknown) => {
+            console.error('WebSocket presence cleanup failed:', error);
+        });
+    };
     if (head.length > 0) peer.consume(head);
 };
 
@@ -357,7 +367,7 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
     });
 
     server.on('upgrade', (request, socket, head) => {
-        void acceptUpgrade(request, socket, head).catch((error: unknown) => {
+        void acceptUpgrade(request, socket as Socket, head).catch((error: unknown) => {
             console.error('WebSocket upgrade failed:', error);
             writeHttpError(socket, 500, 'Internal Server Error');
         });
