@@ -185,7 +185,7 @@ export class AuthService {
         const newTokenId = generateTokenId();
 
         // Performs token rotation and reuse detection (theft protection)
-        await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
+        const rotatedTokenId = await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
 
         const tokens = generateTokenPair(
             {
@@ -193,7 +193,7 @@ export class AuthService {
                 email: user.email,
                 role: user.role,
             },
-            newTokenId
+            rotatedTokenId
         );
 
         return { tokens };
