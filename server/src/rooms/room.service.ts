@@ -16,6 +16,7 @@ import type { GameState, PlayerColor, PlayerInput } from '../game/game.types.js'
 
 const ROOM_PREFIX = 'dicey:room:';
 const ROOM_CODE_PREFIX = 'dicey:room-code:';
+const TURN_DEADLINES_KEY = 'dicey:room:turn-deadlines';
 const ROOM_TTL_SECONDS = 24 * 60 * 60;
 const ROOM_COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
 
@@ -89,6 +90,14 @@ const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<v
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
     if (Number(result) !== 1) throw new ConflictError('Room changed. Refresh the room state and retry.');
+    if (room.status === 'playing' && room.game?.turnExpiresAt) {
+        const deadlineMs = Date.parse(room.game.turnExpiresAt);
+        if (Number.isFinite(deadlineMs)) {
+            await redisClient.zAdd(TURN_DEADLINES_KEY, [{ score: deadlineMs, value: room.id }]);
+        }
+    } else {
+        await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
+    }
     await publishRoom(room);
 };
 
@@ -220,11 +229,29 @@ export class RoomService {
         return room;
     }
 
+    private async enforceTurnDeadline(room: RoomDocument): Promise<void> {
+        const expiresAt = room.game?.turnExpiresAt;
+        if (!expiresAt || !room.game || room.status !== 'playing') return;
+        const deadlineMs = Date.parse(expiresAt);
+        if (!Number.isFinite(deadlineMs) || Date.now() < deadlineMs) return;
+
+        const expectedRoomRevision = room.revision;
+        const result = handleTurnTimeout(room.game);
+        room.game = result.state;
+        if (result.state.phase === 'finished') room.status = 'finished';
+        room.revision += 1;
+        room.updatedAt = new Date().toISOString();
+        await saveRoom(room, expectedRoomRevision);
+        if (room.status === 'finished') await persistCompletedMatch(room);
+        throw new AppError('Your turn has expired. Turn advanced to the next player.', 409, 'TURN_EXPIRED');
+    }
+
     public async roll(roomId: string, userId: string, expectedRevision: number): Promise<RoomDocument> {
         const room = await getRoom(roomId);
         assertMember(room, userId);
         if (room.status !== 'playing' || !room.game) throw new ConflictError('Game is not active.');
         if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
+        await this.enforceTurnDeadline(room);
 
         const result = rollDice(room.game, userId, rollSecureDice());
         const expectedRoomRevision = room.revision;
@@ -246,6 +273,7 @@ export class RoomService {
         assertMember(room, userId);
         if (room.status !== 'playing' || !room.game) throw new ConflictError('Game is not active.');
         if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
+        await this.enforceTurnDeadline(room);
 
         const result = moveToken(room.game, userId, tokenId);
         const expectedRoomRevision = room.revision;
@@ -290,6 +318,7 @@ export class RoomService {
             const remaining = room.players.filter((p) => p.id !== userId);
             if (remaining.length === 0) {
                 await redisClient.del([roomKey(room.id), `${ROOM_CODE_PREFIX}${room.code}`]);
+                await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
                 await publishRoom({
                     ...room,
                     status: 'finished',
@@ -334,6 +363,55 @@ export class RoomService {
         return room;
     }
 
+    public async processExpiredTurn(roomId: string): Promise<boolean> {
+        let room: RoomDocument;
+        try {
+            room = await getRoom(roomId);
+        } catch {
+            await redisClient.zRem(TURN_DEADLINES_KEY, roomId);
+            return false;
+        }
+        if (room.status !== 'playing' || !room.game?.turnExpiresAt) {
+            await redisClient.zRem(TURN_DEADLINES_KEY, roomId);
+            return false;
+        }
+        const deadlineMs = Date.parse(room.game.turnExpiresAt);
+        if (!Number.isFinite(deadlineMs) || Date.now() < deadlineMs) {
+            return false;
+        }
+        const expectedRoomRevision = room.revision;
+        const result = handleTurnTimeout(room.game);
+        room.game = result.state;
+        if (result.state.phase === 'finished') room.status = 'finished';
+        room.revision += 1;
+        room.updatedAt = new Date().toISOString();
+        try {
+            await saveRoom(room, expectedRoomRevision);
+            if (room.status === 'finished') await persistCompletedMatch(room);
+            return true;
+        } catch (err) {
+            // Another instance already transitioned this room via CAS
+            if (err instanceof ConflictError) return false;
+            throw err;
+        }
+    }
+
+    public async sweepExpiredTurns(limit = 20): Promise<number> {
+        if (!redisClient.isReady) return 0;
+        const expiredRoomIds = await redisClient.zRangeByScore(TURN_DEADLINES_KEY, '-inf', Date.now(), {
+            LIMIT: { offset: 0, count: limit },
+        });
+        let processed = 0;
+        for (const roomId of expiredRoomIds) {
+            try {
+                if (await this.processExpiredTurn(roomId)) processed += 1;
+            } catch (error) {
+                console.error(`Turn timeout sweep failed for room ${roomId}:`, error);
+            }
+        }
+        return processed;
+    }
+
     public async isMember(roomId: string, userId: string): Promise<boolean> {
         try {
             const room = await getRoom(roomId);
@@ -345,4 +423,20 @@ export class RoomService {
 }
 
 export const roomService = new RoomService();
+
+export const startTurnTimeoutWorker = (intervalMs = 1500): (() => void) => {
+    let running = false;
+    const timer = setInterval(() => {
+        if (running) return;
+        running = true;
+        void roomService.sweepExpiredTurns().catch((error: unknown) => {
+            console.error('Turn timeout worker error:', error);
+        }).finally(() => {
+            running = false;
+        });
+    }, intervalMs);
+    timer.unref();
+    return () => clearInterval(timer);
+};
+
 export default roomService;

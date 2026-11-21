@@ -59,7 +59,7 @@ export class AuthController {
 
     public verifyEmail = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
-            const result = await authService.verifyEmail(req.body.token);
+            const result = await authService.verifyEmail(req.body.token, req.body.email);
             res.status(200).json({ success: true, message: result.message });
         } catch (error) {
             next(error);

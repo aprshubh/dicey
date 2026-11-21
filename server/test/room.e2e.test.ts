@@ -79,6 +79,25 @@ const runTests = async (): Promise<void> => {
         assert.equal(movedToken?.progress, 0);
         assert.ok(room.revision > 1);
 
+        // Test server-side turn deadline sweep (advances expired turn without client request)
+        const currentBeforeTimeout = room.game!.currentPlayerIndex;
+        const expiredRoom: RoomDocument = {
+            ...room,
+            game: {
+                ...room.game!,
+                phase: 'awaiting_roll',
+                diceValue: null,
+                turnExpiresAt: new Date(Date.now() - 5_000).toISOString(),
+            },
+        };
+        await redisClient.set(`dicey:room:${room.id}`, JSON.stringify(expiredRoom), { EX: 3600 });
+        await redisClient.zAdd('dicey:room:turn-deadlines', [{ score: Date.now() - 5_000, value: room.id }]);
+
+        const swept = await roomService.sweepExpiredTurns();
+        assert.ok(swept >= 1, 'server turn timeout worker must advance expired turn');
+        room = await roomService.getRoomForMember(room.id, owner.userId);
+        assert.notEqual(room.game!.currentPlayerIndex, currentBeforeTimeout, 'turn must advance to next player');
+
         // Test in-game surrender via leaveRoom
         const surrenderedRoom = await roomService.leaveRoom(room.id, guest.userId) as RoomDocument;
         assert.equal(surrenderedRoom.status, 'finished', 'in 2-player game, surrender concludes match');

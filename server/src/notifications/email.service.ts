@@ -6,29 +6,50 @@ export interface EmailMessage {
     html: string;
 }
 
+const MAX_RETRIES = 3;
+
 export const sendEmail = async (message: EmailMessage): Promise<boolean> => {
     if (!config.resendApiKey || !config.mailFrom) {
         throw new Error('Email provider is not configured.');
     }
 
-    const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${config.resendApiKey}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            from: config.mailFrom,
-            to: [message.to],
-            subject: message.subject,
-            html: message.html,
-        }),
-        signal: AbortSignal.timeout(10_000),
-    });
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
+        try {
+            const response = await fetch('https://api.resend.com/emails', {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${config.resendApiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    from: config.mailFrom,
+                    to: [message.to],
+                    subject: message.subject,
+                    html: message.html,
+                }),
+                signal: AbortSignal.timeout(10_000),
+            });
 
-    if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        throw new Error(`Email provider rejected the request (${response.status}): ${detail.slice(0, 300)}`);
+            if (response.ok) return true;
+
+            const detail = await response.text().catch(() => '');
+            const error = new Error(
+                `Email provider rejected the request (${response.status}): ${detail.slice(0, 300)}`,
+            );
+            // Only retry on 5xx / 429 transient errors
+            if (response.status < 500 && response.status !== 429) {
+                throw error;
+            }
+            lastError = error;
+        } catch (err) {
+            lastError = err;
+        }
+
+        if (attempt < MAX_RETRIES) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 400));
+        }
     }
-    return true;
+
+    throw lastError instanceof Error ? lastError : new Error('Email delivery failed.');
 };

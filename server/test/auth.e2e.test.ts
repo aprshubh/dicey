@@ -327,10 +327,78 @@ const runTests = async () => {
         assert.equal((await afterLogoutMeRes.json()).code, 'TOKEN_REVOKED');
         console.log('✓ Logout and access token blacklisting verified');
 
+        // 17. Logout-All immediately invalidates existing access tokens via authVersion
+        console.log('\n[17] Testing Logout-All immediate access token invalidation...');
+        const rlKeys = await redisClient.keys('ratelimit:*');
+        if (rlKeys.length > 0) await redisClient.del(rlKeys);
+        const deviceARes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(deviceARes.status, 200);
+        const deviceA = extractCookies(deviceARes);
+
+        const deviceBRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(deviceBRes.status, 200);
+        const deviceB = extractCookies(deviceBRes);
+
+        const logoutAllRes = await fetch(`${baseUrl}/api/v1/auth/logout-all`, {
+            method: 'POST',
+            headers: { Cookie: deviceA.header },
+        });
+        assert.equal(logoutAllRes.status, 200);
+
+        const deviceBMeAfter = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: deviceB.header },
+        });
+        assert.equal(deviceBMeAfter.status, 401);
+        assert.equal((await deviceBMeAfter.json()).code, 'SESSION_REVOKED');
+        console.log('✓ Logout-All immediately revoked other device access tokens');
+
+        // 18. Account-level OTP attempt lockout (5 wrong attempts invalidates OTP & blocks)
+        console.log('\n[18] Testing account-level OTP brute-force lockout...');
+        const otpUserEmail = `test_otp_${Date.now()}@example.com`;
+        const otpRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'OTP User', email: otpUserEmail, password: TEST_PASSWORD }),
+        });
+        assert.equal(otpRegRes.status, 201);
+        const otpRegData = await otpRegRes.json();
+        const validOtp = String(otpRegData.data.verificationToken);
+
+        for (let i = 1; i <= 4; i += 1) {
+            const badOtp = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: '000000', email: otpUserEmail }),
+            });
+            assert.equal(badOtp.status, 401);
+        }
+        const fifthBadOtp = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: '000000', email: otpUserEmail }),
+        });
+        assert.equal(fifthBadOtp.status, 429, 'Fifth failed OTP attempt must trigger account lockout');
+
+        const validAfterLock = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: validOtp, email: otpUserEmail }),
+        });
+        assert.equal(validAfterLock.status, 429, 'Locked account cannot verify even with previous OTP');
+        console.log('✓ Account-level 5-attempt OTP lockout verified');
+
         await User.deleteMany({ email: { $regex: /^test_/ } });
 
         console.log('\n=============================================');
-        console.log('🎉 ALL 16 INTEGRATION TESTS PASSED PERFECTLY!');
+        console.log('🎉 ALL 18 INTEGRATION TESTS PASSED PERFECTLY!');
         console.log('=============================================');
     } finally {
         await new Promise<void>((resolve, reject) => {

@@ -2,19 +2,27 @@ import { createHash, randomInt } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { redisClient } from '../../config/redis.js';
 import config from '../../config/config.js';
-import { UnauthorizedError } from '../auth.errors.js';
+import { TooManyRequestsError, UnauthorizedError } from '../auth.errors.js';
 import type { IRefreshTokenSession } from '../auth.types.js';
 
 const REFRESH_TOKEN_PREFIX = 'auth:refresh:';
 const USER_TOKENS_PREFIX = 'auth:user_tokens:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
 const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
+const ACTIVE_OTP_PREFIX = 'auth:otp:active:';
+const OTP_ATTEMPTS_PREFIX = 'auth:otp:attempts:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
 const USER_STATUS_PREFIX = 'auth:user_status:';
+
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_LOCKOUT_SECONDS = 900;
+
+export type OtpPurpose = 'verification' | 'password-reset';
 
 export interface IUserAuthStatus {
     isActive: boolean;
     isVerified: boolean;
+    authVersion: number;
     passwordChangedAt: number | null;
 }
 
@@ -138,29 +146,84 @@ export const revokeAllUserSessions = async (userId: string): Promise<void> => {
     await invalidateUserAuthStatus(userId);
 };
 
+const otpPrefixFor = (purpose: OtpPurpose): string =>
+    purpose === 'verification' ? EMAIL_VERIFICATION_PREFIX : RESET_TOKEN_PREFIX;
+
+const invalidateActiveOtp = async (purpose: OtpPurpose, userId: string): Promise<void> => {
+    const activeKey = `${ACTIVE_OTP_PREFIX}${purpose}:${userId}`;
+    const prevHash = await redisClient.getDel(activeKey);
+    if (prevHash) {
+        await redisClient.del(`${otpPrefixFor(purpose)}${prevHash}`);
+    }
+};
+
+export const assertOtpNotLocked = async (
+    purpose: OtpPurpose,
+    accountKey: string,
+): Promise<void> => {
+    const attemptsKey = `${OTP_ATTEMPTS_PREFIX}${purpose}:${hashToken(accountKey.toLowerCase())}`;
+    const raw = await redisClient.get(attemptsKey);
+    if (raw && Number(raw) >= MAX_OTP_ATTEMPTS) {
+        const ttl = await redisClient.ttl(attemptsKey);
+        const retryAfter = ttl > 0 ? ttl : OTP_LOCKOUT_SECONDS;
+        throw new TooManyRequestsError(
+            `Too many incorrect OTP attempts. Please request a new code after ${retryAfter} seconds.`,
+            retryAfter,
+        );
+    }
+};
+
+export const recordOtpFailure = async (
+    purpose: OtpPurpose,
+    accountKey: string,
+    userId?: string,
+): Promise<void> => {
+    const attemptsKey = `${OTP_ATTEMPTS_PREFIX}${purpose}:${hashToken(accountKey.toLowerCase())}`;
+    const count = await redisClient.incr(attemptsKey);
+    if (count === 1) {
+        await redisClient.expire(attemptsKey, OTP_LOCKOUT_SECONDS);
+    }
+    if (count >= MAX_OTP_ATTEMPTS) {
+        if (userId) {
+            await invalidateActiveOtp(purpose, userId);
+        }
+        const ttl = await redisClient.ttl(attemptsKey);
+        const retryAfter = ttl > 0 ? ttl : OTP_LOCKOUT_SECONDS;
+        throw new TooManyRequestsError(
+            `Too many incorrect OTP attempts. Your code has been invalidated. Try again in ${retryAfter} seconds.`,
+            retryAfter,
+        );
+    }
+};
+
+export const clearOtpAttempts = async (purpose: OtpPurpose, accountKey: string): Promise<void> => {
+    await redisClient.del(`${OTP_ATTEMPTS_PREFIX}${purpose}:${hashToken(accountKey.toLowerCase())}`);
+};
+
 export const createEmailVerificationToken = async (
     userId: string,
     expirySeconds = 900,
 ): Promise<string> => {
+    await invalidateActiveOtp('verification', userId);
     const otp = String(randomInt(100000, 1000000));
-    await redisClient.set(
-        `${EMAIL_VERIFICATION_PREFIX}${hashToken(otp)}`,
-        userId,
-        { EX: expirySeconds },
-    );
+    const otpHash = hashToken(otp);
+    await Promise.all([
+        redisClient.set(`${EMAIL_VERIFICATION_PREFIX}${otpHash}`, userId, { EX: expirySeconds }),
+        redisClient.set(`${ACTIVE_OTP_PREFIX}verification:${userId}`, otpHash, { EX: expirySeconds }),
+    ]);
     return otp;
 };
 
 export const verifyAndConsumeEmailToken = async (rawToken: string): Promise<string> => {
-    const userId = await redisClient.getDel(
-        `${EMAIL_VERIFICATION_PREFIX}${hashToken(rawToken.trim())}`,
-    );
+    const otpHash = hashToken(rawToken.trim());
+    const userId = await redisClient.getDel(`${EMAIL_VERIFICATION_PREFIX}${otpHash}`);
     if (!userId) {
         throw new UnauthorizedError(
             'Verification OTP is invalid or has expired',
             'EMAIL_VERIFICATION_TOKEN_INVALID',
         );
     }
+    await redisClient.del(`${ACTIVE_OTP_PREFIX}verification:${userId}`);
     return userId;
 };
 
@@ -168,21 +231,26 @@ export const createPasswordResetToken = async (
     userId: string,
     expirySeconds = 900,
 ): Promise<string> => {
+    await invalidateActiveOtp('password-reset', userId);
     const otp = String(randomInt(100000, 1000000));
-    await redisClient.set(`${RESET_TOKEN_PREFIX}${hashToken(otp)}`, userId, {
-        EX: expirySeconds,
-    });
+    const otpHash = hashToken(otp);
+    await Promise.all([
+        redisClient.set(`${RESET_TOKEN_PREFIX}${otpHash}`, userId, { EX: expirySeconds }),
+        redisClient.set(`${ACTIVE_OTP_PREFIX}password-reset:${userId}`, otpHash, { EX: expirySeconds }),
+    ]);
     return otp;
 };
 
 export const verifyAndConsumePasswordResetToken = async (rawToken: string): Promise<string> => {
-    const userId = await redisClient.getDel(`${RESET_TOKEN_PREFIX}${hashToken(rawToken.trim())}`);
+    const otpHash = hashToken(rawToken.trim());
+    const userId = await redisClient.getDel(`${RESET_TOKEN_PREFIX}${otpHash}`);
     if (!userId) {
         throw new UnauthorizedError(
             'Password reset OTP is invalid or has expired',
             'RESET_TOKEN_INVALID',
         );
     }
+    await redisClient.del(`${ACTIVE_OTP_PREFIX}password-reset:${userId}`);
     return userId;
 };
 

@@ -28,6 +28,7 @@ export const registerSchema = z.object({
 export const verifyEmailSchema = z.object({
     body: z.object({
         token: z.string().trim().regex(/^\d{6}$/, 'Verification code must be a 6-digit OTP'),
+        email: z.string().trim().toLowerCase().email('Please provide a valid email address').optional(),
     }),
 });
 
@@ -82,6 +83,7 @@ export const resetPasswordSchema = z.object({
     body: z.object({
         token: z.string().trim().regex(/^\d{6}$/, 'Reset code must be a 6-digit OTP'),
         newPassword: passwordValidation,
+        email: z.string().trim().toLowerCase().email('Please provide a valid email address').optional(),
     }),
 });
 

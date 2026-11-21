@@ -111,7 +111,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setMode('verify');
         setInfo('We sent a verification code to your email.');
       } else if (mode === 'verify') {
-        await authApi.verifyEmail(code.trim());
+        await authApi.verifyEmail(code.trim(), email.trim() || undefined);
         if (email && password) {
           const res = await authApi.login(email.trim(), password);
           onSuccess(res.user);
@@ -130,7 +130,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setMode('reset');
         setInfo('Check your email for the password reset code.');
       } else if (mode === 'reset') {
-        await authApi.resetPassword(code.trim(), password);
+        await authApi.resetPassword(code.trim(), password, email.trim() || undefined);
         setPassword('');
         setMode('login');
         setInfo('Password updated. Sign in with your new password.');

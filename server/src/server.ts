@@ -5,9 +5,11 @@ import connectDB from './config/db.js';
 import config from './config/config.js';
 import connectRedis, { redisClient } from './config/redis.js';
 import { attachRealtimeServer, closeRealtimeConnections } from './realtime/websocket.server.js';
+import { startTurnTimeoutWorker } from './rooms/room.service.js';
 
 const server = createServer(app);
 let shuttingDown = false;
+let stopTurnTimeoutWorker: (() => void) | null = null;
 
 const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
@@ -21,6 +23,8 @@ const shutdown = async (signal: string): Promise<void> => {
     forceExit.unref();
 
     closeRealtimeConnections();
+    stopTurnTimeoutWorker?.();
+    stopTurnTimeoutWorker = null;
 
     if (server.listening) {
         await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -40,6 +44,7 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 const startServer = async (): Promise<void> => {
     await Promise.all([connectDB(config.mongoUri), connectRedis()]);
     await attachRealtimeServer(server);
+    stopTurnTimeoutWorker = startTurnTimeoutWorker();
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(config.port, config.host, () => {

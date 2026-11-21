@@ -20,6 +20,9 @@ import {
     createEmailVerificationToken,
     verifyAndConsumeEmailToken,
     invalidateUserAuthStatus,
+    assertOtpNotLocked,
+    recordOtpFailure,
+    clearOtpAttempts,
 } from './utils/redis-token.util.js';
 import type {
     RegisterInput,
@@ -64,11 +67,9 @@ export class AuthService {
                     html: `<p>Welcome to Dicey!</p><p>Your 6-digit verification code is:</p><h2 style="letter-spacing:6px;font-family:monospace;">${verificationToken}</h2><p>This code expires in 15 minutes.</p>`,
                 });
             } catch (error) {
-                console.error('Email verification delivery failed:', error);
-                if (config.isProduction) throw error;
+                // Keep account recoverable via /auth/resend-verification instead of failing registration permanently
+                console.error('Email verification delivery failed during registration:', error);
             }
-        } else if (config.isProduction) {
-            throw new Error('Email verification provider is not configured.');
         }
 
         return {
@@ -78,8 +79,23 @@ export class AuthService {
     }
 
 
-    public async verifyEmail(token: string): Promise<{ message: string }> {
-        const userId = await verifyAndConsumeEmailToken(token);
+    public async verifyEmail(token: string, email?: string): Promise<{ message: string }> {
+        const normalizedEmail = email?.trim().toLowerCase();
+        if (normalizedEmail) {
+            await assertOtpNotLocked('verification', normalizedEmail);
+        }
+
+        let userId: string;
+        try {
+            userId = await verifyAndConsumeEmailToken(token);
+        } catch (error) {
+            if (normalizedEmail) {
+                const target = await User.findOne({ email: normalizedEmail }).select('_id').lean();
+                await recordOtpFailure('verification', normalizedEmail, target ? String(target._id) : undefined);
+            }
+            throw error;
+        }
+
         const user = await User.findById(userId);
         if (!user || !user.isActive) throw new NotFoundError('User not found');
         if (!user.isVerified) {
@@ -87,6 +103,7 @@ export class AuthService {
             await user.save();
             await invalidateUserAuthStatus(user.id);
         }
+        await clearOtpAttempts('verification', user.email);
         return { message: 'Email address verified successfully.' };
     }
 
@@ -142,6 +159,7 @@ export class AuthService {
                 userId: user.id,
                 email: user.email,
                 role: user.role,
+                authVersion: user.authVersion ?? 0,
             },
             tokenId
         );
@@ -160,7 +178,7 @@ export class AuthService {
     ): Promise<{ tokens: ITokenPair }> {
         const decoded = verifyRefreshToken(refreshToken);
 
-        const user = await User.findById(decoded.userId).select('+isActive +isVerified');
+        const user = await User.findById(decoded.userId).select('+isActive +isVerified +authVersion');
         if (!user) {
             throw new UnauthorizedError('The user associated with this token no longer exists', 'USER_NOT_FOUND');
         }
@@ -182,6 +200,7 @@ export class AuthService {
                 userId: user.id,
                 email: user.email,
                 role: user.role,
+                authVersion: user.authVersion ?? 0,
             },
             rotatedTokenId
         );
@@ -205,6 +224,7 @@ export class AuthService {
     }
 
     public async logoutAll(userId: string): Promise<void> {
+        await User.updateOne({ _id: userId }, { $inc: { authVersion: 1 } });
         await revokeAllUserSessions(userId);
     }
 
@@ -213,7 +233,7 @@ export class AuthService {
         input: ChangePasswordInput,
         metadata: RequestMetadata = {}
     ): Promise<{ tokens: ITokenPair }> {
-        const user = await User.findById(userId).select('+password');
+        const user = await User.findById(userId).select('+password +authVersion');
         if (!user) {
             throw new NotFoundError('User not found');
         }
@@ -224,6 +244,7 @@ export class AuthService {
         }
 
         user.password = input.newPassword;
+        user.authVersion = (user.authVersion ?? 0) + 1;
         await user.save();
 
         // Revoke all existing sessions across devices and invalidate cached user status
@@ -236,6 +257,7 @@ export class AuthService {
                 userId: user.id,
                 email: user.email,
                 role: user.role,
+                authVersion: user.authVersion,
             },
             tokenId
         );
@@ -286,18 +308,34 @@ export class AuthService {
     }
 
     public async resetPassword(input: ResetPasswordInput): Promise<{ message: string }> {
-        const userId = await verifyAndConsumePasswordResetToken(input.token);
+        const normalizedEmail = input.email?.trim().toLowerCase();
+        if (normalizedEmail) {
+            await assertOtpNotLocked('password-reset', normalizedEmail);
+        }
 
-        const user = await User.findById(userId);
+        let userId: string;
+        try {
+            userId = await verifyAndConsumePasswordResetToken(input.token);
+        } catch (error) {
+            if (normalizedEmail) {
+                const target = await User.findOne({ email: normalizedEmail }).select('_id').lean();
+                await recordOtpFailure('password-reset', normalizedEmail, target ? String(target._id) : undefined);
+            }
+            throw error;
+        }
+
+        const user = await User.findById(userId).select('+authVersion');
         if (!user) {
             throw new NotFoundError('User not found');
         }
 
         user.password = input.newPassword;
+        user.authVersion = (user.authVersion ?? 0) + 1;
         await user.save();
 
         // Terminate all sessions and invalidate cached status upon password reset
         await revokeAllUserSessions(userId);
+        await clearOtpAttempts('password-reset', user.email);
 
         return {
             message: 'Password has been successfully reset. Please sign in with your new password.',

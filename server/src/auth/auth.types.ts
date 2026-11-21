@@ -11,6 +11,7 @@ export interface IUser {
     role: UserRole;
     isActive: boolean;
     isVerified: boolean;
+    authVersion: number;
     lastLogin?: Date;
     passwordChangedAt?: Date;
     createdAt: Date;
@@ -27,6 +28,7 @@ export interface IUserResponse {
     role: UserRole;
     isActive: boolean;
     isVerified: boolean;
+    authVersion: number;
     lastLogin?: Date;
     createdAt: Date;
     updatedAt: Date;
@@ -36,6 +38,7 @@ export interface IJwtPayload {
     userId: string;
     email: string;
     role: UserRole;
+    authVersion?: number;
     jti?: string;
 }
 

@@ -41,6 +41,10 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
             type: Boolean,
             default: false,
         },
+        authVersion: {
+            type: Number,
+            default: 0,
+        },
         lastLogin: {
             type: Date,
         },

@@ -34,7 +34,7 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
         // Fetch user status from Redis cache first to avoid high-volume DB queries
         let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(decoded.userId);
         if (!userStatus) {
-            const user = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified');
+            const user = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified +authVersion');
             if (!user) {
                 throw new UnauthorizedError('The user belonging to this token no longer exists.', 'USER_NOT_FOUND');
             }
@@ -42,6 +42,7 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
             userStatus = {
                 isActive: user.isActive,
                 isVerified: user.isVerified,
+                authVersion: user.authVersion ?? 0,
                 passwordChangedAt: user.passwordChangedAt ? Math.floor(user.passwordChangedAt.getTime() / 1000) : null,
             };
             await setCachedUserAuthStatus(decoded.userId, userStatus);
@@ -52,6 +53,9 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
         }
         if (!userStatus.isVerified) {
             throw new UnauthorizedError('Please verify your email address to access this resource.', 'EMAIL_NOT_VERIFIED');
+        }
+        if ((decoded.authVersion ?? 0) !== (userStatus.authVersion ?? 0)) {
+            throw new UnauthorizedError('Session has been revoked. Please sign in again.', 'SESSION_REVOKED');
         }
 
         // Check if user changed password after the token was issued
