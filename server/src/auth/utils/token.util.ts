@@ -7,7 +7,7 @@ import type { IJwtPayload, ITokenPair } from '../auth.types.js';
 export const generateTokenId = (): string => randomUUID();
 
 export const generateAccessToken = (payload: Omit<IJwtPayload, 'jti'>): string => {
-    return jwt.sign(payload, config.accessTokenSecret, {
+    return jwt.sign({ ...payload, jti: randomUUID() }, config.accessTokenSecret, {
         expiresIn: config.accessTokenExpiry as jwt.SignOptions['expiresIn'],
     });
 };
