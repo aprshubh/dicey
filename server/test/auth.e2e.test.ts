@@ -85,20 +85,12 @@ const runTests = async () => {
         assert.equal(regData.data.user.email, TEST_EMAIL.toLowerCase());
         assert.equal(regData.data.user.name, 'Test User');
         assert.equal(regData.data.user.role, 'user');
-        assert.ok(regData.data.tokens.accessToken);
-        assert.ok(regData.data.tokens.refreshToken);
+        assert.equal(regData.data.tokens, undefined);
         assert.equal(regData.data.user.password, undefined); // Ensure password hash is NOT leaked
 
         const cookies = regRes.headers.get('set-cookie');
-        assert.ok(cookies, 'Cookies must be set on register');
-        assert.ok(cookies.includes('refreshToken='), 'refreshToken cookie must be present');
-        assert.ok(cookies.includes('accessToken='), 'accessToken cookie must be present');
-        console.log('✓ User registered and cookies set properly');
-        const unverifiedMeRes = await fetch(baseUrl + '/api/v1/auth/me', {
-            headers: { Authorization: 'Bearer ' + regData.data.tokens.accessToken },
-        });
-        assert.equal(unverifiedMeRes.status, 401);
-        assert.equal((await unverifiedMeRes.json()).code, 'EMAIL_NOT_VERIFIED');
+        assert.equal(cookies, null, 'Cookies must NOT be set on unverified register');
+        console.log('✓ User registered without issuing unverified session cookies');
 
         const unverifiedLoginRes = await fetch(baseUrl + '/api/v1/auth/login', {
             method: 'POST',
@@ -109,7 +101,7 @@ const runTests = async () => {
         assert.equal((await unverifiedLoginRes.json()).code, 'EMAIL_NOT_VERIFIED');
 
         const verificationToken = regData.data.verificationToken;
-        assert.ok(verificationToken, 'A development verification token must be returned');
+        assert.match(String(verificationToken), /^\d{6}$/, 'A 6-digit development verification OTP must be returned');
         const verifyRes = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

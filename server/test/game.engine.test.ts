@@ -6,6 +6,8 @@ import {
   getLegalTokenIds,
   moveToken,
   rollDice,
+  handleTurnTimeout,
+  forfeitPlayer,
 } from "../src/game/game.engine.js";
 
 const players = [
@@ -76,7 +78,6 @@ const players = [
   assert.equal(thirdSix.state.currentPlayerIndex, 1);
 }
 
-
 {
   const state = createGame(players, 'blockade-test');
   state.players[0].tokens[0].progress = 0;
@@ -91,6 +92,41 @@ const players = [
   const state = createGame(players, 'invalid-state-test');
   assert.throws(() => rollDice({ ...state, currentPlayerIndex: 99 }, 'red-player', 1),
     (error: unknown) => error instanceof GameRuleError && error.code === 'INVALID_STATE');
+}
+
+{
+  // Test handleTurnTimeout
+  const state = createGame(players, 'timeout-test');
+  assert.equal(state.currentPlayerIndex, 0);
+
+  // premature timeout should throw
+  assert.throws(
+    () => handleTurnTimeout(state, undefined, new Date(Date.now() - 5000)),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'TURN_NOT_EXPIRED',
+  );
+
+  // valid timeout when awaiting_roll advances turn
+  const timedOut = handleTurnTimeout(state, undefined, new Date(Date.now() + 60_000));
+  assert.equal(timedOut.state.currentPlayerIndex, 1, 'timeout advances turn to next player');
+  assert.equal(timedOut.state.phase, 'awaiting_roll');
+
+  // timeout when awaiting_move auto-plays legal token
+  const movePhase = rollDice(timedOut.state, 'green-player', 6);
+  assert.equal(movePhase.state.phase, 'awaiting_move');
+  const autoMoved = handleTurnTimeout(movePhase.state, undefined, new Date(Date.now() + 60_000));
+  assert.equal(autoMoved.state.players[1].tokens[0].progress, 0, 'timeout auto-plays legal move');
+}
+
+{
+  // Test forfeitPlayer
+  const state = createGame(players, 'forfeit-test');
+  assert.equal(state.phase, 'awaiting_roll');
+
+  // Red forfeits in a 2-player game -> Green wins immediately
+  const forfeited = forfeitPlayer(state, 'red-player');
+  assert.equal(forfeited.state.phase, 'finished');
+  assert.equal(forfeited.state.winnerId, 'green-player');
+  assert.equal(forfeited.state.players[0].finishRank, 99);
 }
 
 {

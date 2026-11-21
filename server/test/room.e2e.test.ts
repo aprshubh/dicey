@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { ConflictError, ForbiddenError } from '../src/auth/auth.errors.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
-import roomService from '../src/rooms/room.service.js';
+import roomService, { type RoomDocument } from '../src/rooms/room.service.js';
 
 const runTests = async (): Promise<void> => {
     await connectRedis();
@@ -24,6 +24,15 @@ const runTests = async (): Promise<void> => {
         room = await roomService.joinRoom(guest, room.code.toLowerCase());
         assert.equal(room.players.length, 2);
         assert.equal(room.players[1].id, guest.userId);
+
+        // Test leaving lobby
+        const leftRoom = await roomService.leaveRoom(room.id, guest.userId) as RoomDocument;
+        assert.equal(leftRoom.players.length, 1, 'guest successfully leaves waiting lobby');
+        assert.equal(leftRoom.players[0].id, owner.userId);
+
+        // Rejoin guest
+        room = await roomService.joinRoom(guest, room.code);
+        assert.equal(room.players.length, 2);
 
         const duplicateJoin = await roomService.joinRoom(guest, room.code);
         assert.equal(duplicateJoin.players.length, 2, 'joining twice is idempotent');
@@ -69,6 +78,12 @@ const runTests = async (): Promise<void> => {
             .tokens.find((item) => item.id === token.id);
         assert.equal(movedToken?.progress, 0);
         assert.ok(room.revision > 1);
+
+        // Test in-game surrender via leaveRoom
+        const surrenderedRoom = await roomService.leaveRoom(room.id, guest.userId) as RoomDocument;
+        assert.equal(surrenderedRoom.status, 'finished', 'in 2-player game, surrender concludes match');
+        assert.equal(surrenderedRoom.game?.winnerId, owner.userId);
+
         console.log('Room integration tests passed.');
     } finally {
         if (roomId) {

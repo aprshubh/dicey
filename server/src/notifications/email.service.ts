@@ -7,7 +7,6 @@ export interface EmailMessage {
 }
 
 export const sendEmail = async (message: EmailMessage): Promise<boolean> => {
-    if (!config.isProduction) return false;
     if (!config.resendApiKey || !config.mailFrom) {
         throw new Error('Email provider is not configured.');
     }

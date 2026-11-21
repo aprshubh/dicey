@@ -24,6 +24,7 @@ export interface GameState {
   consecutiveSixes: number;
   winnerId: string | null;
   revision: number;
+  turnExpiresAt?: string | null;
 }
 
 export interface GameConfig {
@@ -32,6 +33,7 @@ export interface GameConfig {
   extraTurnOnSix: boolean;
   extraTurnOnCapture: boolean;
   threeSixesForfeit: boolean;
+  turnTimeoutSeconds: number;
 }
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
@@ -40,6 +42,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   extraTurnOnSix: true,
   extraTurnOnCapture: false,
   threeSixesForfeit: true,
+  turnTimeoutSeconds: 30,
 };
 
 export type GameEvent =
@@ -48,6 +51,7 @@ export type GameEvent =
   | { type: "token_moved"; playerId: string; tokenId: string; from: number; to: number }
   | { type: "token_captured"; playerId: string; tokenId: string; byPlayerId: string }
   | { type: "token_finished"; playerId: string; tokenId: string }
+  | { type: "player_forfeited"; playerId: string }
   | { type: "game_finished"; winnerId: string };
 
 export interface EngineResult {

@@ -39,29 +39,15 @@ DEPLOYMENT.md
 
 ## Local development
 
-1. Install Node.js 22 and Docker Engine/Desktop.
-2. Copy the local environment template:
+1. Install Docker Engine/Desktop.
+2. Start the complete game stack (frontend, backend, MongoDB and Redis):
 
    ```bash
-   cp server/.env.example server/.env
+   docker compose -f docker-compose.dev.yml up -d --build
+   docker compose -f docker-compose.dev.yml logs -f
    ```
 
-3. Start local MongoDB and Redis (without authentication; development only):
-
-   ```bash
-   docker run -d --name dicey-mongo -p 27017:27017 mongo:8
-   docker run -d --name dicey-redis -p 6379:6379 redis:8-alpine
-   ```
-
-4. Install and run the API:
-
-   ```bash
-   cd server
-   npm ci
-   npm run dev
-   ```
-
-The API defaults to port 10000. The development server and tests load `server/.env`. For Docker Compose deployment, use the root `.env.example` as the template for the root `.env`.
+   Open `http://localhost:8080`. Nginx serves the frontend and proxies API and WebSocket traffic to the backend on the same origin. Docker builds the client inside its image; no separate frontend build is needed. The development Compose file uses local-only credentials and binds ports to loopback; do not use it in production. For production deployment, use the root `.env.example` as the template for the root `.env`.
 
 ## Authentication
 
@@ -76,6 +62,16 @@ The API defaults to port 10000. The development server and tests load `server/.e
 - `GET /api/v1/auth/me`
 
 New accounts must verify their email before login and protected API access. Development responses include a verification token for local testing; production sends a time-limited link through Resend.
+
+To receive verification links in the local Docker stack, add these values to the root `.env` file (do not commit it), then recreate the stack with `docker compose -f docker-compose.dev.yml up -d --build`:
+
+```dotenv
+RESEND_API_KEY=re_...
+MAIL_FROM="Dicey <your-verified-sender@example.com>"
+APP_URL=http://localhost:8080
+```
+
+Without these email settings, development shows a verification token and still requires explicit verification before sign-in. The local flow never auto-verifies or auto-logs-in a new account.
 
 ## Multiplayer API
 

@@ -6,7 +6,7 @@ import type { PlayerColor } from '../game/game.types.js';
 const PENDING_INDEX = 'dicey:match-history:pending';
 const pendingKey = (roomId: string): string => 'dicey:match-history:pending:' + roomId;
 
-const toHistoryRecord = (room: RoomDocument) => {
+export const toHistoryRecord = (room: RoomDocument) => {
     if (!room.game?.winnerId || !room.startedAt) {
         throw new Error('Only completed rooms with a start time can be persisted.');
     }
@@ -39,14 +39,10 @@ export const persistCompletedMatch = async (room: RoomDocument): Promise<void> =
     const record = toHistoryRecord(room);
     try {
         await writeHistory(record);
+        await redisClient.multi().del(pendingKey(room.id)).sRem(PENDING_INDEX, room.id).exec();
     } catch (error) {
-        console.error('Match history persistence failed; attempting durable Redis retry queue:', error);
-        try {
-            await redisClient.set(pendingKey(room.id), JSON.stringify(record), { EX: 30 * 24 * 60 * 60 });
-            await redisClient.sAdd(PENDING_INDEX, room.id);
-        } catch (queueError) {
-            console.error('Could not queue pending match history; manual reconciliation may be required:', queueError);
-        }
+        // Room completion writes the history outbox atomically with the room in Redis.
+        console.error('Match history persistence failed; the durable Redis outbox will retry it:', error);
     }
 };
 

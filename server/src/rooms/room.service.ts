@@ -1,8 +1,17 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
 import { redisClient } from '../config/redis.js';
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from '../auth/auth.errors.js';
-import { createGame, moveToken, rollDice, rollSecureDice } from '../game/game.engine.js';
-import { persistCompletedMatch } from '../matches/match-history.service.js';
+import {
+    createGame,
+    moveToken,
+    rollDice,
+    rollSecureDice,
+    handleTurnTimeout,
+    forfeitPlayer,
+} from '../game/game.engine.js';
+import { persistCompletedMatch, toHistoryRecord } from '../matches/match-history.service.js';
+import User from '../auth/auth.model.js';
 import type { GameState, PlayerColor, PlayerInput } from '../game/game.types.js';
 
 const ROOM_PREFIX = 'dicey:room:';
@@ -36,6 +45,10 @@ local decoded = cjson.decode(current)
 if tonumber(decoded.revision) ~= tonumber(ARGV[1]) then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
+if ARGV[4] ~= '' then
+    redis.call('SET', KEYS[3], ARGV[4], 'EX', 2592000)
+    redis.call('SADD', KEYS[4], ARGV[5])
+end
 return 1
 `;
 
@@ -62,18 +75,38 @@ const getRoom = async (id: string): Promise<RoomDocument> => {
 };
 
 const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<void> => {
+    const historyRecord = room.status === 'finished' && room.game?.winnerId && room.startedAt
+        ? JSON.stringify(toHistoryRecord(room))
+        : '';
     const result = await redisClient.eval(ROOM_CAS_SCRIPT, {
-        keys: [roomKey(room.id), `${ROOM_CODE_PREFIX}${room.code}`],
-        arguments: [String(expectedRevision), JSON.stringify(room), String(ROOM_TTL_SECONDS)],
+        keys: [
+            roomKey(room.id),
+            `${ROOM_CODE_PREFIX}${room.code}`,
+            `dicey:match-history:pending:${room.id}`,
+            'dicey:match-history:pending',
+        ],
+        arguments: [String(expectedRevision), JSON.stringify(room), String(ROOM_TTL_SECONDS), historyRecord, room.id],
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
     if (Number(result) !== 1) throw new ConflictError('Room changed. Refresh the room state and retry.');
     await publishRoom(room);
 };
 
-const makePlayer = (user: { userId: string; email: string }, color: PlayerColor): RoomPlayer => ({
-    id: user.userId,
-    name: user.email.split('@')[0].slice(0, 24),
+const resolvePlayerName = async (userId: string): Promise<string> => {
+    if (mongoose.connection.readyState !== 1) return 'Player';
+    try {
+        const record = await User.findById(userId).select('name').lean();
+        const trimmed = record?.name?.trim();
+        if (trimmed) return trimmed.slice(0, 24);
+    } catch {
+        // Fallback if profile lookup fails transiently
+    }
+    return 'Player';
+};
+
+const makePlayer = (userId: string, name: string, color: PlayerColor): RoomPlayer => ({
+    id: userId,
+    name,
     color,
     joinedAt: new Date().toISOString(),
 });
@@ -94,6 +127,7 @@ export class RoomService {
             throw new AppError('maxPlayers must be between 2 and 4.', 400, 'INVALID_ROOM_SIZE');
         }
 
+        const playerName = await resolvePlayerName(user.userId);
         for (let attempt = 0; attempt < 5; attempt += 1) {
             const id = randomUUID();
             const code = randomBytes(4).toString('hex').slice(0, 6).toUpperCase();
@@ -105,7 +139,7 @@ export class RoomService {
                 status: 'waiting',
                 maxPlayers,
                 isPrivate: options.isPrivate ?? true,
-                players: [makePlayer(user, ROOM_COLORS[0])],
+                players: [makePlayer(user.userId, playerName, ROOM_COLORS[0])],
                 game: null,
                 revision: 1,
                 createdAt: now,
@@ -143,6 +177,7 @@ export class RoomService {
         const id = await redisClient.get(`${ROOM_CODE_PREFIX}${normalizedCode}`);
         if (!id) throw new NotFoundError('Room code is invalid or expired');
 
+        const playerName = await resolvePlayerName(user.userId);
         for (let attempt = 0; attempt < 3; attempt += 1) {
             const room = await getRoom(id);
             const existing = room.players.find((player) => player.id === user.userId);
@@ -156,7 +191,7 @@ export class RoomService {
             if (!color) throw new ConflictError('No player slots are available.');
 
             const expectedRevision = room.revision;
-            room.players.push(makePlayer(user, color));
+            room.players.push(makePlayer(user.userId, playerName, color));
             room.revision += 1;
             room.updatedAt = new Date().toISOString();
             try {
@@ -220,6 +255,76 @@ export class RoomService {
         room.updatedAt = new Date().toISOString();
         await saveRoom(room, expectedRoomRevision);
         if (room.status === 'finished') await persistCompletedMatch(room);
+        return room;
+    }
+
+    public async timeout(
+        roomId: string,
+        userId: string,
+        expectedRevision: number,
+    ): Promise<RoomDocument> {
+        const room = await getRoom(roomId);
+        assertMember(room, userId);
+        if (room.status !== 'playing' || !room.game) throw new ConflictError('Game is not active.');
+        if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
+
+        const result = handleTurnTimeout(room.game);
+        const expectedRoomRevision = room.revision;
+        room.game = result.state;
+        if (result.state.phase === 'finished') room.status = 'finished';
+        room.revision += 1;
+        room.updatedAt = new Date().toISOString();
+        await saveRoom(room, expectedRoomRevision);
+        if (room.status === 'finished') await persistCompletedMatch(room);
+        return room;
+    }
+
+    public async leaveRoom(
+        roomId: string,
+        userId: string,
+    ): Promise<RoomDocument | { message: string; dissolved: boolean }> {
+        const room = await getRoom(roomId);
+        assertMember(room, userId);
+
+        if (room.status === 'waiting') {
+            const remaining = room.players.filter((p) => p.id !== userId);
+            if (remaining.length === 0) {
+                await redisClient.del([roomKey(room.id), `${ROOM_CODE_PREFIX}${room.code}`]);
+                await publishRoom({
+                    ...room,
+                    status: 'finished',
+                    revision: room.revision + 1,
+                });
+                return { message: 'Room dissolved because all players left.', dissolved: true };
+            }
+
+            const expectedRevision = room.revision;
+            room.players = remaining;
+            if (room.ownerId === userId) {
+                room.ownerId = remaining[0].id;
+            }
+            room.revision += 1;
+            room.updatedAt = new Date().toISOString();
+            await saveRoom(room, expectedRevision);
+            return room;
+        }
+
+        if (room.status === 'playing' && room.game) {
+            const expectedRevision = room.revision;
+            const result = forfeitPlayer(room.game, userId);
+            room.game = result.state;
+            if (result.state.phase === 'finished') {
+                room.status = 'finished';
+            }
+            room.revision += 1;
+            room.updatedAt = new Date().toISOString();
+            await saveRoom(room, expectedRevision);
+            if (room.status === 'finished') {
+                await persistCompletedMatch(room);
+            }
+            return room;
+        }
+
         return room;
     }
 

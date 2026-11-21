@@ -1,10 +1,12 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../auth/middlewares/authenticate.middleware.js';
+import { rateLimiter } from '../auth/middlewares/rate-limiter.middleware.js';
 import { validate } from '../auth/middlewares/validate.middleware.js';
 import { getUserMatchHistory, getUserMatchStats } from './match-history.service.js';
 
 const router = Router();
+const matchReadLimiter = rateLimiter({ prefix: 'ratelimit:match-read', maxRequests: 30, windowSeconds: 60 });
 
 const historyQuerySchema = z.object({
     query: z.object({
@@ -19,7 +21,7 @@ const asyncRoute = (
     void handler(req, res).catch(next);
 };
 
-router.use(authenticate);
+router.use(authenticate, matchReadLimiter);
 
 router.get('/history', validate(historyQuerySchema), asyncRoute(async (req, res) => {
     const result = await getUserMatchHistory(

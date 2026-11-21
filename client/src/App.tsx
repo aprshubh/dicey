@@ -1,0 +1,911 @@
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { authApi } from './api/auth.js';
+import { realtimeClient } from './api/realtime.js';
+import { roomsApi } from './api/rooms.js';
+import { AuthModal } from './components/AuthModal.js';
+import { Dice3D } from './components/Dice3D.js';
+import { COLOR_PALETTE, LudoBoard, legalMovesForOnline } from './components/LudoBoard.js';
+import { OnlineLobby } from './components/OnlineLobby.js';
+import { ProfileModal } from './components/ProfileModal.js';
+import {
+  OFFLINE_FINISH_PROGRESS,
+  OFFLINE_TRACK_LENGTH,
+  chooseBotMove,
+  createOfflineGame,
+  getOfflineLegalTokenIds,
+  moveOfflineToken,
+  rollOfflineDice,
+  type OfflineSetupConfig,
+} from './engine/offlineLudo.js';
+import type { GamePlayer, GameState, IUser, OfflineMode, PlayerColor, RoomDocument } from './types.js';
+import { isSoundEnabled, setSoundEnabled, soundFx } from './utils/sound.js';
+
+type Screen = 'home' | 'offline-game' | 'online-lobby' | 'online-game';
+
+const COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
+
+function App() {
+  const [screen, setScreen] = useState<Screen>('home');
+  const [soundOn, setSoundOn] = useState<boolean>(isSoundEnabled());
+
+  // Auth & profile state
+  const [user, setUser] = useState<IUser | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authRedirectToOnline, setAuthRedirectToOnline] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'verify' | 'reset'>('login');
+  const [authInitialToken, setAuthInitialToken] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  // Offline setup dialog
+  const setupDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [setupMode, setSetupMode] = useState<OfflineMode>('vs-computer');
+  const [setupCount, setSetupCount] = useState<2 | 3 | 4>(2);
+  const [setupColor, setSetupColor] = useState<PlayerColor>('red');
+  const [setupNames, setSetupNames] = useState<string[]>(['Player 1', 'Player 2', 'Player 3', 'Player 4']);
+  const [lastOfflineConfig, setLastOfflineConfig] = useState<OfflineSetupConfig | null>(null);
+
+  // Offline game state
+  const [offlineGame, setOfflineGame] = useState<GameState | null>(null);
+  const [isRolling, setIsRolling] = useState(false);
+  const [isAnimatingMove, setIsAnimatingMove] = useState(false);
+  const [lastDiceByColor, setLastDiceByColor] = useState<Partial<Record<PlayerColor, number>>>({});
+  const [bannerText, setBannerText] = useState<string | null>(null);
+
+  // Online state
+  const [room, setRoom] = useState<RoomDocument | null>(null);
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  const [onlineError, setOnlineError] = useState('');
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const setupHeadingId = useId();
+  const bannerTimerRef = useRef<number | null>(null);
+
+  const flashBanner = useCallback((msg: string) => {
+    setBannerText(msg);
+    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = window.setTimeout(() => setBannerText(null), 1600);
+  }, []);
+
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) soundFx.click();
+  };
+
+  // Silently check existing online session on mount (never blocks offline play)
+  useEffect(() => {
+    const path = window.location.pathname;
+    const token = new URLSearchParams(window.location.search).get('token') ?? '';
+    if (path === '/verify-email' && token) {
+      setAuthInitialMode('verify');
+      setAuthInitialToken(token);
+      setAuthOpen(true);
+      window.history.replaceState({}, '', '/');
+    } else if (path === '/reset-password' && token) {
+      setAuthInitialMode('reset');
+      setAuthInitialToken(token);
+      setAuthOpen(true);
+      window.history.replaceState({}, '', '/');
+    }
+
+    void authApi
+      .getProfile()
+      .then((profile) => setUser(profile))
+      .catch(() => setUser(null));
+  }, []);
+
+  // Light-dismiss fallback for setup <dialog>
+  useEffect(() => {
+    const dialog = setupDialogRef.current;
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) dialog.close();
+    };
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointerup', onUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
+  // Online WebSocket sync
+  useEffect(() => {
+    if (!room || !user || (screen !== 'online-lobby' && screen !== 'online-game')) {
+      realtimeClient.disconnect();
+      return;
+    }
+
+    void realtimeClient.connect(room.id).catch(() => {
+      // ignore transient ws connect errors
+    });
+
+    const unsub = realtimeClient.addListener((event) => {
+      if (event.room?.id === room.id) {
+        setRoom((prev) => {
+          if (prev && event.room && event.room.revision < prev.revision) return prev;
+          return event.room ?? prev;
+        });
+        if (event.room.status === 'playing' && event.room.game) {
+          setScreen('online-game');
+        }
+      }
+    });
+
+    return () => {
+      unsub();
+      realtimeClient.disconnect();
+    };
+  }, [room?.id, user?.id, screen]);
+
+  // Online turn countdown
+  useEffect(() => {
+    if (screen !== 'online-game' || !room?.game?.turnExpiresAt) {
+      setSecondsLeft(null);
+      return;
+    }
+    const tick = () => {
+      const exp = room.game?.turnExpiresAt;
+      setSecondsLeft(exp ? Math.max(0, Math.ceil((Date.parse(exp) - Date.now()) / 1000)) : null);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [screen, room?.game?.turnExpiresAt]);
+
+  // Open Offline Setup dialog
+  const openOfflineSetup = (mode: OfflineMode) => {
+    soundFx.click();
+    setSetupMode(mode);
+    setSetupCount(mode === 'vs-computer' ? 2 : 2);
+    setupDialogRef.current?.showModal();
+  };
+
+  const startOfflineMatch = (config: OfflineSetupConfig) => {
+    soundFx.click();
+    setupDialogRef.current?.close();
+    setLastOfflineConfig(config);
+    setOfflineGame(createOfflineGame(config));
+    setLastDiceByColor({});
+    setIsRolling(false);
+    setIsAnimatingMove(false);
+    setBannerText(null);
+    setScreen('offline-game');
+  };
+
+  // Offline move execution
+  const executeOfflineMove = useCallback(
+    (tokenId: string) => {
+      setOfflineGame((current) => {
+        if (!current || current.phase !== 'awaiting_move') return current;
+        const outcome = moveOfflineToken(current, tokenId);
+        if (outcome.winner) {
+          window.setTimeout(() => soundFx.win(), 350);
+        } else if (outcome.finishedToken) {
+          window.setTimeout(() => soundFx.home(), 260);
+          flashBanner('HOME! BONUS ROLL');
+        } else if (outcome.captured) {
+          flashBanner('CAPTURED! BONUS ROLL');
+        } else if (outcome.landedSafe) {
+          window.setTimeout(() => soundFx.safe(), 260);
+        } else if (outcome.extraTurn) {
+          flashBanner('ROLLED 6! BONUS ROLL');
+        }
+        return outcome.state;
+      });
+    },
+    [flashBanner]
+  );
+
+  // Offline dice roll
+  const triggerOfflineRoll = useCallback(() => {
+    if (!offlineGame || offlineGame.phase !== 'awaiting_roll' || isRolling || isAnimatingMove) return;
+    const activePlayer = offlineGame.players[offlineGame.currentPlayerIndex];
+    setIsRolling(true);
+    soundFx.diceRoll();
+
+    window.setTimeout(() => {
+      const result = rollOfflineDice(offlineGame);
+      setLastDiceByColor((prev) => ({ ...prev, [activePlayer.color]: result.rolledValue }));
+      setIsRolling(false);
+
+      if (result.rolledValue === 6 && !result.threeSixesForfeit) {
+        soundFx.six();
+      }
+      if (result.threeSixesForfeit) {
+        flashBanner('THREE 6s — TURN LOST');
+      } else if (result.noLegalMoves) {
+        flashBanner('NO MOVES');
+      }
+
+      setOfflineGame(result.state);
+    }, 380);
+  }, [offlineGame, isRolling, isAnimatingMove, flashBanner]);
+
+  // Offline Bot turn & Human single-move auto-play
+  useEffect(() => {
+    if (screen !== 'offline-game' || !offlineGame || offlineGame.phase === 'finished') return;
+    if (isRolling || isAnimatingMove) return;
+
+    const current = offlineGame.players[offlineGame.currentPlayerIndex];
+    if (!current) return;
+
+    if (current.isBot) {
+      if (offlineGame.phase === 'awaiting_roll') {
+        const tid = window.setTimeout(() => triggerOfflineRoll(), 520);
+        return () => window.clearTimeout(tid);
+      }
+      if (offlineGame.phase === 'awaiting_move') {
+        const chosen = chooseBotMove(offlineGame);
+        if (chosen) {
+          const tid = window.setTimeout(() => executeOfflineMove(chosen), 420);
+          return () => window.clearTimeout(tid);
+        }
+      }
+      return;
+    }
+
+    // For human players: if only 1 legal move (or all legal tokens are in the yard on a 6), auto-move smoothly
+    if (offlineGame.phase === 'awaiting_move' && offlineGame.diceValue !== null) {
+      const legalIds = getOfflineLegalTokenIds(offlineGame, offlineGame.diceValue);
+      const legalTokens = current.tokens.filter((t) => legalIds.includes(t.id));
+      const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
+      if (legalIds.length === 1 || allInYard) {
+        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 320);
+        return () => window.clearTimeout(tid);
+      }
+    }
+  }, [screen, offlineGame, isRolling, isAnimatingMove, triggerOfflineRoll, executeOfflineMove]);
+
+  // Online handlers
+  const handlePlayOnlineTap = () => {
+    soundFx.click();
+    setOnlineError('');
+    if (user) {
+      setScreen('online-lobby');
+    } else {
+      setAuthRedirectToOnline(true);
+      setAuthInitialMode('login');
+      setAuthInitialToken('');
+      setAuthOpen(true);
+    }
+  };
+
+  const handleOpenLogin = () => {
+    soundFx.click();
+    setAuthRedirectToOnline(false);
+    setAuthInitialMode('login');
+    setAuthInitialToken('');
+    setAuthOpen(true);
+  };
+
+  const handleAuthSuccess = (authedUser: IUser) => {
+    setUser(authedUser);
+    setAuthOpen(false);
+    setOnlineError('');
+    if (authRedirectToOnline) {
+      setScreen('online-lobby');
+    }
+  };
+
+  const handleOnlineCreate = async (maxPlayers: number) => {
+    setOnlineBusy(true);
+    setOnlineError('');
+    try {
+      const created = await roomsApi.createRoom({ maxPlayers, isPrivate: true });
+      setRoom(created);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Could not create room.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleOnlineJoin = async (code: string) => {
+    setOnlineBusy(true);
+    setOnlineError('');
+    try {
+      const joined = await roomsApi.joinRoom(code);
+      setRoom(joined);
+      if (joined.status === 'playing' && joined.game) {
+        setScreen('online-game');
+      }
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Could not join room.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleOnlineStart = async () => {
+    if (!room) return;
+    setOnlineBusy(true);
+    setOnlineError('');
+    try {
+      const started = await roomsApi.startRoom(room.id);
+      setRoom(started);
+      if (started.game) setScreen('online-game');
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Could not start match.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleOnlineLeave = async () => {
+    if (room) {
+      try {
+        await roomsApi.leaveRoom(room.id);
+      } catch {
+        // ignore leave errors
+      }
+    }
+    realtimeClient.disconnect();
+    setRoom(null);
+    setScreen('home');
+  };
+
+  const handleOnlineRoll = async () => {
+    if (!room?.game || isRolling || onlineBusy) return;
+    const active = room.game.players[room.game.currentPlayerIndex];
+    setIsRolling(true);
+    setOnlineBusy(true);
+    soundFx.diceRoll();
+    try {
+      const updated = await roomsApi.rollDice(room.id, room.revision);
+      const rolled = updated.game?.diceValue;
+      if (rolled && active) {
+        setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
+        if (rolled === 6) soundFx.six();
+      }
+      setRoom(updated);
+    } catch (err) {
+      flashBanner(err instanceof Error ? err.message : 'Roll failed');
+      void roomsApi.getRoom(room.id).then(setRoom).catch(() => {});
+    } finally {
+      setIsRolling(false);
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleOnlineMove = async (tokenId: string) => {
+    if (!room?.game || onlineBusy) return;
+    setOnlineBusy(true);
+    try {
+      const updated = await roomsApi.moveToken(room.id, tokenId, room.revision);
+      setRoom(updated);
+      if (updated.game?.phase === 'finished') {
+        window.setTimeout(() => soundFx.win(), 350);
+      }
+    } catch (err) {
+      flashBanner(err instanceof Error ? err.message : 'Move failed');
+      void roomsApi.getRoom(room.id).then(setRoom).catch(() => {});
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // ignore
+    }
+    realtimeClient.disconnect();
+    setRoom(null);
+    setUser(null);
+    setScreen('home');
+  };
+
+  // Active game context (unified for Offline & Online Table)
+  const isOfflineScreen = screen === 'offline-game';
+  const activeGame = isOfflineScreen ? offlineGame : room?.game ?? null;
+  const trackLength = isOfflineScreen ? OFFLINE_TRACK_LENGTH : 52;
+  const finishProgress = isOfflineScreen ? OFFLINE_FINISH_PROGRESS : 57;
+
+  const currentPlayer = activeGame ? activeGame.players[activeGame.currentPlayerIndex] : null;
+
+  const legalMoves = useMemo(() => {
+    if (!activeGame) return new Set<string>();
+    if (isOfflineScreen) {
+      if (currentPlayer?.isBot || activeGame.phase !== 'awaiting_move' || activeGame.diceValue === null) {
+        return new Set<string>();
+      }
+      return new Set(getOfflineLegalTokenIds(activeGame, activeGame.diceValue));
+    }
+    return user ? legalMovesForOnline(activeGame, user.id) : new Set<string>();
+  }, [activeGame, isOfflineScreen, currentPlayer?.isBot, user]);
+
+  const canRollForColor = (color: PlayerColor): boolean => {
+    if (!activeGame || activeGame.phase !== 'awaiting_roll' || isRolling || isAnimatingMove) {
+      return false;
+    }
+    if (!currentPlayer || currentPlayer.color !== color) return false;
+    if (isOfflineScreen) {
+      return !currentPlayer.isBot;
+    }
+    return Boolean(user && currentPlayer.id === user.id && !onlineBusy);
+  };
+
+  const renderPlayerTray = (color: PlayerColor, align: 'left' | 'right') => {
+    const player: GamePlayer | undefined = activeGame?.players.find((p) => p.color === color);
+    if (!player) {
+      return <div className="player-tray player-tray-empty" aria-hidden="true" />;
+    }
+
+    const isTurn = currentPlayer?.id === player.id && activeGame?.phase !== 'finished';
+    const canRoll = canRollForColor(color);
+    const pal = COLOR_PALETTE[color];
+    const homeCount = player.tokens.filter((t) => t.progress >= finishProgress).length;
+    const diceVal =
+      isTurn && activeGame && activeGame.diceValue !== null
+        ? activeGame.diceValue
+        : lastDiceByColor[color] ?? null;
+
+    const diceNode = (
+      <Dice3D
+        value={diceVal}
+        rolling={isTurn && isRolling}
+        canRoll={canRoll}
+        active={isTurn}
+        color={color}
+        onRoll={() => (isOfflineScreen ? triggerOfflineRoll() : void handleOnlineRoll())}
+      />
+    );
+
+    const infoNode = (
+      <div className="tray-info">
+        <div className="tray-name-row">
+          <span className="tray-name">{player.name}</span>
+          {isTurn && !isOfflineScreen && secondsLeft !== null && (
+            <span className={`tray-timer ${secondsLeft <= 8 ? 'low' : ''}`}>{secondsLeft}s</span>
+          )}
+        </div>
+        <div className="tray-home-dots" aria-label={`${homeCount} of 4 home`}>
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className={`home-dot ${i < homeCount ? 'filled' : ''}`}
+              style={{ '--dot-color': pal.main } as React.CSSProperties}
+            />
+          ))}
+        </div>
+      </div>
+    );
+
+    return (
+      <div
+        className={`player-tray tray-${align} ${isTurn ? 'tray-active' : ''}`}
+        style={{ '--tray-color': pal.main } as React.CSSProperties}
+      >
+        {align === 'left' ? (
+          <>
+            {diceNode}
+            {infoNode}
+          </>
+        ) : (
+          <>
+            {infoNode}
+            {diceNode}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // 1. HOME SCREEN
+  if (screen === 'home') {
+    return (
+      <main className="screen-shell home-shell">
+        <header className="home-header">
+          <div className="home-account-slot">
+            {user ? (
+              <div className="account-actions-row">
+                <button
+                  type="button"
+                  className="top-pill-btn profile-pill-btn"
+                  onClick={() => {
+                    soundFx.click();
+                    setProfileOpen(true);
+                  }}
+                >
+                  <span className="mini-avatar">{user.name.charAt(0).toUpperCase()}</span>
+                  <span className="pill-name">{user.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="top-pill-btn top-pill-muted"
+                  onClick={() => {
+                    soundFx.click();
+                    void handleLogout();
+                  }}
+                >
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="top-pill-btn login-pill-btn"
+                onClick={handleOpenLogin}
+              >
+                👤 Login
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="icon-pill-btn"
+            onClick={toggleSound}
+            aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
+          >
+            {soundOn ? '🔊' : '🔇'}
+          </button>
+        </header>
+
+        <section className="home-hero">
+          <div className="brand-emblem" aria-hidden="true">
+            <span className="emblem-q q-red" />
+            <span className="emblem-q q-green" />
+            <span className="emblem-q q-blue" />
+            <span className="emblem-q q-yellow" />
+            <span className="emblem-star">★</span>
+          </div>
+          <h1 className="brand-title">DICEY</h1>
+          <p className="brand-sub">Classic Ludo</p>
+        </section>
+
+        <nav className="mode-stack" aria-label="Game modes">
+          <button
+            type="button"
+            className="mode-card mode-computer"
+            onClick={() => openOfflineSetup('vs-computer')}
+          >
+            <span className="mode-icon" aria-hidden="true">
+              🤖
+            </span>
+            <span className="mode-copy">
+              <strong>Play vs Computer</strong>
+              <span>Offline · Smart AI</span>
+            </span>
+            <span className="mode-arrow" aria-hidden="true">
+              ›
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="mode-card mode-local"
+            onClick={() => openOfflineSetup('pass-and-play')}
+          >
+            <span className="mode-icon" aria-hidden="true">
+              🎲
+            </span>
+            <span className="mode-copy">
+              <strong>Pass &amp; Play</strong>
+              <span>Offline · 2 to 4 Players</span>
+            </span>
+            <span className="mode-arrow" aria-hidden="true">
+              ›
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="mode-card mode-online"
+            onClick={handlePlayOnlineTap}
+          >
+            <span className="mode-icon" aria-hidden="true">
+              🌐
+            </span>
+            <span className="mode-copy">
+              <strong>Play Online</strong>
+              <span>{user ? 'Create or Join Room' : 'Login to Play with Friends'}</span>
+            </span>
+            <span className="mode-arrow" aria-hidden="true">
+              ›
+            </span>
+          </button>
+        </nav>
+
+        {/* Offline Setup Modal */}
+        <dialog
+          ref={setupDialogRef}
+          className="game-dialog setup-dialog"
+          aria-labelledby={setupHeadingId}
+          {...({ closedby: 'any' } as Record<string, string>)}
+        >
+          <div className="dialog-head">
+            <h2 id={setupHeadingId}>
+              {setupMode === 'vs-computer' ? 'Play vs Computer' : 'Pass & Play'}
+            </h2>
+            <button
+              type="button"
+              className="icon-close-btn"
+              onClick={() => setupDialogRef.current?.close()}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <form
+            className="setup-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              startOfflineMatch({
+                mode: setupMode,
+                playerCount: setupCount,
+                humanColor: setupColor,
+                playerNames: setupNames,
+              });
+            }}
+          >
+            <div>
+              <p className="setup-label">Players</p>
+              <div className="count-pills">
+                {([2, 3, 4] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`count-pill ${setupCount === n ? 'selected' : ''}`}
+                    onClick={() => {
+                      soundFx.click();
+                      setSetupCount(n);
+                    }}
+                  >
+                    {n} Players
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {setupMode === 'vs-computer' ? (
+              <div>
+                <p className="setup-label">Your Color</p>
+                <div className="color-picker-row">
+                  {COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`color-swatch ${setupColor === c ? 'selected' : ''}`}
+                      style={{ '--swatch': COLOR_PALETTE[c].main } as React.CSSProperties}
+                      onClick={() => {
+                        soundFx.click();
+                        setSetupColor(c);
+                      }}
+                      aria-label={COLOR_PALETTE[c].label}
+                      aria-pressed={setupColor === c}
+                    >
+                      {setupColor === c ? '✓' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="names-grid">
+                {Array.from({ length: setupCount }, (_, idx) => (
+                  <input
+                    key={idx}
+                    type="text"
+                    className="field-input field-compact"
+                    maxLength={14}
+                    aria-label={`Player ${idx + 1} name`}
+                    value={setupNames[idx] ?? ''}
+                    onChange={(e) => {
+                      const next = [...setupNames];
+                      next[idx] = e.target.value;
+                      setSetupNames(next);
+                    }}
+                    placeholder={`Player ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            )}
+
+            <button type="submit" className="btn-gold btn-full">
+              PLAY NOW
+            </button>
+          </form>
+        </dialog>
+
+        {/* Online Auth Modal */}
+        <AuthModal
+          open={authOpen}
+          initialMode={authInitialMode}
+          initialToken={authInitialToken}
+          onClose={() => setAuthOpen(false)}
+          onSuccess={handleAuthSuccess}
+        />
+
+        {/* Profile Modal */}
+        <ProfileModal
+          open={profileOpen}
+          user={user}
+          onClose={() => setProfileOpen(false)}
+          onUserUpdated={setUser}
+          onLogout={() => void handleLogout()}
+        />
+      </main>
+    );
+  }
+
+  // 2. ONLINE LOBBY
+  if (screen === 'online-lobby' && user) {
+    return (
+      <>
+        <OnlineLobby
+          user={user}
+          room={room}
+          busy={onlineBusy}
+          error={onlineError}
+          onCreateRoom={(seats) => void handleOnlineCreate(seats)}
+          onJoinRoom={(code) => void handleOnlineJoin(code)}
+          onStartRoom={() => void handleOnlineStart()}
+          onLeaveRoom={() => void handleOnlineLeave()}
+          onBackHome={() => setScreen('home')}
+          onOpenProfile={() => setProfileOpen(true)}
+          onLogout={() => void handleLogout()}
+        />
+        <ProfileModal
+          open={profileOpen}
+          user={user}
+          onClose={() => setProfileOpen(false)}
+          onUserUpdated={setUser}
+          onLogout={() => void handleLogout()}
+        />
+      </>
+    );
+  }
+
+  // 3. GAME TABLE (OFFLINE & ONLINE — ZERO SCROLL 100DVH)
+  const winnerPlayer =
+    activeGame?.phase === 'finished' && activeGame.winnerId
+      ? activeGame.players.find((p) => p.id === activeGame.winnerId) ?? null
+      : null;
+
+  return (
+    <main className="screen-shell game-shell">
+      {/* Compact Top Bar */}
+      <header className="compact-topbar">
+        <button
+          type="button"
+          className="top-pill-btn"
+          onClick={() => {
+            soundFx.click();
+            if (isOfflineScreen) {
+              setOfflineGame(null);
+              setScreen('home');
+            } else {
+              void handleOnlineLeave();
+            }
+          }}
+        >
+          ← Exit
+        </button>
+
+        {isOfflineScreen ? (
+          <span className="topbar-title">
+            {lastOfflineConfig?.mode === 'vs-computer' ? 'VS COMPUTER' : 'PASS & PLAY'}
+          </span>
+        ) : (
+          room && (
+            <button
+              type="button"
+              className="top-pill-btn room-pill-code"
+              onClick={() => {
+                void navigator.clipboard?.writeText(room.code);
+                setCopiedCode(true);
+                window.setTimeout(() => setCopiedCode(false), 1500);
+              }}
+            >
+              {copiedCode ? 'Copied!' : `Room ${room.code}`}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          className="icon-pill-btn"
+          onClick={toggleSound}
+          aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
+        >
+          {soundOn ? '🔊' : '🔇'}
+        </button>
+      </header>
+
+      {/* Main Board Arena */}
+      <section className="arena-layout">
+        {/* Top Row: Red (left) & Green (right) */}
+        <div className="trays-row">
+          {renderPlayerTray('red', 'left')}
+          {renderPlayerTray('green', 'right')}
+        </div>
+
+        {/* Center Board + Floating Banner */}
+        <div className="board-stage">
+          {activeGame && (
+            <LudoBoard
+              game={activeGame}
+              legal={legalMoves}
+              disabled={isRolling || isAnimatingMove || (!isOfflineScreen && onlineBusy)}
+              trackLength={trackLength}
+              onMove={(tokenId) =>
+                isOfflineScreen ? executeOfflineMove(tokenId) : void handleOnlineMove(tokenId)
+              }
+              onAnimatingChange={setIsAnimatingMove}
+            />
+          )}
+
+          {bannerText && (
+            <div className="event-banner" role="status" aria-live="polite">
+              {bannerText}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Row: Blue (left) & Yellow (right) */}
+        <div className="trays-row">
+          {renderPlayerTray('blue', 'left')}
+          {renderPlayerTray('yellow', 'right')}
+        </div>
+      </section>
+
+      {/* Winner Celebration Overlay */}
+      {winnerPlayer && (
+        <div className="winner-backdrop" role="dialog" aria-modal="true" aria-label="Match finished">
+          <div className="winner-card">
+            <div className="winner-crown" aria-hidden="true">
+              👑
+            </div>
+            <p className="winner-kicker">VICTORY</p>
+            <h2
+              className="winner-name"
+              style={{ color: COLOR_PALETTE[winnerPlayer.color].light }}
+            >
+              {winnerPlayer.name} Wins!
+            </h2>
+            <div className="winner-actions">
+              {isOfflineScreen && lastOfflineConfig && (
+                <button
+                  type="button"
+                  className="btn-gold btn-full"
+                  onClick={() => startOfflineMatch(lastOfflineConfig)}
+                >
+                  Play Again
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-outline btn-full"
+                onClick={() => {
+                  soundFx.click();
+                  if (isOfflineScreen) {
+                    setOfflineGame(null);
+                    setScreen('home');
+                  } else {
+                    void handleOnlineLeave();
+                  }
+                }}
+              >
+                Home
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+export default App;

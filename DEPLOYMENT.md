@@ -16,7 +16,7 @@ Allow inbound TCP 22 only from your administrator IP/CIDR, and TCP 80/443 from t
 
 ## First deployment
 
-1. Assign a reserved public IP if a stable endpoint is required and point the API DNS A record to it.
+1. Assign a reserved public IP if a stable endpoint is required and point the `www.dicey.in` DNS A record to it. The frontend and API use this same host.
 2. Install Docker Engine and the Compose plugin on Ubuntu ARM64 using Docker's official Ubuntu instructions.
 3. Enable Linux memory overcommit for Redis persistence:
    ```bash
@@ -37,12 +37,20 @@ The backend receives only the app-level MongoDB and Redis credentials; the Mongo
 The checked-in Nginx config is an HTTP bootstrap config for ACME issuance. Set real DNS and make sure port 80 reaches the VM.
 
 1. Create directories: mkdir -p certbot/www certbot/conf
-2. Request a certificate: docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d api.your-domain.example --email you@your-domain.example --agree-tos --no-eff-email
-3. Copy nginx/tls.conf.example to nginx/default.conf and replace every api.example.com with the real API hostname.
+2. Request a certificate: docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d www.dicey.in --email you@dicey.in --agree-tos --no-eff-email
+3. Copy nginx/tls.conf.example to nginx/default.conf. If you use a different domain, replace `www.dicey.in` and the matching certificate paths.
 4. Validate and reload: docker compose exec nginx nginx -t; docker compose restart nginx
 5. Schedule bash /opt/dicey/app/scripts/renew-certificates.sh daily on the host (for example, 15 3 * * * cd /opt/dicey/app && bash scripts/renew-certificates.sh >> /var/log/dicey-certbot-renew.log 2>&1) and verify renewal periodically.
 
 Production password-reset email is sent through Resend. Verify the sender domain in Resend, set RESEND_API_KEY and MAIL_FROM, and test delivery before launch. Do not call the deployment production-ready until DNS, HTTPS, frontend CORS and email delivery are verified.
+
+## Frontend project structure
+
+The React/Vite frontend is kept separately under `client/`; backend code and its Docker build context stay under `server/`. `client/Dockerfile` builds the SPA and packages its output into the Nginx image at `/var/www/frontend`. Nginx proxies `/api/*` and `/realtime` to the backend, so the app uses the same HTTPS origin. Set `CLIENT_URL` and `APP_URL` to that public origin (the checked-in deployment workflow uses `https://www.dicey.in`).
+
+1. Frontend source and dependencies are isolated in `client/`; `client/.dockerignore` excludes dependencies, output, and local configuration.
+2. Backend source and dependencies are isolated in `server/`; `server/.dockerignore` excludes generated files and local configuration from backend image builds.
+3. Compose builds the frontend image from `client/` automatically. Local full-stack startup is `docker compose -f docker-compose.dev.yml up -d --build`; production deploy builds a version-tagged frontend image alongside the backend release.
 
 ## Backups and restore
 

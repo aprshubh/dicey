@@ -1,7 +1,6 @@
 name: dicey
 services:
   backend:
-    build: { context: ./server, dockerfile: Dockerfile }
     image: ${BACKEND_IMAGE:-dicey-backend:production}
     container_name: dicey-backend
     restart: unless-stopped
@@ -83,14 +82,17 @@ services:
     cpus: 0.25
     security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
       interval: 20s
       timeout: 5s
       retries: 5
       start_period: 10s
 
   nginx:
-    image: nginx:1.28-alpine
+    image: ${FRONTEND_IMAGE:-dicey-frontend:production}
+    build:
+      context: ./client
+      dockerfile: Dockerfile
     restart: unless-stopped
     logging:
       driver: json-file
@@ -103,14 +105,15 @@ services:
       - ./certbot/www:/var/www/certbot:ro
       - ./certbot/conf:/etc/letsencrypt:ro
     networks: [app]
-    mem_limit: 128m
-    cpus: 0.15
+    mem_limit: 256m
+    cpus: 0.35
     security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD", "nginx", "-t"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 10s
 
   certbot:
     image: certbot/certbot:latest

@@ -1,0 +1,8 @@
+# Local development overrides — automatically merged with docker-compose.yml.
+# Production deploys use: docker compose -f docker-compose.yml up
+name: dicey
+services:
+  backend:
+    build: { context: ./server, dockerfile: Dockerfile }
+    image: dicey-backend:local
+    ports: ["10000:10000"]

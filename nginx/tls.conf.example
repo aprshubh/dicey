@@ -1,39 +1,140 @@
-# Copy to nginx/default.conf after obtaining the certificate and replace hostname.
+# Production TLS Unified Configuration (Frontend SPA + Backend API + WebSocket)
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+limit_req_zone $binary_remote_addr zone=api_req:10m rate=30r/s;
+limit_conn_zone $binary_remote_addr zone=addr_conn:10m;
+
 server {
     listen 80;
     listen [::]:80;
-    server_name api.example.com;
+    server_name www.dicey.in;
     server_tokens off;
-    location ^~ /.well-known/acme-challenge/ { root /var/www/certbot; }
-    location / { return 301 https://$host$request_uri; }
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type "text/plain";
+    }
+
+    # Allow container healthcheck to succeed on port 80 without HTTP 301 loop
+    location = /health {
+        proxy_pass http://backend:10000/health;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+    }
+
+    location = /readyz {
+        proxy_pass http://backend:10000/readyz;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
 }
+
 server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name api.example.com;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name www.dicey.in;
     server_tokens off;
     client_max_body_size 1m;
-    ssl_certificate /etc/letsencrypt/live/api.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;
+
+    ssl_certificate /etc/letsencrypt/live/www.dicey.in/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/www.dicey.in/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
     ssl_session_timeout 1d;
     ssl_session_cache shared:TLS:10m;
     ssl_session_tickets off;
+
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
-    location / {
-        proxy_pass http://backend:10000;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';" always;
+
+    # Gzip Compression
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_types application/json text/plain text/css application/javascript image/svg+xml;
+    gzip_min_length 1024;
+
+    # Connection limits
+    limit_conn addr_conn 30;
+
+    # Internal health & readiness endpoints
+    location = /health {
+        proxy_pass http://backend:10000/health;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+    }
+
+    location = /readyz {
+        proxy_pass http://backend:10000/readyz;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+    }
+
+    # Dedicated WebSocket gateway with long-lived timeouts
+    location /realtime {
+        limit_req zone=api_req burst=20 nodelay;
+
+        proxy_pass http://backend:10000/realtime;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $connection_upgrade;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # REST API endpoints with keep-alive connection pooling
+    location /api/ {
+        limit_req zone=api_req burst=30 nodelay;
+
+        proxy_pass http://backend:10000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Connection "";
+        proxy_buffers 8 16k;
+        proxy_buffer_size 16k;
         proxy_connect_timeout 10s;
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
+    }
+
+    # Static assets caching (JS, CSS, images, fonts)
+    location ~* \.(?:ico|css|js|gif|jpe?g|png|woff2?|eot|ttf|svg|webp)$ {
+        root /var/www/frontend;
+        expires 30d;
+        add_header Cache-Control "public, no-transform";
+        try_files $uri =404;
+    }
+
+    # Frontend Single Page Application (SPA) routing
+    location / {
+        root /var/www/frontend;
+        index index.html;
+        try_files $uri $uri/ /index.html;
     }
 }

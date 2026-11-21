@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import { redisClient } from '../../config/redis.js';
 import config from '../../config/config.js';
 import { UnauthorizedError } from '../auth.errors.js';
@@ -6,11 +7,16 @@ import type { IRefreshTokenSession } from '../auth.types.js';
 
 const REFRESH_TOKEN_PREFIX = 'auth:refresh:';
 const USER_TOKENS_PREFIX = 'auth:user_tokens:';
-const ROTATED_REFRESH_PREFIX = 'auth:refresh_grace:';
-const ROTATED_REVERSE_PREFIX = 'auth:refresh_grace_reverse:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
 const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
+const USER_STATUS_PREFIX = 'auth:user_status:';
+
+export interface IUserAuthStatus {
+    isActive: boolean;
+    isVerified: boolean;
+    passwordChangedAt: number | null;
+}
 
 const hashToken = (token: string): string =>
     createHash('sha256').update(token).digest('hex');
@@ -18,57 +24,32 @@ const hashToken = (token: string): string =>
 const STORE_REFRESH_SESSION_SCRIPT = `
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 redis.call('SADD', KEYS[2], ARGV[3])
-redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]) + 3600)
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]))
 return 1
 `;
 
 const ROTATE_REFRESH_SESSION_SCRIPT = `
 local existing = redis.call('GET', KEYS[1])
 if not existing then
-    local rotatedTokenId = redis.call('GET', KEYS[4])
-    if rotatedTokenId then
-        return rotatedTokenId
-    end
-
     local ids = redis.call('SMEMBERS', KEYS[2])
     for _, id in ipairs(ids) do
-        local reverseKey = ARGV[8] .. ARGV[5] .. ':' .. id
-        local previousTokenId = redis.call('GET', reverseKey)
-        if previousTokenId then
-            redis.call('DEL', ARGV[9] .. ARGV[5] .. ':' .. previousTokenId)
-        end
-        redis.call('DEL', reverseKey)
         redis.call('DEL', ARGV[4] .. ARGV[5] .. ':' .. id)
     end
     redis.call('DEL', KEYS[2])
     return 0
 end
 
-local previousTokenId = redis.call('GET', ARGV[8] .. ARGV[5] .. ':' .. ARGV[1])
-if previousTokenId then
-    redis.call('DEL', ARGV[9] .. ARGV[5] .. ':' .. previousTokenId)
-    redis.call('DEL', ARGV[8] .. ARGV[5] .. ':' .. ARGV[1])
-end
-
 redis.call('DEL', KEYS[1])
 redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('SET', KEYS[3], ARGV[2], 'EX', ARGV[3])
 redis.call('SADD', KEYS[2], ARGV[6])
-redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]) + 3600)
-redis.call('SET', KEYS[4], ARGV[6], 'EX', ARGV[7])
-redis.call('SET', KEYS[5], ARGV[1], 'EX', ARGV[7])
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
 return ARGV[6]
 `;
 
 const REVOKE_ALL_SESSIONS_SCRIPT = `
 local ids = redis.call('SMEMBERS', KEYS[1])
 for _, id in ipairs(ids) do
-    local reverseKey = ARGV[3] .. ARGV[2] .. ':' .. id
-    local previousTokenId = redis.call('GET', reverseKey)
-    if previousTokenId then
-        redis.call('DEL', ARGV[4] .. ARGV[2] .. ':' .. previousTokenId)
-    end
-    redis.call('DEL', reverseKey)
     redis.call('DEL', ARGV[1] .. ARGV[2] .. ':' .. id)
 end
 redis.call('DEL', KEYS[1])
@@ -105,8 +86,6 @@ export const validateAndRotateRefreshToken = async (
     const oldSessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${oldTokenId}`;
     const newSessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${newTokenId}`;
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
-    const graceKey = `${ROTATED_REFRESH_PREFIX}${userId}:${oldTokenId}`;
-    const reverseKey = `${ROTATED_REVERSE_PREFIX}${userId}:${newTokenId}`;
     const sessionData: IRefreshTokenSession = {
         userId,
         tokenId: newTokenId,
@@ -116,7 +95,7 @@ export const validateAndRotateRefreshToken = async (
     };
 
     const result = await redisClient.eval(ROTATE_REFRESH_SESSION_SCRIPT, {
-        keys: [oldSessionKey, userTokensKey, newSessionKey, graceKey, reverseKey],
+        keys: [oldSessionKey, userTokensKey, newSessionKey],
         arguments: [
             oldTokenId,
             JSON.stringify(sessionData),
@@ -124,9 +103,6 @@ export const validateAndRotateRefreshToken = async (
             REFRESH_TOKEN_PREFIX,
             userId,
             newTokenId,
-            '3',
-            ROTATED_REVERSE_PREFIX,
-            ROTATED_REFRESH_PREFIX,
         ],
     });
 
@@ -140,11 +116,6 @@ export const validateAndRotateRefreshToken = async (
 };
 
 const REVOKE_REFRESH_SESSION_SCRIPT = `
-local previousTokenId = redis.call('GET', KEYS[3])
-if previousTokenId then
-    redis.call('DEL', ARGV[1] .. ARGV[2] .. ':' .. previousTokenId)
-end
-redis.call('DEL', KEYS[3])
 redis.call('DEL', KEYS[1])
 redis.call('SREM', KEYS[2], ARGV[3])
 return 1
@@ -153,41 +124,40 @@ return 1
 export const revokeRefreshToken = async (userId: string, tokenId: string): Promise<void> => {
     const sessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${tokenId}`;
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
-    const reverseKey = `${ROTATED_REVERSE_PREFIX}${userId}:${tokenId}`;
     await redisClient.eval(REVOKE_REFRESH_SESSION_SCRIPT, {
-        keys: [sessionKey, userTokensKey, reverseKey],
-        arguments: [ROTATED_REFRESH_PREFIX, userId, tokenId],
+        keys: [sessionKey, userTokensKey],
+        arguments: [userId, tokenId, tokenId],
     });
 };
 
 export const revokeAllUserSessions = async (userId: string): Promise<void> => {
     await redisClient.eval(REVOKE_ALL_SESSIONS_SCRIPT, {
         keys: [`${USER_TOKENS_PREFIX}${userId}`],
-        arguments: [REFRESH_TOKEN_PREFIX, userId, ROTATED_REVERSE_PREFIX, ROTATED_REFRESH_PREFIX],
+        arguments: [REFRESH_TOKEN_PREFIX, userId],
     });
+    await invalidateUserAuthStatus(userId);
 };
-
 
 export const createEmailVerificationToken = async (
     userId: string,
-    expirySeconds = 24 * 60 * 60,
+    expirySeconds = 900,
 ): Promise<string> => {
-    const rawToken = randomBytes(32).toString('hex');
+    const otp = String(randomInt(100000, 1000000));
     await redisClient.set(
-        `${EMAIL_VERIFICATION_PREFIX}${hashToken(rawToken)}`,
+        `${EMAIL_VERIFICATION_PREFIX}${hashToken(otp)}`,
         userId,
         { EX: expirySeconds },
     );
-    return rawToken;
+    return otp;
 };
 
 export const verifyAndConsumeEmailToken = async (rawToken: string): Promise<string> => {
     const userId = await redisClient.getDel(
-        `${EMAIL_VERIFICATION_PREFIX}${hashToken(rawToken)}`,
+        `${EMAIL_VERIFICATION_PREFIX}${hashToken(rawToken.trim())}`,
     );
     if (!userId) {
         throw new UnauthorizedError(
-            'Email verification link is invalid or has expired',
+            'Verification OTP is invalid or has expired',
             'EMAIL_VERIFICATION_TOKEN_INVALID',
         );
     }
@@ -198,18 +168,18 @@ export const createPasswordResetToken = async (
     userId: string,
     expirySeconds = 900,
 ): Promise<string> => {
-    const rawToken = randomBytes(32).toString('hex');
-    await redisClient.set(`${RESET_TOKEN_PREFIX}${hashToken(rawToken)}`, userId, {
+    const otp = String(randomInt(100000, 1000000));
+    await redisClient.set(`${RESET_TOKEN_PREFIX}${hashToken(otp)}`, userId, {
         EX: expirySeconds,
     });
-    return rawToken;
+    return otp;
 };
 
 export const verifyAndConsumePasswordResetToken = async (rawToken: string): Promise<string> => {
-    const userId = await redisClient.getDel(`${RESET_TOKEN_PREFIX}${hashToken(rawToken)}`);
+    const userId = await redisClient.getDel(`${RESET_TOKEN_PREFIX}${hashToken(rawToken.trim())}`);
     if (!userId) {
         throw new UnauthorizedError(
-            'Password reset link is invalid or has expired',
+            'Password reset OTP is invalid or has expired',
             'RESET_TOKEN_INVALID',
         );
     }
@@ -218,12 +188,60 @@ export const verifyAndConsumePasswordResetToken = async (rawToken: string): Prom
 
 export const blacklistAccessToken = async (
     token: string,
-    expirySeconds = 900,
+    expirySeconds?: number,
 ): Promise<void> => {
+    let ttl = expirySeconds;
+    if (ttl === undefined) {
+        try {
+            const decoded = jwt.decode(token) as { exp?: number } | null;
+            if (decoded && typeof decoded.exp === 'number') {
+                const nowSec = Math.floor(Date.now() / 1000);
+                ttl = decoded.exp - nowSec;
+            }
+        } catch {
+            // fallback
+        }
+    }
+
+    if (ttl === undefined) {
+        ttl = 900;
+    }
+
+    // Token already expired naturally; no need to write to Redis
+    if (ttl <= 0) {
+        return;
+    }
+
     await redisClient.set(`${BLACKLIST_PREFIX}${hashToken(token)}`, '1', {
-        EX: expirySeconds,
+        EX: ttl,
     });
 };
 
 export const isAccessTokenBlacklisted = async (token: string): Promise<boolean> =>
     Boolean(await redisClient.get(`${BLACKLIST_PREFIX}${hashToken(token)}`));
+
+export const getCachedUserAuthStatus = async (
+    userId: string
+): Promise<IUserAuthStatus | null> => {
+    const raw = await redisClient.get(`${USER_STATUS_PREFIX}${userId}`);
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw) as IUserAuthStatus;
+    } catch {
+        return null;
+    }
+};
+
+export const setCachedUserAuthStatus = async (
+    userId: string,
+    status: IUserAuthStatus,
+    ttlSeconds = 300
+): Promise<void> => {
+    await redisClient.set(`${USER_STATUS_PREFIX}${userId}`, JSON.stringify(status), {
+        EX: ttlSeconds,
+    });
+};
+
+export const invalidateUserAuthStatus = async (userId: string): Promise<void> => {
+    await redisClient.del(`${USER_STATUS_PREFIX}${userId}`);
+};

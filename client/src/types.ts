@@ -1,0 +1,72 @@
+export type PlayerColor = 'red' | 'green' | 'yellow' | 'blue';
+
+export type OfflineMode = 'vs-computer' | 'pass-and-play';
+
+export interface IUser {
+  id: string;
+  name: string;
+  email: string;
+  role: 'user' | 'admin' | 'moderator' | string;
+  isActive?: boolean;
+  isVerified?: boolean;
+  lastLogin?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface GameToken {
+  id: string;
+  progress: number;
+}
+
+export interface GamePlayer {
+  id: string;
+  name: string;
+  color: PlayerColor;
+  tokens: GameToken[];
+  finishRank: number | null;
+  isBot?: boolean;
+}
+
+export interface GameState {
+  id: string;
+  players: GamePlayer[];
+  currentPlayerIndex: number;
+  phase: 'awaiting_roll' | 'awaiting_move' | 'finished';
+  diceValue: number | null;
+  consecutiveSixes: number;
+  winnerId: string | null;
+  revision: number;
+  turnExpiresAt?: string | null;
+}
+
+export interface RoomPlayer {
+  id: string;
+  name: string;
+  color: PlayerColor;
+  joinedAt: string;
+}
+
+export interface RoomDocument {
+  id: string;
+  code: string;
+  ownerId: string;
+  status: 'waiting' | 'playing' | 'finished';
+  maxPlayers: number;
+  isPrivate: boolean;
+  players: RoomPlayer[];
+  game: GameState | null;
+  startedAt?: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserMatchStats {
+  gamesPlayed: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+}
+
+export type RealtimeConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

@@ -5,7 +5,7 @@ const passwordValidation = z
     .min(8, 'Password must be at least 8 characters long')
     .max(100, 'Password cannot exceed 100 characters')
     .regex(
-        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`])/,
+        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`])/,
         'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
     );
 
@@ -27,7 +27,7 @@ export const registerSchema = z.object({
 
 export const verifyEmailSchema = z.object({
     body: z.object({
-        token: z.string().min(20, 'Invalid verification token'),
+        token: z.string().trim().regex(/^\d{6}$/, 'Verification code must be a 6-digit OTP'),
     }),
 });
 
@@ -80,7 +80,7 @@ export const forgotPasswordSchema = z.object({
 
 export const resetPasswordSchema = z.object({
     body: z.object({
-        token: z.string().min(10, 'Invalid reset token format'),
+        token: z.string().trim().regex(/^\d{6}$/, 'Reset code must be a 6-digit OTP'),
         newPassword: passwordValidation,
     }),
 });

@@ -57,10 +57,8 @@ export interface AuthenticatedRequest extends Request {
     user?: IJwtPayload;
 }
 
-declare global {
-    namespace Express {
-        interface Request {
-            user?: IJwtPayload;
-        }
+declare module 'express-serve-static-core' {
+    interface Request {
+        user?: IJwtPayload;
     }
 }

@@ -7,7 +7,7 @@ import type { ITokenPair } from './auth.types.js';
 const getCookieOptions = (maxAgeMs: number): CookieOptions => ({
     httpOnly: true,
     secure: config.isProduction,
-    sameSite: config.isProduction ? 'none' : 'lax',
+    sameSite: 'lax',
     path: '/',
     maxAge: maxAgeMs,
 });
@@ -27,7 +27,7 @@ const clearAuthCookies = (res: Response): void => {
     const clearOptions: CookieOptions = {
         httpOnly: true,
         secure: config.isProduction,
-        sameSite: config.isProduction ? 'none' : 'lax',
+        sameSite: 'lax',
         path: '/',
     };
     res.clearCookie('accessToken', clearOptions);
@@ -42,17 +42,13 @@ const extractMetadata = (req: Request): RequestMetadata => ({
 export class AuthController {
     public register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
-            const metadata = extractMetadata(req);
-            const { user, tokens, verificationToken } = await authService.register(req.body, metadata);
-
-            setAuthCookies(res, tokens);
+            const { user, verificationToken } = await authService.register(req.body);
 
             res.status(201).json({
                 success: true,
-                message: 'Account registered successfully',
+                message: 'Account registered. Please verify your email with the 6-digit code.',
                 data: {
                     user,
-                    tokens,
                     ...(!config.isProduction && verificationToken ? { verificationToken } : {}),
                 },
             });
@@ -97,7 +93,6 @@ export class AuthController {
                 message: 'Logged in successfully',
                 data: {
                     user,
-                    tokens,
                 },
             });
         } catch (error) {
@@ -125,9 +120,6 @@ export class AuthController {
             res.status(200).json({
                 success: true,
                 message: 'Token pair refreshed successfully',
-                data: {
-                    tokens,
-                },
             });
         } catch (error) {
             clearAuthCookies(res);
@@ -185,9 +177,6 @@ export class AuthController {
             res.status(200).json({
                 success: true,
                 message: 'Password changed successfully',
-                data: {
-                    tokens,
-                },
             });
         } catch (error) {
             next(error);
@@ -201,7 +190,9 @@ export class AuthController {
             res.status(200).json({
                 success: true,
                 message: result.message,
-                data: result.resetToken ? { resetToken: result.resetToken } : undefined,
+                ...(!config.isProduction && result.resetToken
+                    ? { data: { resetToken: result.resetToken } }
+                    : {}),
             });
         } catch (error) {
             next(error);

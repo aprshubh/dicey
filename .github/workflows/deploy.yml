@@ -1,14 +1,13 @@
 name: Dicey CI/CD
 
 on:
-  pull_request:
-    branches: [main]
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -20,8 +19,11 @@ env:
 
 jobs:
   ci:
-    name: Type-check, build and multi-platform Docker validation
+    name: Lint, typecheck, test & audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     services:
       mongodb:
         image: mongo:8
@@ -40,11 +42,25 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: server/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: client
+        run: npm run build
 
       - name: Install dependencies
         working-directory: server
         run: npm ci
+
+      - name: Lint
+        working-directory: server
+        run: npm run lint
 
       - name: Type-check
         working-directory: server
@@ -54,7 +70,18 @@ jobs:
         working-directory: server
         run: npm run build
 
-      - name: Run authentication integration tests
+      - name: Audit dependencies
+        working-directory: server
+        run: npm audit --audit-level=high --omit=dev
+
+      - name: Wait for services
+        run: |
+          for attempt in $(seq 1 30); do
+            nc -z 127.0.0.1 27017 && nc -z 127.0.0.1 6379 && break
+            sleep 2
+          done
+
+      - name: Run integration tests
         working-directory: server
         env:
           NODE_ENV: test
@@ -65,37 +92,41 @@ jobs:
           ACCESS_TOKEN_SECRET: ci_access_secret_at_least_32_characters
           REFRESH_TOKEN_SECRET: ci_refresh_secret_at_least_32_characters
         run: |
-          for attempt in $(seq 1 30); do
-            nc -z 127.0.0.1 27017 && nc -z 127.0.0.1 6379 && break
-            sleep 2
-          done
           printf '%s\n' "NODE_ENV=$NODE_ENV" "PORT=$PORT" "HOST=$HOST" "MONGO_URI=$MONGO_URI" "REDIS_URL=$REDIS_URL" "ACCESS_TOKEN_SECRET=$ACCESS_TOKEN_SECRET" "REFRESH_TOKEN_SECRET=$REFRESH_TOKEN_SECRET" > .env
           npm test
+          echo "All test suites passed (auth, game engine, room)."
 
       - name: Validate Compose configuration
         run: |
           cp .env.example .env
-          docker compose config --quiet
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+          docker compose -f docker-compose.yml config --quiet
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker image for AMD64 and ARM64
+      - name: Build Docker image for scanning
         uses: docker/build-push-action@v6
         with:
           context: ./server
           push: false
-          platforms: linux/amd64,linux/arm64
-          tags: dicey-backend:ci
+          load: true
+          tags: dicey-backend:ci-scan
+
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: dicey-backend:ci-scan
+          format: table
+          exit-code: 1
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
 
   publish:
     name: Publish Docker image
     needs: ci
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -137,13 +168,18 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          sbom: true
+          provenance: true
 
   deploy:
-    name: Deploy Docker Compose stack to Oracle Cloud VM
+    name: Deploy to Oracle Cloud VM
     needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: production
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -160,17 +196,6 @@ jobs:
           chmod 600 ~/.ssh/oracle_key
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
-
-      - name: Grant deployment user Docker access
-        env:
-          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
-          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
-        run: |
-          set -eu
-          test -n "$SERVER_HOST"
-          test -n "$SERVER_USER"
-          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
-            "sudo usermod -aG docker '$SERVER_USER' && getent group docker"
 
       - name: Configure production environment on Oracle VM
         env:
@@ -193,9 +218,6 @@ jobs:
           test -n "$REFRESH_TOKEN_SECRET"
           test -n "$RESEND_API_KEY"
 
-          ENV_FILE="$(mktemp)"
-          trap 'rm -f "$ENV_FILE"' EXIT
-          umask 077
           printf '%s\n' \
             'NODE_ENV=production' \
             'PORT=10000' \
@@ -214,12 +236,9 @@ jobs:
             'REFRESH_TOKEN_EXPIRY_SECONDS=604800' \
             "RESEND_API_KEY=$RESEND_API_KEY" \
             'MAIL_FROM="Dicey <no-reply@dicey.in>"' \
-            'APP_URL=https://www.dicey.in' > "$ENV_FILE"
-
-          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
-            "umask 077 && cat > /opt/dicey/.env" < "$ENV_FILE"
-          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
-            "chmod 600 /opt/dicey/.env"
+            'APP_URL=https://www.dicey.in' \
+          | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+              "umask 077 && cat > /opt/dicey/.env && chmod 600 /opt/dicey/.env"
           echo "Production environment file securely updated on Oracle VM."
 
       - name: Sync deployment files to Oracle VM
@@ -230,16 +249,15 @@ jobs:
           set -eu
           test -n "$SERVER_HOST"
           test -n "$SERVER_USER"
-          tar \
-            --exclude=./.git \
-            --exclude=./.env \
-            --exclude=./server/node_modules \
-            --exclude=./server/dist \
-            --exclude=./backups \
-            --exclude=./certbot/conf \
-            --exclude=./certbot/www \
-            --exclude=./nginx/default.conf \
-            -czf - . | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+          tar --exclude='client/node_modules' --exclude='client/dist' -czf - \
+            docker-compose.yml \
+            client/ \
+            mongo/ \
+            nginx/default.conf.example \
+            nginx/tls.conf.example \
+            scripts/backup-mongodb.sh \
+            scripts/renew-certificates.sh \
+          | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
               "mkdir -p /opt/dicey/app && tar -xzf - -C /opt/dicey/app"
 
       - name: Deploy Compose stack and verify readiness
@@ -256,11 +274,12 @@ jobs:
           test -n "$GHCR_USERNAME"
           test -n "$GHCR_PULL_TOKEN"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dicey-backend:$IMAGE_TAG"
+          FRONTEND_IMAGE="dicey-frontend:$IMAGE_TAG"
 
           printf '%s' "$GHCR_PULL_TOKEN" | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
             "docker login ghcr.io -u '$GHCR_USERNAME' --password-stdin"
 
-          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" "IMAGE='$IMAGE' bash -s" <<'REMOTE'
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" "IMAGE='$IMAGE' FRONTEND_IMAGE='$FRONTEND_IMAGE' bash -s" <<'REMOTE'
           set -eu
           test -f /opt/dicey/.env || {
             echo "Missing /opt/dicey/.env. Configure production variables before deploying."
@@ -271,27 +290,31 @@ jobs:
           ln -sfn /opt/dicey/.env .env
           mkdir -p certbot/www certbot/conf backups/mongodb
           if [ ! -f nginx/default.conf ]; then cp nginx/default.conf.example nginx/default.conf; fi
-          docker compose --env-file /opt/dicey/.env config --quiet
+          docker compose -f docker-compose.yml --env-file /opt/dicey/.env config --quiet
 
           PREVIOUS_IMAGE=""
           if docker container inspect dicey-backend >/dev/null 2>&1; then
             PREVIOUS_IMAGE="$(docker inspect --format='{{.Config.Image}}' dicey-backend)"
           fi
+          PREVIOUS_FRONTEND_IMAGE=""
+          NGINX_ID="$(docker compose -f docker-compose.yml --env-file /opt/dicey/.env ps -q nginx 2>/dev/null || true)"
+          if [ -n "$NGINX_ID" ]; then
+            PREVIOUS_FRONTEND_IMAGE="$(docker inspect --format='{{.Config.Image}}' "$NGINX_ID")"
+          fi
 
-          if docker compose --env-file /opt/dicey/.env ps --status running -q mongodb | grep -q .; then
+          if docker compose -f docker-compose.yml --env-file /opt/dicey/.env ps --status running -q mongodb | grep -q .; then
             bash scripts/backup-mongodb.sh
           fi
 
           docker pull "$IMAGE"
           docker logout ghcr.io >/dev/null 2>&1 || true
-          docker rm -f dicey-backend >/dev/null 2>&1 || true
-          BACKEND_IMAGE="$IMAGE" docker compose --env-file /opt/dicey/.env up -d --no-build
+          BACKEND_IMAGE="$IMAGE" FRONTEND_IMAGE="$FRONTEND_IMAGE" docker compose -f docker-compose.yml --env-file /opt/dicey/.env up -d --build
 
           HEALTHY=0
           for attempt in $(seq 1 30); do
-            if docker compose --env-file /opt/dicey/.env exec -T backend node -e "fetch('http://127.0.0.1:10000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
-              && docker compose --env-file /opt/dicey/.env exec -T nginx nginx -t >/dev/null 2>&1 \
-              && docker compose --env-file /opt/dicey/.env ps --status running -q nginx | grep -q .; then
+            if docker compose -f docker-compose.yml --env-file /opt/dicey/.env exec -T backend node -e "fetch('http://127.0.0.1:10000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+              && docker compose -f docker-compose.yml --env-file /opt/dicey/.env exec -T nginx nginx -t >/dev/null 2>&1 \
+              && docker compose -f docker-compose.yml --env-file /opt/dicey/.env ps --status running -q nginx | grep -q .; then
               HEALTHY=1
               break
             fi
@@ -300,20 +323,31 @@ jobs:
 
           if [ "$HEALTHY" -eq 1 ]; then
             echo "Dicey Compose deployment is ready: $IMAGE"
-            docker compose --env-file /opt/dicey/.env ps
+            docker compose -f docker-compose.yml --env-file /opt/dicey/.env ps
             exit 0
           fi
 
           echo "New deployment failed readiness check."
-          docker compose --env-file /opt/dicey/.env logs --tail 100 backend || true
-          docker rm -f dicey-backend >/dev/null 2>&1 || true
-
-          if [ -n "$PREVIOUS_IMAGE" ]; then
-            echo "Rolling back to $PREVIOUS_IMAGE"
-            BACKEND_IMAGE="$PREVIOUS_IMAGE" docker compose --env-file /opt/dicey/.env up -d --no-build
+          docker compose -f docker-compose.yml --env-file /opt/dicey/.env logs --tail 100 backend || true
+          if [ -n "$PREVIOUS_IMAGE" ] && [ -n "$PREVIOUS_FRONTEND_IMAGE" ]; then
+            echo "Rolling back backend and frontend images"
+            BACKEND_IMAGE="$PREVIOUS_IMAGE" FRONTEND_IMAGE="$PREVIOUS_FRONTEND_IMAGE" docker compose -f docker-compose.yml --env-file /opt/dicey/.env up -d --no-build
           fi
           exit 1
           REMOTE
+
+      - name: Post-deploy smoke test
+        if: success()
+        env:
+          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
+          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
+        run: |
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" bash <<'SMOKE'
+          set -eu
+          curl -fsS --retry 5 --retry-delay 3 http://127.0.0.1/health | grep -qi '"ok"'
+          curl -fsS http://127.0.0.1/readyz | grep -qi '"ready"'
+          echo "Post-deploy smoke tests passed."
+          SMOKE
 
       - name: Clean up SSH key
         if: always()

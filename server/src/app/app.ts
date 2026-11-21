@@ -13,7 +13,16 @@ import realtimeTicketRouter from '../realtime/ticket.routes.js';
 import matchRouter from '../matches/match.routes.js';
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', config.trustProxy);
+
+app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+});
 
 app.use(cors({
     origin: (origin, callback) => {
@@ -50,7 +59,6 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     });
     next();
 });
-
 
 // Reject cross-site state-changing browser requests to protect cookie-authenticated routes.
 const stateChangingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -95,7 +103,6 @@ app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/rooms', roomRouter);
 app.use('/api/v1/matches', matchRouter);
 app.use('/api/v1/realtime', realtimeTicketRouter);
-app.use('/api/auth', authRouter);
 
 app.use((req: Request, res: Response) => {
     res.status(404).json({

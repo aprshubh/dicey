@@ -1,8 +1,8 @@
 import mongoose, { Schema, type Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
-import type { IUser, IUserDocument } from './auth.types.js';
+import type { IUserDocument } from './auth.types.js';
 
-interface IUserModel extends Model<IUserDocument> {}
+type IUserModel = Model<IUserDocument>;
 
 const userSchema = new Schema<IUserDocument, IUserModel>(
     {

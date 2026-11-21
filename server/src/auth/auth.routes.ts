@@ -55,6 +55,7 @@ router.post(
 
 router.post(
     '/logout',
+    rateLimiter({ prefix: 'ratelimit:logout', maxRequests: 30, windowSeconds: 60 }),
     authController.logout
 );
 
@@ -95,6 +96,7 @@ router.post(
 
 router.post(
     '/logout-all',
+    rateLimiter({ prefix: 'ratelimit:logout-all', maxRequests: 10, windowSeconds: 900 }),
     authenticate,
     authController.logoutAll
 );

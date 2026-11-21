@@ -1,7 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 import { UnauthorizedError } from '../auth.errors.js';
 import { verifyAccessToken } from '../utils/token.util.js';
-import { isAccessTokenBlacklisted } from '../utils/redis-token.util.js';
+import {
+    isAccessTokenBlacklisted,
+    getCachedUserAuthStatus,
+    setCachedUserAuthStatus,
+    type IUserAuthStatus,
+} from '../utils/redis-token.util.js';
 import User from '../auth.model.js';
 
 export const authenticate = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
@@ -26,24 +31,33 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
 
         const decoded = verifyAccessToken(token);
 
-        // Verify that the user still exists and is active
-        const user = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified');
-        if (!user) {
-            throw new UnauthorizedError('The user belonging to this token no longer exists.', 'USER_NOT_FOUND');
+        // Fetch user status from Redis cache first to avoid high-volume DB queries
+        let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(decoded.userId);
+        if (!userStatus) {
+            const user = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified');
+            if (!user) {
+                throw new UnauthorizedError('The user belonging to this token no longer exists.', 'USER_NOT_FOUND');
+            }
+
+            userStatus = {
+                isActive: user.isActive,
+                isVerified: user.isVerified,
+                passwordChangedAt: user.passwordChangedAt ? Math.floor(user.passwordChangedAt.getTime() / 1000) : null,
+            };
+            await setCachedUserAuthStatus(decoded.userId, userStatus);
         }
 
-        if (!user.isActive) {
+        if (!userStatus.isActive) {
             throw new UnauthorizedError('Your account has been deactivated.', 'ACCOUNT_DEACTIVATED');
         }
-        if (!user.isVerified) {
+        if (!userStatus.isVerified) {
             throw new UnauthorizedError('Please verify your email address to access this resource.', 'EMAIL_NOT_VERIFIED');
         }
 
         // Check if user changed password after the token was issued
         const iat = (decoded as unknown as { iat?: number }).iat;
-        if (user.passwordChangedAt && iat) {
-            const changedTimestamp = Math.floor(user.passwordChangedAt.getTime() / 1000);
-            if (changedTimestamp > iat) {
+        if (userStatus.passwordChangedAt && iat) {
+            if (userStatus.passwordChangedAt > iat) {
                 throw new UnauthorizedError('Password was recently changed. Please sign in again.', 'PASSWORD_CHANGED');
             }
         }

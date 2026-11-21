@@ -152,6 +152,10 @@ class WebSocketPeer implements Peer {
             header[1] = 127;
             header.writeBigUInt64BE(BigInt(payload.length), 2);
         }
+        if (this.socket.writableLength > 512 * 1024) {
+            this.close(1008, 'Client buffer overflow');
+            return;
+        }
         this.socket.write(Buffer.concat([header, payload]));
     }
 
@@ -313,7 +317,10 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
         return;
     }
     const origin = request.headers.origin;
-    if (origin && !config.allowedOrigins.includes(origin)) {
+    const originDisallowed = config.isProduction
+        ? !origin || !config.allowedOrigins.includes(origin)
+        : Boolean(origin && !config.allowedOrigins.includes(origin));
+    if (originDisallowed) {
         writeHttpError(socket, 403, 'Forbidden');
         return;
     }

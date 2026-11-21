@@ -49,6 +49,10 @@ const assertConfig = (config: GameConfig): void => {
       config.homeLaneLength < 1 || config.homeLaneLength > 6) {
     throw new GameRuleError('Home lane length must be between 1 and 6.', 'INVALID_CONFIG');
   }
+  if (!Number.isInteger(config.turnTimeoutSeconds) ||
+      config.turnTimeoutSeconds < 5 || config.turnTimeoutSeconds > 300) {
+    throw new GameRuleError('Turn timeout must be an integer between 5 and 300 seconds.', 'INVALID_CONFIG');
+  }
   if (new Set(config.safeCells).size !== config.safeCells.length ||
       config.safeCells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= TRACK_LENGTH)) {
     throw new GameRuleError('Safe cells must be unique track positions from 0 to 51.', 'INVALID_CONFIG');
@@ -114,11 +118,15 @@ const nextActivePlayerIndex = (state: GameState): number => {
   return state.currentPlayerIndex;
 };
 
-const advanceTurn = (state: GameState, events: GameEvent[]): void => {
+const calculateTurnExpiry = (config: GameConfig): string =>
+  new Date(Date.now() + config.turnTimeoutSeconds * 1000).toISOString();
+
+const advanceTurn = (state: GameState, events: GameEvent[], config: GameConfig = DEFAULT_GAME_CONFIG): void => {
   state.currentPlayerIndex = nextActivePlayerIndex(state);
   state.phase = 'awaiting_roll';
   state.diceValue = null;
   state.consecutiveSixes = 0;
+  state.turnExpiresAt = calculateTurnExpiry(config);
   events.push({ type: 'turn_changed', playerId: currentPlayer(state).id });
 };
 
@@ -150,8 +158,9 @@ const isBlockedByOpponentBlockade = (
 export const createGame = (
   players: PlayerInput[],
   id = randomUUID(),
+  config: GameConfig = DEFAULT_GAME_CONFIG,
 ): GameState => {
-  assertConfig(DEFAULT_GAME_CONFIG);
+  assertConfig(config);
   if (!Array.isArray(players) || players.length < 2 || players.length > 4) {
     throw new GameRuleError('A Ludo game requires 2 to 4 players.', 'INVALID_PLAYER_COUNT');
   }
@@ -185,6 +194,7 @@ export const createGame = (
     consecutiveSixes: 0,
     winnerId: null,
     revision: 0,
+    turnExpiresAt: calculateTurnExpiry(config),
   };
 };
 
@@ -242,17 +252,19 @@ export const rollDice = (
   next.revision += 1;
 
   if (config.threeSixesForfeit && next.consecutiveSixes >= 3) {
-    advanceTurn(next, events);
+    advanceTurn(next, events, config);
     return { state: next, events };
   }
 
   next.phase = 'awaiting_move';
+  next.turnExpiresAt = calculateTurnExpiry(config);
   const legal = getLegalTokenIds(next, playerId, value, config);
   if (legal.length === 0 && !(value === 6 && config.extraTurnOnSix)) {
-    advanceTurn(next, events);
+    advanceTurn(next, events, config);
   } else if (legal.length === 0) {
     next.phase = 'awaiting_roll';
     next.diceValue = null;
+    next.turnExpiresAt = calculateTurnExpiry(config);
   }
   return { state: next, events };
 };
@@ -322,6 +334,7 @@ export const moveToken = (
     next.winnerId = player.id;
     next.phase = 'finished';
     next.diceValue = null;
+    next.turnExpiresAt = null;
     events.push({ type: 'game_finished', winnerId: player.id });
     next.revision += 1;
     return { state: next, events };
@@ -333,9 +346,89 @@ export const moveToken = (
   if (extraTurn) {
     next.phase = 'awaiting_roll';
     next.diceValue = null;
+    next.turnExpiresAt = calculateTurnExpiry(config);
   } else {
-    advanceTurn(next, events);
+    advanceTurn(next, events, config);
   }
+  return { state: next, events };
+};
+
+export const handleTurnTimeout = (
+  state: GameState,
+  config: GameConfig = DEFAULT_GAME_CONFIG,
+  now = new Date(),
+): EngineResult => {
+  assertState(state, config);
+  if (state.phase === 'finished' || state.winnerId !== null) {
+    throw new GameRuleError('Game has already finished.', 'INVALID_PHASE');
+  }
+
+  if (state.turnExpiresAt && new Date(state.turnExpiresAt).getTime() > now.getTime()) {
+    throw new GameRuleError('The current turn has not expired yet.', 'TURN_NOT_EXPIRED');
+  }
+
+  const next = cloneState(state);
+  const player = currentPlayer(next);
+
+  // If active player was supposed to move a token, auto-play the first legal move
+  if (next.phase === 'awaiting_move' && next.diceValue !== null) {
+    const legalTokenIds = getLegalTokenIds(next, player.id, next.diceValue, config);
+    if (legalTokenIds.length > 0) {
+      return moveToken(next, player.id, legalTokenIds[0], config);
+    }
+  }
+
+  // Advance turn if awaiting roll or no moves were possible
+  const events: GameEvent[] = [];
+  advanceTurn(next, events, config);
+  next.revision += 1;
+  return { state: next, events };
+};
+
+export const forfeitPlayer = (
+  state: GameState,
+  playerId: string,
+  config: GameConfig = DEFAULT_GAME_CONFIG,
+): EngineResult => {
+  assertState(state, config);
+  if (state.phase === 'finished' || state.winnerId !== null) {
+    throw new GameRuleError('Game has already finished.', 'INVALID_PHASE');
+  }
+
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  const player = next.players.find((p) => p.id === playerId);
+  if (!player) {
+    throw new GameRuleError('Player is not in this game.', 'PLAYER_NOT_FOUND');
+  }
+  if (player.finishRank !== null) {
+    throw new GameRuleError('Player has already finished or forfeited.', 'ALREADY_FINISHED');
+  }
+
+  // Mark player as forfeited and clear tokens from board back to yard
+  player.finishRank = 99;
+  for (const token of player.tokens) {
+    token.progress = -1;
+  }
+  events.push({ type: 'player_forfeited', playerId });
+
+  const activeRemaining = next.players.filter((p) => p.finishRank === null);
+  if (activeRemaining.length <= 1) {
+    const winner = activeRemaining[0] ?? player;
+    winner.finishRank = 1;
+    next.winnerId = winner.id;
+    next.phase = 'finished';
+    next.diceValue = null;
+    next.turnExpiresAt = null;
+    events.push({ type: 'game_finished', winnerId: winner.id });
+  } else {
+    // If it was the forfeiting player's turn, advance to next active player
+    if (next.players[next.currentPlayerIndex].id === playerId) {
+      advanceTurn(next, events, config);
+    }
+  }
+
+  next.revision += 1;
   return { state: next, events };
 };
 
