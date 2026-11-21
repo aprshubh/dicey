@@ -344,8 +344,19 @@ jobs:
         run: |
           ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" bash <<'SMOKE'
           set -eu
-          curl -fsS --retry 5 --retry-delay 3 http://127.0.0.1/health | grep -qi '"ok"'
-          curl -fsS http://127.0.0.1/readyz | grep -qi '"ready"'
+          HEALTH="$(curl -fsSLk --retry 5 --retry-delay 3 \
+            --resolve www.dicey.in:80:127.0.0.1 \
+            --resolve www.dicey.in:443:127.0.0.1 \
+            http://www.dicey.in/health)"
+          echo "Health response: $HEALTH"
+          echo "$HEALTH" | grep -qi '"ok"'
+
+          READYZ="$(curl -fsSLk --retry 5 --retry-delay 3 \
+            --resolve www.dicey.in:80:127.0.0.1 \
+            --resolve www.dicey.in:443:127.0.0.1 \
+            http://www.dicey.in/readyz)"
+          echo "Readyz response: $READYZ"
+          echo "$READYZ" | grep -qi '"ready"'
           echo "Post-deploy smoke tests passed."
           SMOKE
 
