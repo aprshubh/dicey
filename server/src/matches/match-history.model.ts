@@ -1,7 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 
 const matchHistorySchema = new Schema({
-    roomId: { type: String, required: true, unique: true, index: true },
+    roomId: { type: String, required: true, unique: true },
     ownerId: { type: String, required: true, index: true },
     players: [{
         userId: { type: String, required: true },

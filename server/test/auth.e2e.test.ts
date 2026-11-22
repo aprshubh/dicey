@@ -115,13 +115,13 @@ const runTests = async () => {
         const verifyRes = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: verificationToken }),
+            body: JSON.stringify({ token: verificationToken, email: TEST_EMAIL }),
         });
         assert.equal(verifyRes.status, 200);
         const reusedVerificationRes = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: verificationToken }),
+            body: JSON.stringify({ token: verificationToken, email: TEST_EMAIL }),
         });
         assert.equal(reusedVerificationRes.status, 401);
         assert.equal((await reusedVerificationRes.json()).code, 'EMAIL_VERIFICATION_TOKEN_INVALID');
@@ -183,6 +183,16 @@ const runTests = async () => {
         const meData = await meRes.json();
         assert.equal(meData.data.user.email, TEST_EMAIL.toLowerCase());
         console.log('✓ Authenticated request succeeded');
+
+        // 7b. H1 regression check: GET /api/v1/matches/history with query validation (Express 5)
+        const historyRes = await fetch(`${baseUrl}/api/v1/matches/history?page=1&limit=10`, {
+            headers: { Cookie: session.header },
+        });
+        assert.equal(historyRes.status, 200, 'GET /matches/history must not throw Express 5 req.query getter error');
+        const historyData = await historyRes.json();
+        assert.equal(historyData.success, true);
+        assert.ok(Array.isArray(historyData.data.items));
+        console.log('✓ GET /matches/history query validation succeeded');
 
         // 8. Protected route /me without token
         console.log('\n[8] Testing GET /me without token...');
@@ -289,6 +299,7 @@ const runTests = async () => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 token: resetToken,
+                email: TEST_EMAIL,
                 newPassword: RESET_FINAL_PASSWORD,
             }),
         });

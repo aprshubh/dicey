@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { authApi } from './api/auth.js';
 import { realtimeClient } from './api/realtime.js';
-import { roomsApi } from './api/rooms.js';
+import { getServerNowMs, roomsApi } from './api/rooms.js';
 import { AuthModal } from './components/AuthModal.js';
 import { Dice3D } from './components/Dice3D.js';
 import { COLOR_PALETTE, LudoBoard, legalMovesForOnline } from './components/LudoBoard.js';
@@ -31,6 +31,24 @@ import { isSoundEnabled, setSoundEnabled, soundFx } from './utils/sound.js';
 type Screen = 'home' | 'offline-game' | 'online-lobby' | 'online-game';
 
 const COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
+const ACTIVE_ROOM_STORAGE_KEY = 'dicey:active-room-id';
+
+const saveActiveRoomId = (roomId: string | null) => {
+  try {
+    if (roomId) sessionStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, roomId);
+    else sessionStorage.removeItem(ACTIVE_ROOM_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const loadActiveRoomId = (): string | null => {
+  try {
+    return sessionStorage.getItem(ACTIVE_ROOM_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+};
 
 function App() {
   const [screen, setScreen] = useState<Screen>('home');
@@ -135,7 +153,27 @@ function App() {
 
     void authApi
       .getProfile()
-      .then((profile) => setUser(profile))
+      .then((profile) => {
+        setUser(profile);
+        // M9: Restore active online room after a browser refresh
+        const savedRoomId = loadActiveRoomId();
+        if (savedRoomId) {
+          void roomsApi
+            .getRoom(savedRoomId)
+            .then((restored) => {
+              if (restored.status === 'finished') {
+                saveActiveRoomId(null);
+                return;
+              }
+              activeRoomIdRef.current = restored.id;
+              setRoom(restored);
+              setScreen(restored.status === 'playing' && restored.game ? 'online-game' : 'online-lobby');
+            })
+            .catch(() => {
+              saveActiveRoomId(null);
+            });
+        }
+      })
       .catch(() => setUser(null));
   }, []);
 
@@ -162,9 +200,10 @@ function App() {
     };
   }, []);
 
-  // Online WebSocket sync
+  // Online WebSocket sync — depend on isOnlineScreen so lobby -> game does NOT reconnect (M6)
+  const isOnlineScreen = screen === 'online-lobby' || screen === 'online-game';
   useEffect(() => {
-    if (!room || !user || (screen !== 'online-lobby' && screen !== 'online-game')) {
+    if (!room || !user || !isOnlineScreen) {
       realtimeClient.disconnect();
       setConnectionStatus('disconnected');
       wasReconnectingRef.current = false;
@@ -209,9 +248,9 @@ function App() {
       unsub();
       realtimeClient.disconnect();
     };
-  }, [room?.id, user?.id, screen, applyRoomUpdate]);
+  }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate]);
 
-  // Online turn countdown
+  // Online turn countdown (clock-skew-corrected via serverTime — M8)
   useEffect(() => {
     if (screen !== 'online-game' || !room?.game?.turnExpiresAt) {
       setSecondsLeft(null);
@@ -219,7 +258,7 @@ function App() {
     }
     const tick = () => {
       const exp = room.game?.turnExpiresAt;
-      setSecondsLeft(exp ? Math.max(0, Math.ceil((Date.parse(exp) - Date.now()) / 1000)) : null);
+      setSecondsLeft(exp ? Math.max(0, Math.ceil((Date.parse(exp) - getServerNowMs()) / 1000)) : null);
     };
     tick();
     const id = window.setInterval(tick, 1000);
@@ -230,7 +269,7 @@ function App() {
   const openOfflineSetup = (mode: OfflineMode) => {
     soundFx.click();
     setSetupMode(mode);
-    setSetupCount(mode === 'vs-computer' ? 2 : 2);
+    setSetupCount(2);
     setupDialogRef.current?.showModal();
   };
 
@@ -392,6 +431,7 @@ function App() {
       const created = await roomsApi.createRoom({ maxPlayers, isPrivate: true });
       if (onlineSessionGenRef.current !== gen) return;
       activeRoomIdRef.current = created.id;
+      saveActiveRoomId(created.id);
       setRoom(created);
     } catch (err) {
       if (onlineSessionGenRef.current === gen) {
@@ -410,6 +450,7 @@ function App() {
       const joined = await roomsApi.joinRoom(code);
       if (onlineSessionGenRef.current !== gen) return;
       activeRoomIdRef.current = joined.id;
+      saveActiveRoomId(joined.id);
       setRoom(joined);
       if (joined.status === 'playing' && joined.game) {
         setScreen('online-game');
@@ -445,6 +486,7 @@ function App() {
   const handleOnlineLeave = async () => {
     const leavingRoomId = activeRoomIdRef.current ?? room?.id ?? null;
     activeRoomIdRef.current = null;
+    saveActiveRoomId(null);
     onlineSessionGenRef.current += 1;
     realtimeClient.disconnect();
     setRoom(null);
@@ -516,6 +558,7 @@ function App() {
   const handleLogout = async () => {
     const leavingRoomId = activeRoomIdRef.current ?? room?.id ?? null;
     activeRoomIdRef.current = null;
+    saveActiveRoomId(null);
     onlineSessionGenRef.current += 1;
     realtimeClient.disconnect();
 

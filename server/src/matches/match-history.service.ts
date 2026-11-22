@@ -76,8 +76,25 @@ export const flushPendingMatchHistory = async (): Promise<void> => {
     }
 };
 
+export const startMatchHistoryWorker = (intervalMs = 15_000): (() => void) => {
+    let running = false;
+    const run = () => {
+        if (running || !redisClient.isReady) return;
+        running = true;
+        void flushPendingMatchHistory()
+            .catch((error: unknown) => {
+                console.error('Match history outbox worker error:', error);
+            })
+            .finally(() => {
+                running = false;
+            });
+    };
+    const timer = setInterval(run, intervalMs);
+    timer.unref();
+    return () => clearInterval(timer);
+};
+
 export const getUserMatchHistory = async (userId: string, page: number, limit: number) => {
-    await flushPendingMatchHistory();
     const [items, total] = await Promise.all([
         MatchHistory.find({ 'players.userId': userId })
             .sort({ completedAt: -1 })
@@ -90,7 +107,6 @@ export const getUserMatchHistory = async (userId: string, page: number, limit: n
 };
 
 export const getUserMatchStats = async (userId: string) => {
-    await flushPendingMatchHistory();
     const [games, wins] = await Promise.all([
         MatchHistory.countDocuments({ 'players.userId': userId }),
         MatchHistory.countDocuments({ winnerId: userId }),

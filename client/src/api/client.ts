@@ -1,11 +1,7 @@
 const BASE_URL = '/api/v1';
-
-// Remove access tokens left by older builds; authentication now uses HttpOnly cookies.
-try {
-  localStorage.removeItem('dicey_token');
-} catch {
-  // Storage can be unavailable in restricted browser contexts; cookies still work.
-}
+const REFRESH_LOCK_NAME = 'dicey:auth-refresh';
+const REFRESH_TS_KEY = 'dicey:last-refresh-at';
+const RECENT_REFRESH_WINDOW_MS = 4000;
 
 export class ApiError extends Error {
   constructor(message: string, public statusCode: number, public code?: string) {
@@ -16,13 +12,53 @@ export class ApiError extends Error {
 
 let refreshRequest: Promise<boolean> | null = null;
 
-const refreshSession = (): Promise<boolean> => {
-  if (!refreshRequest) {
-    refreshRequest = fetch(`${BASE_URL}/auth/refresh-token`, {
+const getLastRefreshAt = (): number => {
+  try {
+    return Number(localStorage.getItem(REFRESH_TS_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+const markRefreshedNow = (): void => {
+  try {
+    localStorage.setItem(REFRESH_TS_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const executeRefresh = async (startedAt: number): Promise<boolean> => {
+  // Another tab just rotated the cookies while we waited for the lock — reuse its fresh cookies!
+  if (getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS) {
+    return true;
+  }
+  try {
+    const response = await fetch(`${BASE_URL}/auth/refresh-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-    }).then((response) => response.ok).catch(() => false).finally(() => {
+    });
+    if (response.ok) {
+      markRefreshedNow();
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+const refreshSession = (): Promise<boolean> => {
+  if (!refreshRequest) {
+    const startedAt = Date.now();
+    const run = async (): Promise<boolean> => {
+      if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks?.request) {
+        return Boolean(await navigator.locks.request(REFRESH_LOCK_NAME, () => executeRefresh(startedAt)));
+      }
+      return executeRefresh(startedAt);
+    };
+    refreshRequest = run().finally(() => {
       refreshRequest = null;
     });
   }

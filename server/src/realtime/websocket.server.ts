@@ -23,12 +23,17 @@ class WebSocketPeer implements Peer {
     public readonly rooms = new Set<string>();
     private buffer = Buffer.alloc(0);
     private closed = false;
+    private closing = false;
     private messageWindowStartedAt = Date.now();
     private messagesInWindow = 0;
     public readonly connectionId = randomUUID();
     public onHeartbeat?: () => void;
     public onText?: (text: string) => void;
     public onClose?: () => void;
+
+    public get isClosed(): boolean {
+        return this.closed || this.closing || this.socket.destroyed;
+    }
 
     constructor(public readonly userId: string, public readonly socket: Socket) {
         socket.on('data', (chunk: Buffer) => this.consume(chunk));
@@ -38,25 +43,30 @@ class WebSocketPeer implements Peer {
     }
 
     public send(message: JsonMessage): void {
-        if (this.closed || this.socket.destroyed) return;
+        if (this.closed || this.closing || this.socket.destroyed) return;
         const payload = Buffer.from(JSON.stringify(message));
         if (payload.length > MAX_FRAME_BYTES) return;
         this.writeFrame(0x1, payload);
     }
 
     public close(code = 1000, reason = 'Connection closed'): void {
-        if (this.closed) return;
-        const reasonBytes = Buffer.from(reason).subarray(0, 120);
-        const payload = Buffer.alloc(2 + reasonBytes.length);
-        payload.writeUInt16BE(code, 0);
-        reasonBytes.copy(payload, 2);
-        this.writeFrame(0x8, payload);
+        if (this.closed || this.closing) return;
+        this.closing = true;
+        if (!this.socket.destroyed && this.socket.writableLength <= 512 * 1024) {
+            const reasonBytes = Buffer.from(reason).subarray(0, 120);
+            const payload = Buffer.alloc(2 + reasonBytes.length);
+            payload.writeUInt16BE(code, 0);
+            reasonBytes.copy(payload, 2);
+            this.writeFrame(0x8, payload);
+            this.socket.end();
+        } else if (!this.socket.destroyed) {
+            this.socket.destroy();
+        }
         this.finish();
-        this.socket.end();
     }
 
     public consume(chunk: Buffer): void {
-        if (this.closed) return;
+        if (this.closed || this.closing) return;
         this.buffer = Buffer.concat([this.buffer, chunk]);
         while (this.buffer.length >= 2) {
             const first = this.buffer[0];
@@ -136,6 +146,7 @@ class WebSocketPeer implements Peer {
         this.messagesInWindow += 1;
         return this.messagesInWindow <= 30;
     }
+
     private writeFrame(opcode: number, payload: Buffer): void {
         if (this.socket.destroyed) return;
         let header: Buffer;
@@ -152,8 +163,11 @@ class WebSocketPeer implements Peer {
             header[1] = 127;
             header.writeBigUInt64BE(BigInt(payload.length), 2);
         }
-        if (this.socket.writableLength > 512 * 1024) {
-            this.close(1008, 'Client buffer overflow');
+        const isControlFrame = opcode >= 0x8;
+        if (!isControlFrame && this.socket.writableLength > 512 * 1024) {
+            this.closing = true;
+            this.finish();
+            this.socket.destroy();
             return;
         }
         this.socket.write(Buffer.concat([header, payload]));
@@ -162,6 +176,7 @@ class WebSocketPeer implements Peer {
     private finish(): void {
         if (this.closed) return;
         this.closed = true;
+        this.closing = true;
         this.onClose?.();
     }
 }
@@ -200,14 +215,26 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
             sendError(peer, 'ROOM_SUBSCRIPTION_LIMIT', 'A connection can subscribe to at most 10 rooms.');
             return;
         }
-        if (!await roomService.isMember(roomId, peer.userId)) {
+
+        let room;
+        try {
+            room = await roomService.getRoomForMember(roomId, peer.userId);
+        } catch {
             sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
             return;
         }
-        const room = await roomService.getRoomForMember(roomId, peer.userId);
+        if (peer.isClosed) return;
+
         const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
         await redisClient.sAdd(presenceKey, peer.connectionId);
         await redisClient.expire(presenceKey, 90);
+
+        if (peer.isClosed) {
+            void redisClient.sRem(presenceKey, peer.connectionId).catch((error: unknown) => {
+                console.error('Closed-peer presence cleanup failed:', error);
+            });
+            return;
+        }
 
         let peers = connectionsByRoom.get(roomId);
         if (!peers) {
@@ -217,7 +244,7 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         peers.add(peer);
         peer.rooms.add(roomId);
         peer.send({ type: 'room:subscribed', roomId });
-        peer.send({ type: 'room:snapshot', room });
+        peer.send({ type: 'room:snapshot', room, serverTime: new Date().toISOString() });
         try {
             await redisClient.publish('dicey:realtime', JSON.stringify({
                 type: 'room:presence',
@@ -378,7 +405,9 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
     peer.onHeartbeat = () => {
         void Promise.all([...peer.rooms].map((roomId) =>
             redisClient.expire('dicey:presence:' + roomId + ':' + peer.userId, 90),
-        ));
+        )).catch((error: unknown) => {
+            console.error('WebSocket heartbeat presence refresh failed:', error);
+        });
     };
     peer.onClose = () => {
         void removePeer(peer).catch((error: unknown) => {
@@ -415,7 +444,12 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
     server.on('upgrade', (request, socket, head) => {
         void acceptUpgrade(request, socket as Socket, head).catch((error: unknown) => {
             console.error('WebSocket upgrade failed:', error);
-            writeHttpError(socket as Socket, 500, 'Internal Server Error');
+            const netSocket = socket as Socket;
+            if (!netSocket.destroyed && netSocket.bytesWritten === 0) {
+                writeHttpError(netSocket, 500, 'Internal Server Error');
+            } else {
+                netSocket.destroy();
+            }
         });
     });
 

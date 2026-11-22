@@ -7,6 +7,7 @@ export interface GamePlayer {
   color: PlayerColor;
   tokens: GameToken[];
   finishRank: number | null;
+  consecutiveTimeouts?: number;
 }
 
 export interface GameToken {
@@ -35,6 +36,7 @@ export interface GameConfig {
   extraTurnOnFinish: boolean;
   threeSixesForfeit: boolean;
   turnTimeoutSeconds: number;
+  maxConsecutiveTimeouts: number;
 }
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
@@ -45,6 +47,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   extraTurnOnFinish: true,
   threeSixesForfeit: true,
   turnTimeoutSeconds: 30,
+  maxConsecutiveTimeouts: 3,
 };
 
 export type GameEvent =

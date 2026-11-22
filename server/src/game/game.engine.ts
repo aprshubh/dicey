@@ -249,6 +249,7 @@ export const rollDice = (
   }
 
   const next = cloneState(state);
+  currentPlayer(next).consecutiveTimeouts = 0;
   const events: GameEvent[] = [{ type: 'dice_rolled', playerId, value }];
   next.diceValue = value;
   next.consecutiveSixes = value === 6 ? next.consecutiveSixes + 1 : 0;
@@ -295,6 +296,7 @@ export const moveToken = (
   const next = cloneState(state);
   const events: GameEvent[] = [];
   const player = currentPlayer(next);
+  player.consecutiveTimeouts = 0;
   const token = player.tokens.find((item) => item.id === tokenId);
   if (!token) throw new GameRuleError('Token does not exist.', 'TOKEN_NOT_FOUND');
 
@@ -374,12 +376,23 @@ export const handleTurnTimeout = (
 
   const next = cloneState(state);
   const player = currentPlayer(next);
+  const missedCount = (player.consecutiveTimeouts ?? 0) + 1;
+  player.consecutiveTimeouts = missedCount;
+
+  // Auto-forfeit after maxConsecutiveTimeouts missed turns to prevent abandoned zombie games (H4)
+  if (missedCount >= config.maxConsecutiveTimeouts) {
+    return forfeitPlayer(next, player.id, config);
+  }
 
   // If active player was supposed to move a token, auto-play the first legal move
   if (next.phase === 'awaiting_move' && next.diceValue !== null) {
     const legalTokenIds = getLegalTokenIds(next, player.id, next.diceValue, config);
     if (legalTokenIds.length > 0) {
-      return moveToken(next, player.id, legalTokenIds[0], config);
+      const moved = moveToken(next, player.id, legalTokenIds[0], config);
+      // Preserve missed-turn counter since this move was auto-played by timeout, not the user
+      const movedPlayer = moved.state.players.find((p) => p.id === player.id);
+      if (movedPlayer) movedPlayer.consecutiveTimeouts = missedCount;
+      return moved;
     }
   }
 
@@ -419,7 +432,10 @@ export const forfeitPlayer = (
 
   const activeRemaining = next.players.filter((p) => p.finishRank === null);
   if (activeRemaining.length <= 1) {
-    const winner = activeRemaining[0] ?? player;
+    const winner = activeRemaining[0];
+    if (!winner) {
+      throw new GameRuleError('No active player remaining to win.', 'INVALID_STATE');
+    }
     winner.finishRank = 1;
     next.winnerId = winner.id;
     next.phase = 'finished';

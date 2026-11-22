@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import User from './auth.model.js';
 import {
     ConflictError,
@@ -7,6 +8,7 @@ import {
 import {
     generateTokenId,
     generateTokenPair,
+    verifyAccessToken,
     verifyRefreshToken,
 } from './utils/token.util.js';
 import {
@@ -34,6 +36,10 @@ import type {
 import type { ITokenPair, IUserResponse } from './auth.types.js';
 import config from '../config/config.js';
 import { sendEmail } from '../notifications/email.service.js';
+
+// Constant dummy bcrypt hash so unknown-email login takes the same time as a real password check
+const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6d2wF7j1lO/Q2P8V9r6z0kH2L3r4S5e';
+const FORGOT_PASSWORD_MESSAGE = 'If an active account exists with that email, a password reset code has been sent.';
 
 export interface RequestMetadata {
     userAgent?: string;
@@ -79,25 +85,26 @@ export class AuthService {
     }
 
 
-    public async verifyEmail(token: string, email?: string): Promise<{ message: string }> {
-        const normalizedEmail = email?.trim().toLowerCase();
-        if (normalizedEmail) {
-            await assertOtpNotLocked('verification', normalizedEmail);
+    public async verifyEmail(token: string, email: string): Promise<{ message: string }> {
+        const normalizedEmail = email.trim().toLowerCase();
+        await assertOtpNotLocked('verification', normalizedEmail);
+
+        const user = await User.findOne({ email: normalizedEmail });
+        if (!user || !user.isActive) {
+            await recordOtpFailure('verification', normalizedEmail);
+            throw new UnauthorizedError(
+                'Verification OTP is invalid or has expired',
+                'EMAIL_VERIFICATION_TOKEN_INVALID',
+            );
         }
 
-        let userId: string;
         try {
-            userId = await verifyAndConsumeEmailToken(token);
+            await verifyAndConsumeEmailToken(user.id, token);
         } catch (error) {
-            if (normalizedEmail) {
-                const target = await User.findOne({ email: normalizedEmail }).select('_id').lean();
-                await recordOtpFailure('verification', normalizedEmail, target ? String(target._id) : undefined);
-            }
+            await recordOtpFailure('verification', normalizedEmail, user.id);
             throw error;
         }
 
-        const user = await User.findById(userId);
-        if (!user || !user.isActive) throw new NotFoundError('User not found');
         if (!user.isVerified) {
             user.isVerified = true;
             await user.save();
@@ -135,6 +142,7 @@ export class AuthService {
     ): Promise<{ user: IUserResponse; tokens: ITokenPair }> {
         const user = await User.findOne({ email: input.email.toLowerCase() }).select('+password');
         if (!user) {
+            await bcrypt.compare(input.password, DUMMY_PASSWORD_HASH);
             throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
         }
 
@@ -193,7 +201,16 @@ export class AuthService {
         const newTokenId = generateTokenId();
 
         // Performs token rotation and reuse detection (theft protection)
-        const rotatedTokenId = await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
+        let rotatedTokenId: string;
+        try {
+            rotatedTokenId = await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
+        } catch (error) {
+            if (error instanceof UnauthorizedError && error.code === 'TOKEN_REUSE_DETECTED') {
+                await User.updateOne({ _id: user.id }, { $inc: { authVersion: 1 } });
+                await invalidateUserAuthStatus(user.id);
+            }
+            throw error;
+        }
 
         const tokens = generateTokenPair(
             {
@@ -219,7 +236,12 @@ export class AuthService {
         }
 
         if (accessToken) {
-            await blacklistAccessToken(accessToken);
+            try {
+                const decoded = verifyAccessToken(accessToken) as { exp?: number };
+                await blacklistAccessToken(accessToken, decoded.exp);
+            } catch {
+                // Ignore invalid or expired access tokens on logout so attacker-crafted JWTs cannot fill Redis
+            }
         }
     }
 
@@ -272,10 +294,7 @@ export class AuthService {
     ): Promise<{ message: string; resetToken?: string }> {
         const user = await User.findOne({ email: email.toLowerCase() });
         if (!user || !user.isActive) {
-            // Timing-safe response to avoid account enumeration
-            return {
-                message: 'If an active account exists with that email, a password reset link has been dispatched.',
-            };
+            return { message: FORGOT_PASSWORD_MESSAGE };
         }
 
         const resetToken = await createPasswordResetToken(user.id, 900);
@@ -291,42 +310,36 @@ export class AuthService {
                 console.error('Password reset email delivery failed:', error);
             }
             if (config.isProduction) {
-                return {
-                    message: 'If an active account exists with that email, a password reset code has been sent.',
-                };
+                return { message: FORGOT_PASSWORD_MESSAGE };
             }
         } else if (config.isProduction) {
-            return {
-                message: 'If an active account exists with that email, a password reset code has been sent.',
-            };
+            return { message: FORGOT_PASSWORD_MESSAGE };
         }
 
         return {
-            message: 'If an active account exists with that email, a password reset link has been dispatched.',
+            message: FORGOT_PASSWORD_MESSAGE,
             resetToken,
         };
     }
 
     public async resetPassword(input: ResetPasswordInput): Promise<{ message: string }> {
-        const normalizedEmail = input.email?.trim().toLowerCase();
-        if (normalizedEmail) {
-            await assertOtpNotLocked('password-reset', normalizedEmail);
+        const normalizedEmail = input.email.trim().toLowerCase();
+        await assertOtpNotLocked('password-reset', normalizedEmail);
+
+        const user = await User.findOne({ email: normalizedEmail }).select('+authVersion');
+        if (!user || !user.isActive) {
+            await recordOtpFailure('password-reset', normalizedEmail);
+            throw new UnauthorizedError(
+                'Password reset OTP is invalid or has expired',
+                'RESET_TOKEN_INVALID',
+            );
         }
 
-        let userId: string;
         try {
-            userId = await verifyAndConsumePasswordResetToken(input.token);
+            await verifyAndConsumePasswordResetToken(user.id, input.token);
         } catch (error) {
-            if (normalizedEmail) {
-                const target = await User.findOne({ email: normalizedEmail }).select('_id').lean();
-                await recordOtpFailure('password-reset', normalizedEmail, target ? String(target._id) : undefined);
-            }
+            await recordOtpFailure('password-reset', normalizedEmail, user.id);
             throw error;
-        }
-
-        const user = await User.findById(userId).select('+authVersion');
-        if (!user) {
-            throw new NotFoundError('User not found');
         }
 
         user.password = input.newPassword;
@@ -334,7 +347,7 @@ export class AuthService {
         await user.save();
 
         // Terminate all sessions and invalidate cached status upon password reset
-        await revokeAllUserSessions(userId);
+        await revokeAllUserSessions(user.id);
         await clearOtpAttempts('password-reset', user.email);
 
         return {

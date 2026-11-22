@@ -35,10 +35,10 @@ export const authApi = {
     await request('/auth/logout', { method: 'POST' });
   },
 
-  async verifyEmail(token: string, email?: string) {
+  async verifyEmail(token: string, email: string) {
     return request<{ success: boolean; message: string }>('/auth/verify-email', {
       method: 'POST',
-      body: JSON.stringify(email ? { token, email } : { token }),
+      body: JSON.stringify({ token, email }),
     });
   },
 
@@ -56,10 +56,10 @@ export const authApi = {
     });
   },
 
-  async resetPassword(token: string, newPassword: string, email?: string) {
+  async resetPassword(token: string, newPassword: string, email: string) {
     return request<{ success: boolean; message: string }>('/auth/reset-password', {
       method: 'POST',
-      body: JSON.stringify(email ? { token, newPassword, email } : { token, newPassword }),
+      body: JSON.stringify({ token, newPassword, email }),
     });
   },
 

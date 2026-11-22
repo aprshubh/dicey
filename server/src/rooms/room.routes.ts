@@ -61,22 +61,22 @@ router.use(authenticate);
 
 router.post('/', createRoomLimiter, validate(createRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.createRoom(req.user!, req.body);
-    res.status(201).json({ success: true, data: { room } });
+    res.status(201).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.post('/join', joinRoomLimiter, validate(joinRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.joinRoom(req.user!, req.body.code);
-    res.status(200).json({ success: true, data: { room } });
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.get('/:roomId', roomReadLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
     const room = await roomService.getRoomForMember(getRoomId(req), req.user!.userId);
-    res.status(200).json({ success: true, data: { room } });
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.post('/:roomId/start', gameStartLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
     const room = await roomService.startRoom(getRoomId(req), req.user!.userId);
-    res.status(200).json({ success: true, data: { room } });
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.post('/:roomId/roll', gameActionLimiter, validate(gameActionSchema), asyncRoute(async (req, res) => {
@@ -85,7 +85,7 @@ router.post('/:roomId/roll', gameActionLimiter, validate(gameActionSchema), asyn
         req.user!.userId,
         req.body.expectedRevision,
     );
-    res.status(200).json({ success: true, data: { room } });
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.post('/:roomId/moves', gameActionLimiter, validate(moveSchema), asyncRoute(async (req, res) => {
@@ -95,7 +95,7 @@ router.post('/:roomId/moves', gameActionLimiter, validate(moveSchema), asyncRout
         req.body.tokenId,
         req.body.expectedRevision,
     );
-    res.status(200).json({ success: true, data: { room } });
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.post('/:roomId/timeout', gameActionLimiter, validate(gameActionSchema), asyncRoute(async (req, res) => {

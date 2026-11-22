@@ -1,4 +1,5 @@
 import { request } from './client.js';
+import { syncServerClock } from './rooms.js';
 import type { RealtimeConnectionStatus, RoomDocument } from '../types.js';
 
 interface TicketResponse {
@@ -19,6 +20,7 @@ export type RealtimeEvent = {
   code?: string;
   message?: string;
   timestamp?: number;
+  serverTime?: string;
   connectionStatus?: RealtimeConnectionStatus;
   latencyMs?: number | null;
 };
@@ -117,6 +119,9 @@ class RealtimeClient {
       if (this.socket !== socket) return;
       try {
         const data = JSON.parse(event.data) as RealtimeEvent;
+        if (data.serverTime) {
+          syncServerClock(data.serverTime);
+        }
         if (data.type === 'pong' && this.lastPingSentAt !== null) {
           this.latencyMs = Math.max(1, Math.round(performance.now() - this.lastPingSentAt));
           this.lastPingSentAt = null;

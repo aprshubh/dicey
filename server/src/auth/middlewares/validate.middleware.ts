@@ -3,7 +3,7 @@ import { type ZodType, ZodError } from 'zod';
 import { BadRequestError } from '../auth.errors.js';
 
 export const validate = (schema: ZodType) => {
-    return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
             const parsed = await schema.parseAsync({
                 body: req.body,
@@ -15,7 +15,13 @@ export const validate = (schema: ZodType) => {
                 req.body = parsed.body;
             }
             if (parsed.query !== undefined) {
-                req.query = parsed.query as Request['query'];
+                res.locals.query = parsed.query;
+                Object.defineProperty(req, 'query', {
+                    value: parsed.query,
+                    configurable: true,
+                    enumerable: true,
+                    writable: true,
+                });
             }
             if (parsed.params !== undefined) {
                 req.params = parsed.params as Request['params'];

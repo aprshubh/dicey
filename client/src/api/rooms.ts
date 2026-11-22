@@ -5,8 +5,21 @@ interface RoomResponse {
   success: boolean;
   data: {
     room: RoomDocument;
+    serverTime?: string;
   };
 }
+
+let serverClockOffsetMs = 0;
+
+export const syncServerClock = (serverTime?: string): void => {
+  if (!serverTime) return;
+  const parsed = Date.parse(serverTime);
+  if (Number.isFinite(parsed)) {
+    serverClockOffsetMs = parsed - Date.now();
+  }
+};
+
+export const getServerNowMs = (): number => Date.now() + serverClockOffsetMs;
 
 export const roomsApi = {
   async createRoom(options: { maxPlayers?: number; isPrivate?: boolean } = {}) {
@@ -14,6 +27,7 @@ export const roomsApi = {
       method: 'POST',
       body: JSON.stringify(options),
     });
+    syncServerClock(res.data.serverTime);
     return res.data.room;
   },
 
@@ -22,11 +36,13 @@ export const roomsApi = {
       method: 'POST',
       body: JSON.stringify({ code }),
     });
+    syncServerClock(res.data.serverTime);
     return res.data.room;
   },
 
   async getRoom(roomId: string) {
     const res = await request<RoomResponse>(`/rooms/${roomId}`);
+    syncServerClock(res.data.serverTime);
     return res.data.room;
   },
 
@@ -34,6 +50,7 @@ export const roomsApi = {
     const res = await request<RoomResponse>(`/rooms/${roomId}/start`, {
       method: 'POST',
     });
+    syncServerClock(res.data.serverTime);
     return res.data.room;
   },
 
@@ -42,6 +59,7 @@ export const roomsApi = {
       method: 'POST',
       body: JSON.stringify({ expectedRevision }),
     });
+    syncServerClock(res.data.serverTime);
     return res.data.room;
   },
 
@@ -50,6 +68,7 @@ export const roomsApi = {
       method: 'POST',
       body: JSON.stringify({ tokenId, expectedRevision }),
     });
+    syncServerClock(res.data.serverTime);
     return res.data.room;
   },
 

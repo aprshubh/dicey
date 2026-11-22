@@ -111,7 +111,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setMode('verify');
         setInfo('We sent a verification code to your email.');
       } else if (mode === 'verify') {
-        await authApi.verifyEmail(code.trim(), email.trim() || undefined);
+        await authApi.verifyEmail(code.trim(), email.trim());
         if (email && password) {
           const res = await authApi.login(email.trim(), password);
           onSuccess(res.user);
@@ -130,7 +130,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setMode('reset');
         setInfo('Check your email for the password reset code.');
       } else if (mode === 'reset') {
-        await authApi.resetPassword(code.trim(), password, email.trim() || undefined);
+        await authApi.resetPassword(code.trim(), password, email.trim());
         setPassword('');
         setMode('login');
         setInfo('Password updated. Sign in with your new password.');
@@ -273,27 +273,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {(mode === 'login' || mode === 'register' || mode === 'forgot') && (
-          <div className="field-block">
-            <label htmlFor="modal-email">Email</label>
-            <input
-              id="modal-email"
-              name="email"
-              type="email"
-              className="field-input"
-              required
-              autoComplete="email"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              enterKeyHint={mode === 'forgot' ? 'send' : 'next'}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              autoFocus={mode !== 'register'}
-            />
-          </div>
-        )}
+        <div className="field-block">
+          <label htmlFor="modal-email">Email</label>
+          <input
+            id="modal-email"
+            name="email"
+            type="email"
+            className="field-input"
+            required
+            autoComplete="email"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint={mode === 'forgot' ? 'send' : 'next'}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            autoFocus={mode !== 'register' && mode !== 'verify' && mode !== 'reset'}
+          />
+        </div>
 
         {(mode === 'verify' || mode === 'reset') && (
           <div className="field-block">

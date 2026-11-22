@@ -1,5 +1,4 @@
-import { createHash, randomInt } from 'node:crypto';
-import jwt from 'jsonwebtoken';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { redisClient } from '../../config/redis.js';
 import config from '../../config/config.js';
 import { TooManyRequestsError, UnauthorizedError } from '../auth.errors.js';
@@ -9,13 +8,13 @@ const REFRESH_TOKEN_PREFIX = 'auth:refresh:';
 const USER_TOKENS_PREFIX = 'auth:user_tokens:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
 const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
-const ACTIVE_OTP_PREFIX = 'auth:otp:active:';
 const OTP_ATTEMPTS_PREFIX = 'auth:otp:attempts:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
 const USER_STATUS_PREFIX = 'auth:user_status:';
 
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_LOCKOUT_SECONDS = 900;
+const MAX_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 
 export type OtpPurpose = 'verification' | 'password-reset';
 
@@ -28,6 +27,13 @@ export interface IUserAuthStatus {
 
 const hashToken = (token: string): string =>
     createHash('sha256').update(token).digest('hex');
+
+const safeHashEqual = (a: string, b: string): boolean => {
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return timingSafeEqual(bufA, bufB);
+};
 
 const STORE_REFRESH_SESSION_SCRIPT = `
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
@@ -125,7 +131,7 @@ export const validateAndRotateRefreshToken = async (
 
 const REVOKE_REFRESH_SESSION_SCRIPT = `
 redis.call('DEL', KEYS[1])
-redis.call('SREM', KEYS[2], ARGV[3])
+redis.call('SREM', KEYS[2], ARGV[1])
 return 1
 `;
 
@@ -134,7 +140,7 @@ export const revokeRefreshToken = async (userId: string, tokenId: string): Promi
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
     await redisClient.eval(REVOKE_REFRESH_SESSION_SCRIPT, {
         keys: [sessionKey, userTokensKey],
-        arguments: [userId, tokenId, tokenId],
+        arguments: [tokenId],
     });
 };
 
@@ -146,15 +152,11 @@ export const revokeAllUserSessions = async (userId: string): Promise<void> => {
     await invalidateUserAuthStatus(userId);
 };
 
-const otpPrefixFor = (purpose: OtpPurpose): string =>
-    purpose === 'verification' ? EMAIL_VERIFICATION_PREFIX : RESET_TOKEN_PREFIX;
+const otpKeyFor = (purpose: OtpPurpose, userId: string): string =>
+    `${purpose === 'verification' ? EMAIL_VERIFICATION_PREFIX : RESET_TOKEN_PREFIX}${userId}`;
 
 const invalidateActiveOtp = async (purpose: OtpPurpose, userId: string): Promise<void> => {
-    const activeKey = `${ACTIVE_OTP_PREFIX}${purpose}:${userId}`;
-    const prevHash = await redisClient.getDel(activeKey);
-    if (prevHash) {
-        await redisClient.del(`${otpPrefixFor(purpose)}${prevHash}`);
-    }
+    await redisClient.del(otpKeyFor(purpose, userId));
 };
 
 export const assertOtpNotLocked = async (
@@ -204,76 +206,73 @@ export const createEmailVerificationToken = async (
     userId: string,
     expirySeconds = 900,
 ): Promise<string> => {
-    await invalidateActiveOtp('verification', userId);
     const otp = String(randomInt(100000, 1000000));
     const otpHash = hashToken(otp);
-    await Promise.all([
-        redisClient.set(`${EMAIL_VERIFICATION_PREFIX}${otpHash}`, userId, { EX: expirySeconds }),
-        redisClient.set(`${ACTIVE_OTP_PREFIX}verification:${userId}`, otpHash, { EX: expirySeconds }),
-    ]);
+    await redisClient.set(otpKeyFor('verification', userId), otpHash, { EX: expirySeconds });
     return otp;
 };
 
-export const verifyAndConsumeEmailToken = async (rawToken: string): Promise<string> => {
-    const otpHash = hashToken(rawToken.trim());
-    const userId = await redisClient.getDel(`${EMAIL_VERIFICATION_PREFIX}${otpHash}`);
-    if (!userId) {
+export const verifyAndConsumeEmailToken = async (
+    userId: string,
+    rawToken: string,
+): Promise<void> => {
+    const key = otpKeyFor('verification', userId);
+    const storedHash = await redisClient.get(key);
+    const candidateHash = hashToken(rawToken.trim());
+    if (!storedHash || !safeHashEqual(storedHash, candidateHash)) {
         throw new UnauthorizedError(
             'Verification OTP is invalid or has expired',
             'EMAIL_VERIFICATION_TOKEN_INVALID',
         );
     }
-    await redisClient.del(`${ACTIVE_OTP_PREFIX}verification:${userId}`);
-    return userId;
+    const deleted = await redisClient.del(key);
+    if (deleted === 0) {
+        throw new UnauthorizedError(
+            'Verification OTP is invalid or has expired',
+            'EMAIL_VERIFICATION_TOKEN_INVALID',
+        );
+    }
 };
 
 export const createPasswordResetToken = async (
     userId: string,
     expirySeconds = 900,
 ): Promise<string> => {
-    await invalidateActiveOtp('password-reset', userId);
     const otp = String(randomInt(100000, 1000000));
     const otpHash = hashToken(otp);
-    await Promise.all([
-        redisClient.set(`${RESET_TOKEN_PREFIX}${otpHash}`, userId, { EX: expirySeconds }),
-        redisClient.set(`${ACTIVE_OTP_PREFIX}password-reset:${userId}`, otpHash, { EX: expirySeconds }),
-    ]);
+    await redisClient.set(otpKeyFor('password-reset', userId), otpHash, { EX: expirySeconds });
     return otp;
 };
 
-export const verifyAndConsumePasswordResetToken = async (rawToken: string): Promise<string> => {
-    const otpHash = hashToken(rawToken.trim());
-    const userId = await redisClient.getDel(`${RESET_TOKEN_PREFIX}${otpHash}`);
-    if (!userId) {
+export const verifyAndConsumePasswordResetToken = async (
+    userId: string,
+    rawToken: string,
+): Promise<void> => {
+    const key = otpKeyFor('password-reset', userId);
+    const storedHash = await redisClient.get(key);
+    const candidateHash = hashToken(rawToken.trim());
+    if (!storedHash || !safeHashEqual(storedHash, candidateHash)) {
         throw new UnauthorizedError(
             'Password reset OTP is invalid or has expired',
             'RESET_TOKEN_INVALID',
         );
     }
-    await redisClient.del(`${ACTIVE_OTP_PREFIX}password-reset:${userId}`);
-    return userId;
+    const deleted = await redisClient.del(key);
+    if (deleted === 0) {
+        throw new UnauthorizedError(
+            'Password reset OTP is invalid or has expired',
+            'RESET_TOKEN_INVALID',
+        );
+    }
 };
 
 export const blacklistAccessToken = async (
     token: string,
-    expirySeconds?: number,
+    expSeconds?: number,
 ): Promise<void> => {
-    let ttl = expirySeconds;
-    if (ttl === undefined) {
-        try {
-            const decoded = jwt.decode(token) as { exp?: number } | null;
-            if (decoded && typeof decoded.exp === 'number') {
-                const nowSec = Math.floor(Date.now() / 1000);
-                ttl = decoded.exp - nowSec;
-            }
-        } catch {
-            // fallback
-        }
-    }
-
-    if (ttl === undefined) {
-        ttl = 900;
-    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const remaining = typeof expSeconds === 'number' ? expSeconds - nowSec : MAX_ACCESS_TOKEN_TTL_SECONDS;
+    const ttl = Math.min(remaining, MAX_ACCESS_TOKEN_TTL_SECONDS);
 
     // Token already expired naturally; no need to write to Redis
     if (ttl <= 0) {

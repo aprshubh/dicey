@@ -50,6 +50,11 @@ if ARGV[4] ~= '' then
     redis.call('SET', KEYS[3], ARGV[4], 'EX', 2592000)
     redis.call('SADD', KEYS[4], ARGV[5])
 end
+if ARGV[6] ~= '' then
+    redis.call('ZADD', KEYS[5], tonumber(ARGV[6]), ARGV[5])
+else
+    redis.call('ZREM', KEYS[5], ARGV[5])
+end
 return 1
 `;
 
@@ -59,6 +64,7 @@ const publishRoom = async (room: RoomDocument): Promise<void> => {
             type: 'room:updated',
             roomId: room.id,
             revision: room.revision,
+            serverTime: new Date().toISOString(),
             room,
         }));
     } catch (error) {
@@ -79,25 +85,30 @@ const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<v
     const historyRecord = room.status === 'finished' && room.game?.winnerId && room.startedAt
         ? JSON.stringify(toHistoryRecord(room))
         : '';
+    const deadlineMs = room.status === 'playing' && room.game?.turnExpiresAt
+        ? Date.parse(room.game.turnExpiresAt)
+        : Number.NaN;
+    const deadlineArg = Number.isFinite(deadlineMs) ? String(deadlineMs) : '';
+
     const result = await redisClient.eval(ROOM_CAS_SCRIPT, {
         keys: [
             roomKey(room.id),
             `${ROOM_CODE_PREFIX}${room.code}`,
             `dicey:match-history:pending:${room.id}`,
             'dicey:match-history:pending',
+            TURN_DEADLINES_KEY,
         ],
-        arguments: [String(expectedRevision), JSON.stringify(room), String(ROOM_TTL_SECONDS), historyRecord, room.id],
+        arguments: [
+            String(expectedRevision),
+            JSON.stringify(room),
+            String(ROOM_TTL_SECONDS),
+            historyRecord,
+            room.id,
+            deadlineArg,
+        ],
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
     if (Number(result) !== 1) throw new ConflictError('Room changed. Refresh the room state and retry.');
-    if (room.status === 'playing' && room.game?.turnExpiresAt) {
-        const deadlineMs = Date.parse(room.game.turnExpiresAt);
-        if (Number.isFinite(deadlineMs)) {
-            await redisClient.zAdd(TURN_DEADLINES_KEY, [{ score: deadlineMs, value: room.id }]);
-        }
-    } else {
-        await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
-    }
     await publishRoom(room);
 };
 

@@ -24,10 +24,11 @@ const asyncRoute = (
 router.use(authenticate, matchReadLimiter);
 
 router.get('/history', validate(historyQuerySchema), asyncRoute(async (req, res) => {
+    const query = (res.locals.query ?? req.query) as { page: number; limit: number };
     const result = await getUserMatchHistory(
         req.user!.userId,
-        Number(req.query.page),
-        Number(req.query.limit),
+        Number(query.page),
+        Number(query.limit),
     );
     res.status(200).json({ success: true, data: result });
 }));

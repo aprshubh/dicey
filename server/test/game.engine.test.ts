@@ -152,6 +152,21 @@ const players = [
 }
 
 {
+  // H4: Abandoned game auto-forfeits after 3 consecutive timeouts
+  let state = createGame(players, 'zombie-game-test');
+  const future = () => new Date(Date.now() + 60_000);
+  // Red misses 1, Green misses 1, Red misses 2, Green misses 2, Red misses 3 -> Red auto-forfeits -> Green wins!
+  state = handleTurnTimeout(state, undefined, future()).state; // Red: 1
+  state = handleTurnTimeout(state, undefined, future()).state; // Green: 1
+  state = handleTurnTimeout(state, undefined, future()).state; // Red: 2
+  state = handleTurnTimeout(state, undefined, future()).state; // Green: 2
+  const finalResult = handleTurnTimeout(state, undefined, future()); // Red: 3 -> forfeit
+  assert.equal(finalResult.state.phase, 'finished', '3 consecutive timeouts must auto-forfeit abandoned game');
+  assert.equal(finalResult.state.winnerId, 'green-player');
+  assert.equal(finalResult.state.players[0].finishRank, 99);
+}
+
+{
   // Test forfeitPlayer
   const state = createGame(players, 'forfeit-test');
   assert.equal(state.phase, 'awaiting_roll');
