@@ -305,10 +305,12 @@ function App() {
         soundFx.six();
       }
       if (result.threeSixesForfeit) {
+        soundFx.forfeit();
         flashBanner('THREE 6s — TURN LOST');
       } else if (result.noLegalMoves && result.bonusRoll) {
         flashBanner('NO MOVES — ROLL AGAIN');
       } else if (result.noLegalMoves) {
+        soundFx.noMoves();
         flashBanner('NO MOVES');
       }
 
@@ -669,7 +671,11 @@ function App() {
                 className="top-pill-btn login-pill-btn"
                 onClick={handleOpenLogin}
               >
-                👤 Login
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <span>LOGIN</span>
               </button>
             )}
           </div>
@@ -679,73 +685,102 @@ function App() {
             onClick={toggleSound}
             aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
           >
-            {soundOn ? '🔊' : '🔇'}
+            {soundOn ? (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            ) : (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            )}
           </button>
         </header>
 
         <section className="home-hero">
-          <div className="brand-emblem" aria-hidden="true">
-            <span className="emblem-q q-red" />
-            <span className="emblem-q q-green" />
-            <span className="emblem-q q-blue" />
-            <span className="emblem-q q-yellow" />
-            <span className="emblem-star">★</span>
+          <div className="brand-lockup">
+            <div className="brand-emblem" aria-hidden="true">
+              <span className="emblem-q q-red" />
+              <span className="emblem-q q-green" />
+              <span className="emblem-q q-blue" />
+              <span className="emblem-q q-yellow" />
+            </div>
+            <div className="brand-wordmark">
+              <div className="brand-title-row">
+                <h1 className="brand-title">DICEY</h1>
+                <span className="brand-badge">ARCADE</span>
+              </div>
+              <p className="brand-sub">DROP A 6 OR CRY.</p>
+            </div>
           </div>
-          <h1 className="brand-title">DICEY</h1>
-          <p className="brand-sub">Classic Ludo</p>
         </section>
 
-        <nav className="mode-stack" aria-label="Game modes">
+        <nav className="mode-bento" aria-label="Game modes">
           <button
             type="button"
-            className="mode-card mode-computer"
-            onClick={() => openOfflineSetup('vs-computer')}
-          >
-            <span className="mode-icon" aria-hidden="true">
-              🤖
-            </span>
-            <span className="mode-copy">
-              <strong>Play vs Computer</strong>
-              <span>Offline · Smart AI</span>
-            </span>
-            <span className="mode-arrow" aria-hidden="true">
-              ›
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="mode-card mode-local"
-            onClick={() => openOfflineSetup('pass-and-play')}
-          >
-            <span className="mode-icon" aria-hidden="true">
-              🎲
-            </span>
-            <span className="mode-copy">
-              <strong>Pass &amp; Play</strong>
-              <span>Offline · 2 to 4 Players</span>
-            </span>
-            <span className="mode-arrow" aria-hidden="true">
-              ›
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="mode-card mode-online"
+            className="bento-hero mode-online"
             onClick={handlePlayOnlineTap}
           >
-            <span className="mode-icon" aria-hidden="true">
-              🌐
-            </span>
-            <span className="mode-copy">
-              <strong>Play Online</strong>
-              <span>{user ? 'Create or Join Room' : 'Login to Play with Friends'}</span>
-            </span>
-            <span className="mode-arrow" aria-hidden="true">
-              ›
-            </span>
+            <div className="bento-hero-top">
+              <span className="sticker-tag">
+                <span className="live-dot" aria-hidden="true" />
+                LIVE ROOMS
+              </span>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mode-arrow">
+                <path d="M7 17 17 7" />
+                <path d="M7 7h10v10" />
+              </svg>
+            </div>
+            <div className="bento-hero-copy">
+              <strong>PLAY ONLINE</strong>
+              <span>{user ? '6-char room code · 2 to 4 friends' : 'Login to host or join friends'}</span>
+            </div>
           </button>
+
+          <div className="bento-row">
+            <button
+              type="button"
+              className="bento-tile mode-computer"
+              onClick={() => openOfflineSetup('vs-computer')}
+            >
+              <span className="mode-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="11" width="18" height="10" rx="2" />
+                  <circle cx="12" cy="5" r="2" />
+                  <path d="M12 7v4" />
+                  <line x1="8" y1="16" x2="8.01" y2="16" />
+                  <line x1="16" y1="16" x2="16.01" y2="16" />
+                </svg>
+              </span>
+              <span className="bento-tile-copy">
+                <strong>VS BOT</strong>
+                <span>Smart offline AI</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="bento-tile mode-local"
+              onClick={() => openOfflineSetup('pass-and-play')}
+            >
+              <span className="mode-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </span>
+              <span className="bento-tile-copy">
+                <strong>HOT SEAT</strong>
+                <span>Pass the phone</span>
+              </span>
+            </button>
+          </div>
         </nav>
 
         {/* Offline Setup Modal */}
@@ -972,7 +1007,19 @@ function App() {
           onClick={toggleSound}
           aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
         >
-          {soundOn ? '🔊' : '🔇'}
+          {soundOn ? (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          ) : (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="22" y1="9" x2="16" y2="15" />
+              <line x1="16" y1="9" x2="22" y2="15" />
+            </svg>
+          )}
         </button>
       </header>
 
@@ -1018,12 +1065,14 @@ function App() {
         <div className="winner-backdrop" role="dialog" aria-modal="true" aria-label="Match finished">
           <div className="winner-card">
             <div className="winner-crown" aria-hidden="true">
-              👑
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="#c8ff00" stroke="#111114" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14" />
+              </svg>
             </div>
             <p className="winner-kicker">VICTORY</p>
             <h2
               className="winner-name"
-              style={{ color: COLOR_PALETTE[winnerPlayer.color].light }}
+              style={{ '--win-accent': COLOR_PALETTE[winnerPlayer.color].main } as React.CSSProperties}
             >
               {winnerPlayer.name} Wins!
             </h2>

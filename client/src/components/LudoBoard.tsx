@@ -14,32 +14,32 @@ export const COLOR_PALETTE: Record<
   }
 > = {
   red: {
-    main: '#e63946',
-    dark: '#b51d29',
-    light: '#ff6b76',
-    tint: '#fde8ea',
-    label: 'Red',
+    main: '#ff4d6d',
+    dark: '#d62848',
+    light: '#ff758f',
+    tint: '#ffe5ea',
+    label: 'Coral Red',
   },
   green: {
-    main: '#16a34a',
-    dark: '#117a37',
+    main: '#22c55e',
+    dark: '#15803d',
     light: '#4ade80',
-    tint: '#e5f8ec',
-    label: 'Green',
+    tint: '#dcfce7',
+    label: 'Mint Green',
   },
   yellow: {
-    main: '#eab308',
-    dark: '#b88604',
-    light: '#fde047',
-    tint: '#fef8dc',
-    label: 'Yellow',
+    main: '#ffd400',
+    dark: '#ca9e00',
+    light: '#ffe45e',
+    tint: '#fef9c3',
+    label: 'Sun Yellow',
   },
   blue: {
-    main: '#2563eb',
-    dark: '#1a49b8',
+    main: '#3b82f6',
+    dark: '#1d4ed8',
     light: '#60a5fa',
-    tint: '#e6efff',
-    label: 'Blue',
+    tint: '#dbeafe',
+    label: 'Cobalt Blue',
   },
 };
 
@@ -505,12 +505,12 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
         {/* Center Finish Crown (240..360) */}
         <g>
-          <polygon points="240,240 360,240 300,300" fill={COLOR_PALETTE.green.main} stroke="#ffffff" strokeWidth="2" />
-          <polygon points="360,240 360,360 300,300" fill={COLOR_PALETTE.yellow.main} stroke="#ffffff" strokeWidth="2" />
-          <polygon points="360,360 240,360 300,300" fill={COLOR_PALETTE.blue.main} stroke="#ffffff" strokeWidth="2" />
-          <polygon points="240,360 240,240 300,300" fill={COLOR_PALETTE.red.main} stroke="#ffffff" strokeWidth="2" />
-          <circle cx="300" cy="300" r="22" fill="#0f172a" stroke="#f5b82e" strokeWidth="3" />
-          {renderStar(300, 300, '#f5b82e', 'center-crown-star')}
+          <polygon points="240,240 360,240 300,300" fill={COLOR_PALETTE.green.main} stroke="#111114" strokeWidth="2.5" />
+          <polygon points="360,240 360,360 300,300" fill={COLOR_PALETTE.yellow.main} stroke="#111114" strokeWidth="2.5" />
+          <polygon points="360,360 240,360 300,300" fill={COLOR_PALETTE.blue.main} stroke="#111114" strokeWidth="2.5" />
+          <polygon points="240,360 240,240 300,300" fill={COLOR_PALETTE.red.main} stroke="#111114" strokeWidth="2.5" />
+          <circle cx="300" cy="300" r="22" fill="#111114" stroke="#c8ff00" strokeWidth="3" />
+          {renderStar(300, 300, '#c8ff00', 'center-crown-star')}
         </g>
 
         {/* Outer board border */}
@@ -519,10 +519,10 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           y="1"
           width="598"
           height="598"
-          rx="18"
+          rx="16"
           fill="none"
-          stroke="#cbd5e1"
-          strokeWidth="2"
+          stroke="#111114"
+          strokeWidth="3"
           pointerEvents="none"
         />
 
@@ -575,30 +575,33 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 {/* Invisible generous tap hitbox on mobile */}
                 {isInteractive && <circle cx="0" cy="0" r="24" fill="transparent" />}
 
-                {/* Pulsing golden selection halo */}
+                {/* Pulsing acid-lime / ink selection halo */}
                 {isInteractive && (
                   <circle
                     cx="0"
                     cy="0"
-                    r="19"
+                    r="19.5"
                     fill="none"
-                    stroke="#f5b82e"
-                    strokeWidth="3.2"
+                    stroke="#111114"
+                    strokeWidth="3.5"
+                    strokeDasharray="6 4"
                     className="pawn-pulse-ring"
                   />
                 )}
 
-                {/* 3D Glossy Ludo Pawn Pin */}
-                <g transform={`scale(${scale})`} filter="url(#pawn-shadow)">
-                  {/* Outer white rim */}
-                  <circle cx="0" cy="0" r="14.5" fill="#ffffff" />
-                  {/* Colored glossy body */}
-                  <circle cx="0" cy="0" r="12" fill={`url(#grad-${player.color})`} />
-                  {/* Inner jewel ring */}
-                  <circle cx="0" cy="0" r="7.2" fill="#ffffff" opacity="0.92" />
-                  <circle cx="0" cy="0" r="4.6" fill={pal.main} />
-                  {/* Specular shine dot */}
-                  <circle cx="-4" cy="-4.5" r="2.6" fill="#ffffff" opacity="0.7" />
+                {/* Crisp Neo-Brutalist Ludo Pawn Pin */}
+                <g transform={`scale(${scale})`}>
+                  {/* Hard offset ink drop shadow */}
+                  <circle cx="2" cy="2.5" r="14.2" fill="#111114" opacity="0.28" />
+                  {/* Outer ink rim */}
+                  <circle cx="0" cy="0" r="14.5" fill="#111114" />
+                  {/* Crisp white ring */}
+                  <circle cx="0" cy="0" r="12.2" fill="#ffffff" />
+                  {/* Bold sticker body */}
+                  <circle cx="0" cy="0" r="10.2" fill={pal.main} />
+                  {/* Inner jewel dot */}
+                  <circle cx="0" cy="0" r="4.8" fill="#ffffff" />
+                  <circle cx="0" cy="0" r="2.6" fill="#111114" />
                 </g>
               </g>
             );
