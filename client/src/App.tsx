@@ -94,8 +94,13 @@ function App() {
   const lastSeenRollIdRef = useRef<number>(0);
   const offlineGameIdRef = useRef<string | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  const roomRef = useRef<RoomDocument | null>(null);
+  const isRollingRef = useRef<boolean>(false);
+  const pendingWsRoomRef = useRef<RoomDocument | null>(null);
   const onlineSessionGenRef = useRef<number>(0);
   const wasReconnectingRef = useRef<boolean>(false);
+
+  roomRef.current = room;
 
   const flashBanner = useCallback((msg: string) => {
     setBannerText(msg);
@@ -115,9 +120,15 @@ function App() {
   const applyRoomUpdate = useCallback((updated: RoomDocument, expectedRoomId?: string) => {
     if (activeRoomIdRef.current !== updated.id) return;
     if (expectedRoomId && expectedRoomId !== updated.id) return;
+    if (updated.status === 'finished' || updated.game?.phase === 'finished') {
+      saveActiveRoomId(null);
+    }
     setRoom((prev) => {
       if (prev && prev.id === updated.id && updated.revision < prev.revision) {
         return prev;
+      }
+      if (prev?.game?.phase !== 'finished' && updated.game?.phase === 'finished') {
+        window.setTimeout(() => soundFx.win(), 350);
       }
       return updated;
     });
@@ -239,6 +250,14 @@ function App() {
       }
 
       if (event.room?.id === subscribedRoomId) {
+        // Don't spoil/interrupt our own 600ms dice tumble with an early WS broadcast
+        if (isRollingRef.current) {
+          const buffered = pendingWsRoomRef.current;
+          if (!buffered || event.room.revision >= buffered.revision) {
+            pendingWsRoomRef.current = event.room;
+          }
+          return;
+        }
         applyRoomUpdate(event.room, subscribedRoomId);
         if (activeRoomIdRef.current === subscribedRoomId && event.room.status === 'playing' && event.room.game) {
           setScreen('online-game');
@@ -536,17 +555,27 @@ function App() {
     }
   };
 
+  const takeBufferedWsRoom = (): RoomDocument | null => {
+    const r = pendingWsRoomRef.current;
+    pendingWsRoomRef.current = null;
+    return r;
+  };
+
   const handleOnlineRoll = async () => {
-    if (!room?.game || isRolling || onlineBusy) return;
-    const targetRoomId = room.id;
-    const active = room.game.players[room.game.currentPlayerIndex];
+    const currentRoom = roomRef.current;
+    if (!currentRoom?.game || isRollingRef.current || onlineBusy) return;
+    const targetRoomId = currentRoom.id;
+    const prevConsecutiveSixes = currentRoom.game.consecutiveSixes;
+    const active = currentRoom.game.players[currentRoom.game.currentPlayerIndex];
+    isRollingRef.current = true;
+    pendingWsRoomRef.current = null;
     setIsRolling(true);
     setOnlineBusy(true);
     soundFx.diceRoll();
     try {
       // Ensure a crisp visible dice tumble (~600ms) even on fast connections
       const [updated] = await Promise.all([
-        roomsApi.rollDice(targetRoomId, room.revision),
+        roomsApi.rollDice(targetRoomId, currentRoom.revision),
         new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
       ]);
       if (activeRoomIdRef.current !== targetRoomId) return;
@@ -556,36 +585,75 @@ function App() {
       }
       if (rolled && active) {
         setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
-        if (rolled === 6) soundFx.six();
+        const threeSixes = rolled === 6 && prevConsecutiveSixes >= 2 && updated.game?.phase === 'awaiting_roll' &&
+          updated.game.players[updated.game.currentPlayerIndex]?.id !== active.id;
+        if (threeSixes) {
+          soundFx.forfeit();
+          flashBanner('THREE 6s — TURN LOST');
+        } else if (updated.game?.phase === 'awaiting_roll') {
+          const keptTurn = updated.game.players[updated.game.currentPlayerIndex]?.id === active.id;
+          if (rolled === 6 && keptTurn) {
+            soundFx.six();
+            flashBanner('NO MOVES — ROLL AGAIN');
+          } else {
+            soundFx.noMoves();
+            flashBanner('NO MOVES');
+          }
+        } else if (rolled === 6) {
+          soundFx.six();
+        }
       }
-      applyRoomUpdate(updated, targetRoomId);
+      const buffered = takeBufferedWsRoom();
+      const latest = buffered && buffered.id === updated.id && buffered.revision > updated.revision
+        ? buffered
+        : updated;
+      applyRoomUpdate(latest, targetRoomId);
     } catch (err) {
       if (activeRoomIdRef.current !== targetRoomId) return;
-      flashBanner(err instanceof Error ? err.message : 'Roll failed');
+      const msg = err instanceof Error ? err.message : 'Roll failed';
+      if (!msg.toLowerCase().includes('stale')) {
+        flashBanner(msg);
+      }
       void roomsApi
         .getRoom(targetRoomId)
         .then((fresh) => applyRoomUpdate(fresh, targetRoomId))
         .catch(() => {});
     } finally {
+      isRollingRef.current = false;
+      const leftover = takeBufferedWsRoom();
+      if (leftover) applyRoomUpdate(leftover, targetRoomId);
       setIsRolling(false);
       setOnlineBusy(false);
     }
   };
 
   const handleOnlineMove = async (tokenId: string) => {
-    if (!room?.game || onlineBusy) return;
-    const targetRoomId = room.id;
+    const currentRoom = roomRef.current;
+    if (!currentRoom?.game || onlineBusy) return;
+    const targetRoomId = currentRoom.id;
+    const activeBefore = currentRoom.game.players[currentRoom.game.currentPlayerIndex];
+    const rolledBefore = currentRoom.game.diceValue;
     setOnlineBusy(true);
     try {
-      const updated = await roomsApi.moveToken(targetRoomId, tokenId, room.revision);
+      const updated = await roomsApi.moveToken(targetRoomId, tokenId, currentRoom.revision);
       if (activeRoomIdRef.current !== targetRoomId) return;
-      applyRoomUpdate(updated, targetRoomId);
-      if (updated.game?.phase === 'finished') {
-        window.setTimeout(() => soundFx.win(), 350);
+      if (updated.game && activeBefore && updated.game.phase !== 'finished') {
+        const activeAfter = updated.game.players[updated.game.currentPlayerIndex];
+        if (activeAfter?.id === activeBefore.id) {
+          if (rolledBefore === 6) {
+            flashBanner('ROLLED 6! BONUS ROLL');
+          } else {
+            flashBanner('BONUS ROLL!');
+          }
+        }
       }
+      applyRoomUpdate(updated, targetRoomId);
     } catch (err) {
       if (activeRoomIdRef.current !== targetRoomId) return;
-      flashBanner(err instanceof Error ? err.message : 'Move failed');
+      const msg = err instanceof Error ? err.message : 'Move failed';
+      if (!msg.toLowerCase().includes('stale')) {
+        flashBanner(msg);
+      }
       void roomsApi
         .getRoom(targetRoomId)
         .then((fresh) => applyRoomUpdate(fresh, targetRoomId))
@@ -661,6 +729,7 @@ function App() {
     if (!activeGame || activeGame.phase !== 'awaiting_roll' || isRolling || isAnimatingMove) {
       return false;
     }
+    if (!isOfflineScreen && opponentRollingColor !== null) return false;
     if (!currentPlayer || currentPlayer.color !== color) return false;
     if (isOfflineScreen) {
       return !currentPlayer.isBot;

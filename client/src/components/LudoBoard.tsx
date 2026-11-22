@@ -206,25 +206,38 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   });
   const [hoppingTokenId, setHoppingTokenId] = useState<string | null>(null);
   const visualRef = useRef<Record<string, number>>(visualProgress);
+  const gameRef = useRef<GameState>(game);
   const gameIdRef = useRef<string>(game.id);
   const timersRef = useRef<number[]>([]);
+
+  gameRef.current = game;
+
+  // Only re-run hop animation when token positions or game.id actually change (never on dice/turn/WS updates!)
+  const positionsKey = useMemo(
+    () =>
+      `${game.id}|${game.players
+        .map((p) => `${p.id}:${p.tokens.map((t) => t.progress).join(',')}`)
+        .join('|')}`,
+    [game.id, game.players],
+  );
 
   useEffect(() => {
     visualRef.current = visualProgress;
   }, [visualProgress]);
 
   useEffect(() => {
+    const currentGame = gameRef.current;
     const clearTimers = () => {
       timersRef.current.forEach((id) => window.clearTimeout(id));
       timersRef.current = [];
     };
 
     // Reset immediately when starting a new game
-    if (gameIdRef.current !== game.id) {
+    if (gameIdRef.current !== currentGame.id) {
       clearTimers();
-      gameIdRef.current = game.id;
+      gameIdRef.current = currentGame.id;
       const fresh: Record<string, number> = {};
-      for (const p of game.players) {
+      for (const p of currentGame.players) {
         for (const t of p.tokens) fresh[t.id] = t.progress;
       }
       visualRef.current = fresh;
@@ -238,7 +251,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     const advances: Array<{ id: string; from: number; to: number }> = [];
     const captures: Array<{ id: string }> = [];
 
-    for (const p of game.players) {
+    for (const p of currentGame.players) {
       for (const t of p.tokens) {
         const cur = visualRef.current[t.id];
         if (cur === undefined) {
@@ -309,7 +322,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     return () => {
       clearTimers();
     };
-  }, [game, onAnimatingChange]);
+  }, [positionsKey, onAnimatingChange]);
 
   // Ensure parent animating flag resets if board unmounts mid-hop
   useEffect(() => {
