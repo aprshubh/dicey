@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY . .
 RUN npm run build
 
-FROM nginx:1.28-alpine
+FROM nginx:stable-alpine
 
 LABEL org.opencontainers.image.source="https://github.com/aprshubh/Dicey-backend"
 LABEL org.opencontainers.image.description="Dicey frontend (Nginx + React SPA)"
