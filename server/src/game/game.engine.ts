@@ -139,10 +139,13 @@ const isBlockedByOpponentBlockade = (
   from: number,
   to: number,
   players: GamePlayer[],
+  safeCells: readonly number[],
 ): boolean => {
   const pathStart = from < 0 ? 0 : from + 1;
   for (let progress = pathStart; progress <= to && progress < OUTER_TRACK_STEPS; progress += 1) {
     const cell = globalCell(player, progress);
+    // Safe cells (start squares & star cells) are shared safe zones and never form blockades
+    if (safeCells.includes(cell)) continue;
     for (const opponent of players) {
       if (opponent.id === player.id) continue;
       const occupying = opponent.tokens.filter(
@@ -215,12 +218,12 @@ export const getLegalTokenIds = (
     .filter((token) => {
       if (token.progress === -1) {
         if (diceValue !== 6) return false;
-        return !isBlockedByOpponentBlockade(player, -1, 0, state.players);
+        return !isBlockedByOpponentBlockade(player, -1, 0, state.players, config.safeCells);
       }
       if (token.progress >= finish) return false;
       const target = token.progress + diceValue;
       if (target > finish) return false;
-      if (isBlockedByOpponentBlockade(player, token.progress, target, state.players)) {
+      if (isBlockedByOpponentBlockade(player, token.progress, target, state.players, config.safeCells)) {
         return false;
       }
       return true;

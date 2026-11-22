@@ -70,6 +70,8 @@ export const isBlockedByOpponentBlockade = (
   const pathStart = from < 0 ? 0 : from + 1;
   for (let progress = pathStart; progress <= to && progress < OFFLINE_TRACK_LENGTH; progress += 1) {
     const cell = globalCellFor(player.color, progress);
+    // Safe cells (start squares & star cells) are shared safe zones and never form blockades
+    if (SAFE_GLOBAL_CELLS.has(cell)) continue;
     for (const opponent of players) {
       if (opponent.id === player.id) continue;
       const occupying = opponent.tokens.filter(

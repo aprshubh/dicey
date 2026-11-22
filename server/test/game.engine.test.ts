@@ -112,6 +112,17 @@ const players = [
 }
 
 {
+  // Safe cells (e.g. Green start cell 13) must NOT form impassable blockades
+  const state = createGame(players, 'safe-cell-no-blockade-test');
+  state.players[0].tokens[0].progress = 11;
+  state.players[1].tokens[0].progress = 0; // cell 13 (safe)
+  state.players[1].tokens[1].progress = 0; // cell 13 (safe)
+  const result = rollDice(state, 'red-player', 4);
+  assert.equal(result.state.phase, 'awaiting_move', 'safe cells must not block passing through');
+  assert.deepEqual(getLegalTokenIds(result.state, 'red-player', 4), [state.players[0].tokens[0].id]);
+}
+
+{
   const state = createGame(players, 'invalid-state-test');
   assert.throws(() => rollDice({ ...state, currentPlayerIndex: 99 }, 'red-player', 1),
     (error: unknown) => error instanceof GameRuleError && error.code === 'INVALID_STATE');

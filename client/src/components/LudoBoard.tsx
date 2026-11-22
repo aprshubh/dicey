@@ -234,7 +234,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       }
     }
 
-    if (advances.length === 0 && captures.length === 0) return;
+    if (advances.length === 0 && captures.length === 0) {
+      setHoppingTokenId(null);
+      onAnimatingChange?.(false);
+      return;
+    }
 
     clearTimers();
     onAnimatingChange?.(true);
@@ -286,6 +290,13 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       clearTimers();
     };
   }, [game, onAnimatingChange]);
+
+  // Ensure parent animating flag resets if board unmounts mid-hop
+  useEffect(() => {
+    return () => {
+      onAnimatingChange?.(false);
+    };
+  }, [onAnimatingChange]);
 
   const bases: Array<{ color: PlayerColor; x: number; y: number }> = [
     { color: 'red', x: 0, y: 0 },

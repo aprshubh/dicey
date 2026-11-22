@@ -69,23 +69,23 @@ test('BUG-01: opponent blockade prevents passing or landing on blocked cell (hum
   assert.equal(chooseBotMove(rolledChoice.state), game.players[0].tokens[1].id);
 });
 
-test('BUG-01: opponent blockade on start square blocks yard deployment on 6', () => {
+test('BUG-01: safe cells (start squares & stars) do not form impassable blockades', () => {
   const game = createOfflineGame({
     mode: 'pass-and-play',
     playerCount: 2,
     humanColor: 'red',
     playerNames: ['Red', 'Yellow'],
   });
-  // Yellow (offset 26) at progress 26 -> cell (26 + 26) % 52 = 0 (Red start cell)
-  game.players[1].tokens[0].progress = 26;
-  game.players[1].tokens[1].progress = 26;
-  assert.equal(globalCellFor('yellow', 26), 0);
+  // Yellow (offset 26) at progress 0 -> cell 26 (Yellow's start safe cell)
+  // Red at progress 24 -> rolling 4 passes cell 26 (safe cell) and lands on 28
+  game.players[0].tokens[0].progress = 24;
+  game.players[1].tokens[0].progress = 0;
+  game.players[1].tokens[1].progress = 0;
+  assert.equal(globalCellFor('yellow', 0), 26);
 
-  const rolled = rollOfflineDice(game, 6);
-  assert.equal(rolled.noLegalMoves, true);
-  assert.equal(rolled.bonusRoll, true, 'six with no legal move grants bonus roll');
-  assert.equal(rolled.state.currentPlayerIndex, 0);
-  assert.equal(rolled.state.consecutiveSixes, 1);
+  const rolled = rollOfflineDice(game, 4);
+  assert.equal(rolled.noLegalMoves, false, 'opponent tokens on safe start square must not block passing');
+  assert.deepEqual(getOfflineLegalTokenIds(rolled.state, 4), [game.players[0].tokens[0].id]);
 });
 
 test('BUG-07: opponent blockade on outer track blocks entering home lane', () => {
