@@ -171,3 +171,23 @@ test('BUG-04 & BUG-06: track length is 51, finish is 56, capture and finish gran
   assert.equal(finished.extraTurn, true);
   assert.equal(finished.state.currentPlayerIndex, 0);
 });
+
+test('Finding 5: rollOfflineDice ignores invalid phase, finished games, and out-of-range rolls', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  // Out-of-range forced roll is rejected without mutating state
+  const invalidRoll = rollOfflineDice(game, 7);
+  assert.equal(invalidRoll.rolledValue, 0);
+  assert.equal(invalidRoll.state.revision, game.revision);
+
+  // Rolling during awaiting_move is rejected
+  const rolled = rollOfflineDice(game, 6);
+  assert.equal(rolled.state.phase, 'awaiting_move');
+  const duplicateRoll = rollOfflineDice(rolled.state, 4);
+  assert.equal(duplicateRoll.rolledValue, 0);
+  assert.equal(duplicateRoll.state.revision, rolled.state.revision);
+});

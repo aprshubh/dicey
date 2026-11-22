@@ -1,7 +1,10 @@
 const BASE_URL = '/api/v1';
 const REFRESH_LOCK_NAME = 'dicey:auth-refresh';
+const REFRESH_LEASE_KEY = 'dicey:refresh-lease';
 const REFRESH_TS_KEY = 'dicey:last-refresh-at';
 const RECENT_REFRESH_WINDOW_MS = 4000;
+const LEASE_TTL_MS = 8000;
+const TAB_ID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export class ApiError extends Error {
   constructor(message: string, public statusCode: number, public code?: string) {
@@ -28,6 +31,37 @@ const markRefreshedNow = (): void => {
   }
 };
 
+const waitWithBroadcastFallback = (startedAt: number): Promise<boolean> =>
+  new Promise<boolean>((resolve) => {
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(REFRESH_LOCK_NAME) : null;
+    const finish = (ok: boolean) => {
+      window.clearTimeout(timer);
+      channel?.close();
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => {
+      finish(getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS);
+    }, 3000);
+    if (channel) {
+      channel.onmessage = (event) => {
+        if (event.data?.type === 'done') {
+          finish(Boolean(event.data.ok));
+        }
+      };
+    }
+  });
+
+const broadcastRefreshDone = (ok: boolean): void => {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(REFRESH_LOCK_NAME);
+    channel.postMessage({ type: 'done', ok });
+    channel.close();
+  } catch {
+    // ignore
+  }
+};
+
 const executeRefresh = async (startedAt: number): Promise<boolean> => {
   // Another tab just rotated the cookies while we waited for the lock — reuse its fresh cookies!
   if (getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS) {
@@ -41,11 +75,42 @@ const executeRefresh = async (startedAt: number): Promise<boolean> => {
     });
     if (response.ok) {
       markRefreshedNow();
+      broadcastRefreshDone(true);
       return true;
     }
+    broadcastRefreshDone(false);
     return false;
   } catch {
+    broadcastRefreshDone(false);
     return false;
+  }
+};
+
+const executeRefreshWithLeaseFallback = async (startedAt: number): Promise<boolean> => {
+  const now = Date.now();
+  try {
+    const raw = localStorage.getItem(REFRESH_LEASE_KEY);
+    if (raw) {
+      const lease = JSON.parse(raw) as { owner?: string; expiresAt?: number };
+      if (lease.owner && lease.owner !== TAB_ID && (lease.expiresAt ?? 0) > now) {
+        return waitWithBroadcastFallback(startedAt);
+      }
+    }
+    localStorage.setItem(REFRESH_LEASE_KEY, JSON.stringify({ owner: TAB_ID, expiresAt: now + LEASE_TTL_MS }));
+  } catch {
+    // storage unavailable; proceed directly
+  }
+  try {
+    return await executeRefresh(startedAt);
+  } finally {
+    try {
+      const raw = localStorage.getItem(REFRESH_LEASE_KEY);
+      if (raw && JSON.parse(raw)?.owner === TAB_ID) {
+        localStorage.removeItem(REFRESH_LEASE_KEY);
+      }
+    } catch {
+      // ignore
+    }
   }
 };
 
@@ -56,7 +121,7 @@ const refreshSession = (): Promise<boolean> => {
       if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks?.request) {
         return Boolean(await navigator.locks.request(REFRESH_LOCK_NAME, () => executeRefresh(startedAt)));
       }
-      return executeRefresh(startedAt);
+      return executeRefreshWithLeaseFallback(startedAt);
     };
     refreshRequest = run().finally(() => {
       refreshRequest = null;

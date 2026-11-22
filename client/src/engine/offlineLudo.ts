@@ -182,6 +182,34 @@ export const rollOfflineDice = (
   noLegalMoves: boolean;
   bonusRoll: boolean;
 } => {
+  const activePlayer = state.players[state.currentPlayerIndex];
+  if (
+    state.phase !== 'awaiting_roll' ||
+    state.winnerId !== null ||
+    !activePlayer ||
+    activePlayer.finishRank !== null
+  ) {
+    return {
+      state,
+      rolledValue: 0,
+      threeSixesForfeit: false,
+      noLegalMoves: false,
+      bonusRoll: false,
+    };
+  }
+  if (
+    forcedRoll !== undefined &&
+    (!Number.isInteger(forcedRoll) || forcedRoll < 1 || forcedRoll > 6)
+  ) {
+    return {
+      state,
+      rolledValue: 0,
+      threeSixesForfeit: false,
+      noLegalMoves: false,
+      bonusRoll: false,
+    };
+  }
+
   const rolledValue = forcedRoll ?? Math.floor(Math.random() * 6) + 1;
   const next = cloneGame(state);
   next.diceValue = rolledValue;

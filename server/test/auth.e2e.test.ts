@@ -26,12 +26,15 @@ const extractCookies = (res: Response): { accessToken: string; refreshToken: str
 };
 
 const runTests = async () => {
+    if (config.isProduction) {
+        throw new Error('Refusing to run e2e tests in production mode.');
+    }
     console.log('--- STARTING PRODUCTION AUTH TEST SUITE ---');
 
     await connectDB(config.mongoUri);
     await connectRedis();
 
-    await User.deleteMany({ email: { $regex: /^test_/ } });
+    const createdTestEmails = new Set<string>([TEST_EMAIL.toLowerCase()]);
 
     const server = createServer(app);
     await new Promise<void>((resolve) => {
@@ -374,6 +377,7 @@ const runTests = async () => {
         // 18. Account-level OTP attempt lockout (5 wrong attempts invalidates OTP & blocks)
         console.log('\n[18] Testing account-level OTP brute-force lockout...');
         const otpUserEmail = `test_otp_${Date.now()}@example.com`;
+        createdTestEmails.add(otpUserEmail.toLowerCase());
         const otpRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -406,12 +410,11 @@ const runTests = async () => {
         assert.equal(validAfterLock.status, 429, 'Locked account cannot verify even with previous OTP');
         console.log('✓ Account-level 5-attempt OTP lockout verified');
 
-        await User.deleteMany({ email: { $regex: /^test_/ } });
-
         console.log('\n=============================================');
         console.log('🎉 ALL 18 INTEGRATION TESTS PASSED PERFECTLY!');
         console.log('=============================================');
     } finally {
+        await User.deleteMany({ email: { $in: [...createdTestEmails] } }).catch(() => {});
         await new Promise<void>((resolve, reject) => {
             server.close((error) => error ? reject(error) : resolve());
         });

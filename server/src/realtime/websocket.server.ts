@@ -216,26 +216,15 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
             return;
         }
 
-        let room;
         try {
-            room = await roomService.getRoomForMember(roomId, peer.userId);
+            await roomService.getRoomForMember(roomId, peer.userId);
         } catch {
             sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
             return;
         }
         if (peer.isClosed) return;
 
-        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
-        await redisClient.sAdd(presenceKey, peer.connectionId);
-        await redisClient.expire(presenceKey, 90);
-
-        if (peer.isClosed) {
-            void redisClient.sRem(presenceKey, peer.connectionId).catch((error: unknown) => {
-                console.error('Closed-peer presence cleanup failed:', error);
-            });
-            return;
-        }
-
+        // Register in local room set BEFORE reading the final snapshot so no concurrent broadcast is missed
         let peers = connectionsByRoom.get(roomId);
         if (!peers) {
             peers = new Set<WebSocketPeer>();
@@ -243,6 +232,33 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
         }
         peers.add(peer);
         peer.rooms.add(roomId);
+
+        const presenceKey = 'dicey:presence:' + roomId + ':' + peer.userId;
+        await redisClient.sAdd(presenceKey, peer.connectionId);
+        await redisClient.expire(presenceKey, 90);
+
+        if (peer.isClosed) {
+            peers.delete(peer);
+            if (peers.size === 0) connectionsByRoom.delete(roomId);
+            peer.rooms.delete(roomId);
+            void redisClient.sRem(presenceKey, peer.connectionId).catch((error: unknown) => {
+                console.error('Closed-peer presence cleanup failed:', error);
+            });
+            return;
+        }
+
+        let room;
+        try {
+            room = await roomService.getRoomForMember(roomId, peer.userId);
+        } catch {
+            peers.delete(peer);
+            if (peers.size === 0) connectionsByRoom.delete(roomId);
+            peer.rooms.delete(roomId);
+            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            return;
+        }
+        if (peer.isClosed) return;
+
         peer.send({ type: 'room:subscribed', roomId });
         peer.send({ type: 'room:snapshot', room, serverTime: new Date().toISOString() });
         try {

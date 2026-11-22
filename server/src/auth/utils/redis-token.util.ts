@@ -1,4 +1,4 @@
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { redisClient } from '../../config/redis.js';
 import config from '../../config/config.js';
 import { TooManyRequestsError, UnauthorizedError } from '../auth.errors.js';
@@ -28,12 +28,14 @@ export interface IUserAuthStatus {
 const hashToken = (token: string): string =>
     createHash('sha256').update(token).digest('hex');
 
-const safeHashEqual = (a: string, b: string): boolean => {
-    const bufA = Buffer.from(a, 'utf8');
-    const bufB = Buffer.from(b, 'utf8');
-    if (bufA.length !== bufB.length) return false;
-    return timingSafeEqual(bufA, bufB);
-};
+const CONSUME_OTP_SCRIPT = `
+local stored = redis.call('GET', KEYS[1])
+if not stored or stored ~= ARGV[1] then
+    return 0
+end
+redis.call('DEL', KEYS[1])
+return 1
+`;
 
 const STORE_REFRESH_SESSION_SCRIPT = `
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
@@ -217,16 +219,12 @@ export const verifyAndConsumeEmailToken = async (
     rawToken: string,
 ): Promise<void> => {
     const key = otpKeyFor('verification', userId);
-    const storedHash = await redisClient.get(key);
     const candidateHash = hashToken(rawToken.trim());
-    if (!storedHash || !safeHashEqual(storedHash, candidateHash)) {
-        throw new UnauthorizedError(
-            'Verification OTP is invalid or has expired',
-            'EMAIL_VERIFICATION_TOKEN_INVALID',
-        );
-    }
-    const deleted = await redisClient.del(key);
-    if (deleted === 0) {
+    const consumed = await redisClient.eval(CONSUME_OTP_SCRIPT, {
+        keys: [key],
+        arguments: [candidateHash],
+    });
+    if (Number(consumed) !== 1) {
         throw new UnauthorizedError(
             'Verification OTP is invalid or has expired',
             'EMAIL_VERIFICATION_TOKEN_INVALID',
@@ -249,16 +247,12 @@ export const verifyAndConsumePasswordResetToken = async (
     rawToken: string,
 ): Promise<void> => {
     const key = otpKeyFor('password-reset', userId);
-    const storedHash = await redisClient.get(key);
     const candidateHash = hashToken(rawToken.trim());
-    if (!storedHash || !safeHashEqual(storedHash, candidateHash)) {
-        throw new UnauthorizedError(
-            'Password reset OTP is invalid or has expired',
-            'RESET_TOKEN_INVALID',
-        );
-    }
-    const deleted = await redisClient.del(key);
-    if (deleted === 0) {
+    const consumed = await redisClient.eval(CONSUME_OTP_SCRIPT, {
+        keys: [key],
+        arguments: [candidateHash],
+    });
+    if (Number(consumed) !== 1) {
         throw new UnauthorizedError(
             'Password reset OTP is invalid or has expired',
             'RESET_TOKEN_INVALID',

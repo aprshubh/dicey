@@ -350,6 +350,11 @@ export class RoomService {
         }
 
         if (room.status === 'playing' && room.game) {
+            const gamePlayer = room.game.players.find((p) => p.id === userId);
+            // Already-finished or already-forfeited players can leave cleanly without re-forfeiting
+            if (!gamePlayer || gamePlayer.finishRank !== null) {
+                return room;
+            }
             const expectedRevision = room.revision;
             const result = forfeitPlayer(room.game, userId);
             room.game = result.state;
