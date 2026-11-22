@@ -197,7 +197,7 @@ jobs:
           [ -n "$NGINX_ID" ] && PREV_FRONTEND="$(docker inspect --format='{{.Config.Image}}' "$NGINX_ID" 2>/dev/null || true)"
 
           if $COMPOSE ps --status running -q mongodb | grep -q .; then
-            bash scripts/backup-mongodb.sh
+            bash scripts/backup-mongodb.sh </dev/null
           fi
 
           docker pull "$BACKEND_IMAGE"
@@ -208,8 +208,8 @@ jobs:
 
           HEALTHY=0
           for _ in $(seq 1 30); do
-            if $COMPOSE exec -T backend node -e "fetch('http://127.0.0.1:10000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
-              && $COMPOSE exec -T nginx nginx -t >/dev/null 2>&1 \
+            if $COMPOSE exec -T backend node -e "fetch('http://127.0.0.1:10000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" </dev/null \
+              && $COMPOSE exec -T nginx nginx -t </dev/null >/dev/null 2>&1 \
               && $COMPOSE ps --status running -q nginx | grep -q .; then
               HEALTHY=1
               break

@@ -13,7 +13,7 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_FILE="$BACKUP_DIR/dicey-$STAMP.archive.gz"
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
-docker compose exec -T mongodb mongodump --username "$MONGO_ROOT_USERNAME" --password "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --db dicey --archive --gzip > "$BACKUP_FILE"
+docker compose exec -T mongodb mongodump --username "$MONGO_ROOT_USERNAME" --password "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --db dicey --archive --gzip </dev/null > "$BACKUP_FILE"
 chmod 600 "$BACKUP_FILE"
 
 # Optional off-VM copy using the VM's OCI instance principal.
