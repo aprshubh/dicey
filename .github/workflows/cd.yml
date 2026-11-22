@@ -68,11 +68,11 @@ jobs:
             type=sha,prefix=,format=long
             type=raw,value=latest
 
-      - name: Build & push multi-platform image
+      - name: Build & push ARM64 image
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
