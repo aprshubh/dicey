@@ -41,6 +41,12 @@ const runTests = async () => {
     await connectDB(config.mongoUri);
     await connectRedis();
 
+    const clearRateLimits = async (): Promise<void> => {
+        const keys = await redisClient.keys('ratelimit:*');
+        if (keys.length > 0) await redisClient.del(keys);
+    };
+    await clearRateLimits();
+
     const createdTestEmails = new Set<string>([TEST_EMAIL.toLowerCase()]);
 
     const server = createServer(app);
@@ -289,6 +295,7 @@ const runTests = async () => {
 
         // 12. Re-login on two devices & test Change Password invalidating other active device
         console.log('\n[12] Re-logging in on two devices...');
+        await clearRateLimits();
         const reloginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -378,6 +385,7 @@ const runTests = async () => {
 
         // 15. Verify login with reset password
         console.log('\n[15] Verifying login with newly reset password...');
+        await clearRateLimits();
         const finalLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -443,6 +451,7 @@ const runTests = async () => {
 
         // 18. Account-level OTP attempt lockout (5 wrong attempts invalidates OTP & blocks)
         console.log('\n[18] Testing account-level OTP brute-force lockout...');
+        await clearRateLimits();
         const otpUserEmail = `test_otp_${Date.now()}@example.com`;
         createdTestEmails.add(otpUserEmail.toLowerCase());
         const otpRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
