@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { IUser, RoomDocument } from '../types.js';
+import type { IUser, RealtimeConnectionStatus, RoomDocument } from '../types.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
 interface OnlineLobbyProps {
@@ -7,6 +7,8 @@ interface OnlineLobbyProps {
   room: RoomDocument | null;
   busy: boolean;
   error: string;
+  connectionStatus?: RealtimeConnectionStatus;
+  onReconnect?: () => void;
   onCreateRoom: (maxPlayers: number) => void;
   onJoinRoom: (code: string) => void;
   onStartRoom: () => void;
@@ -21,6 +23,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   room,
   busy,
   error,
+  connectionStatus,
+  onReconnect,
   onCreateRoom,
   onJoinRoom,
   onStartRoom,
@@ -34,11 +38,15 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const copyCode = (code: string) => {
-    void navigator.clipboard?.writeText(code).then(() => {
+  const copyCode = async (code: string) => {
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    });
+    } catch {
+      setCopied(false);
+    }
   };
 
   return (
@@ -123,7 +131,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 className="online-panel-body"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (joinCode.trim().length >= 4) onJoinRoom(joinCode.trim().toUpperCase());
+                  const trimmed = joinCode.trim().toUpperCase();
+                  if (trimmed.length === 6) onJoinRoom(trimmed);
                 }}
               >
                 <label htmlFor="join-room-code" className="setup-label">
@@ -134,6 +143,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   name="roomCode"
                   type="text"
                   className="field-input code-field"
+                  minLength={6}
                   maxLength={6}
                   required
                   autoCorrect="off"
@@ -146,7 +156,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 <button
                   type="submit"
                   className="btn-gold btn-full"
-                  disabled={busy || joinCode.trim().length < 4}
+                  disabled={busy || joinCode.trim().length !== 6}
                 >
                   {busy ? 'Joining…' : 'Join Room'}
                 </button>
@@ -155,11 +165,26 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </section>
         ) : (
           <section className="glass-card online-card">
+            {connectionStatus === 'reconnecting' && (
+              <div className="form-alert form-alert-info" role="status" aria-live="polite">
+                Reconnecting to room…{' '}
+                {onReconnect && (
+                  <button
+                    type="button"
+                    className="top-pill-btn"
+                    onClick={onReconnect}
+                    style={{ marginLeft: 8 }}
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
             <p className="setup-label">Share Room Code</p>
             <button
               type="button"
               className="room-code-big"
-              onClick={() => copyCode(room.code)}
+              onClick={() => void copyCode(room.code)}
               title="Tap to copy room code"
             >
               <span>{room.code}</span>

@@ -30,28 +30,41 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [info, setInfo] = useState('');
 
   const headingId = useId();
+  const initializedForUserIdRef = useRef<string | null>(null);
+  const userId = user?.id ?? null;
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && user) {
-      setNameInput(user.name);
-      setEditingName(false);
-      setShowPasswordForm(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      setError('');
-      setInfo('');
-      if (!dialog.open) dialog.showModal();
+    if (open && userId) {
+      if (!dialog.open || initializedForUserIdRef.current !== userId) {
+        initializedForUserIdRef.current = userId;
+        setEditingName(false);
+        setShowPasswordForm(false);
+        setCurrentPassword('');
+        setNewPassword('');
+        setError('');
+        setInfo('');
+        if (!dialog.open) dialog.showModal();
 
-      void roomsApi
-        .getUserStats()
-        .then(setStats)
-        .catch(() => setStats(null));
-    } else if (dialog.open) {
-      dialog.close();
+        void roomsApi
+          .getUserStats()
+          .then(setStats)
+          .catch(() => setStats(null));
+      }
+    } else {
+      initializedForUserIdRef.current = null;
+      if (dialog.open) {
+        dialog.close();
+      }
     }
-  }, [open, user]);
+  }, [open, userId]);
+
+  useEffect(() => {
+    if (user && !editingName) {
+      setNameInput(user.name);
+    }
+  }, [user?.name, editingName]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  OFFLINE_FINISH_PROGRESS,
+  OFFLINE_TRACK_LENGTH,
+  chooseBotMove,
+  createOfflineGame,
+  getLegalTokenIdsForGame,
+  getOfflineLegalTokenIds,
+  globalCellFor,
+  moveOfflineToken,
+  rollOfflineDice,
+} from '../src/engine/offlineLudo.ts';
+
+test('BUG-12: vs-computer uses You and Bot N default names even if playerNames are populated', () => {
+  const game = createOfflineGame({
+    mode: 'vs-computer',
+    playerCount: 4,
+    humanColor: 'red',
+    playerNames: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
+  });
+  assert.deepEqual(
+    game.players.map((p) => p.name),
+    ['You', 'Bot 1', 'Bot 2', 'Bot 3'],
+  );
+  assert.deepEqual(
+    game.players.map((p) => p.isBot),
+    [false, true, true, true],
+  );
+});
+
+test('BUG-12: pass-and-play uses custom player names', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Alice', 'Bob', 'Charlie', 'Dana'],
+  });
+  assert.deepEqual(
+    game.players.map((p) => p.name),
+    ['Alice', 'Bob'],
+  );
+});
+
+test('BUG-01: opponent blockade prevents passing or landing on blocked cell (human & bot)', () => {
+  const game = createOfflineGame({
+    mode: 'vs-computer',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Player 1', 'Player 2'],
+  });
+  // Red (offset 0) at progress 0; Yellow (offset 26) with 2 tokens at progress 28 -> cell (26 + 28) % 52 = 2
+  game.players[0].tokens[0].progress = 0;
+  game.players[1].tokens[0].progress = 28;
+  game.players[1].tokens[1].progress = 28;
+  assert.equal(globalCellFor('yellow', 28), 2);
+
+  // Rolling 2 (landing on cell 2) or 4 (passing over cell 2) must be blocked
+  const rolledPass = rollOfflineDice(game, 4);
+  assert.equal(rolledPass.noLegalMoves, true);
+  assert.equal(rolledPass.state.currentPlayerIndex, 1, 'blocked roll advances turn');
+
+  // If another token can move, bot must not pick the blocked token
+  game.players[0].tokens[1].progress = 10;
+  const rolledChoice = rollOfflineDice(game, 4);
+  assert.equal(rolledChoice.noLegalMoves, false);
+  const legal = getOfflineLegalTokenIds(rolledChoice.state, 4);
+  assert.deepEqual(legal, [game.players[0].tokens[1].id]);
+  assert.equal(chooseBotMove(rolledChoice.state), game.players[0].tokens[1].id);
+});
+
+test('BUG-01: opponent blockade on start square blocks yard deployment on 6', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  // Yellow (offset 26) at progress 26 -> cell (26 + 26) % 52 = 0 (Red start cell)
+  game.players[1].tokens[0].progress = 26;
+  game.players[1].tokens[1].progress = 26;
+  assert.equal(globalCellFor('yellow', 26), 0);
+
+  const rolled = rollOfflineDice(game, 6);
+  assert.equal(rolled.noLegalMoves, true);
+  assert.equal(rolled.bonusRoll, true, 'six with no legal move grants bonus roll');
+  assert.equal(rolled.state.currentPlayerIndex, 0);
+  assert.equal(rolled.state.consecutiveSixes, 1);
+});
+
+test('BUG-07: opponent blockade on outer track blocks entering home lane', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  // Red at progress 49; Yellow (offset 26) at progress 24 -> cell (26 + 24) % 52 = 50 (Red home entry cell)
+  game.players[0].tokens[0].progress = 49;
+  game.players[1].tokens[0].progress = 24;
+  game.players[1].tokens[1].progress = 24;
+  assert.equal(globalCellFor('yellow', 24), 50);
+
+  // Rolling 3 would go 49 -> 50 (blocked!) -> 51 -> 52 (home lane)
+  const rolled = rollOfflineDice(game, 3);
+  assert.equal(rolled.noLegalMoves, true);
+  assert.equal(rolled.state.currentPlayerIndex, 1);
+
+  // Also verify getLegalTokenIdsForGame returns empty
+  const awaitingMove = { ...game, phase: 'awaiting_move' as const, diceValue: 3 };
+  assert.deepEqual(getLegalTokenIdsForGame(awaitingMove, game.players[0].id, 3), []);
+});
+
+test('BUG-05: offline six with no legal moves grants bonus roll until 3rd consecutive six forfeits', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  // All Red tokens 1 step away from finish (progress 55) so 6 overshoots
+  for (const t of game.players[0].tokens) t.progress = OFFLINE_FINISH_PROGRESS - 1;
+
+  const first = rollOfflineDice(game, 6);
+  assert.equal(first.noLegalMoves, true);
+  assert.equal(first.bonusRoll, true);
+  assert.equal(first.state.currentPlayerIndex, 0);
+  assert.equal(first.state.consecutiveSixes, 1);
+  assert.equal(first.state.phase, 'awaiting_roll');
+
+  const second = rollOfflineDice(first.state, 6);
+  assert.equal(second.noLegalMoves, true);
+  assert.equal(second.bonusRoll, true);
+  assert.equal(second.state.currentPlayerIndex, 0);
+  assert.equal(second.state.consecutiveSixes, 2);
+
+  const third = rollOfflineDice(second.state, 6);
+  assert.equal(third.threeSixesForfeit, true);
+  assert.equal(third.bonusRoll, false);
+  assert.equal(third.state.currentPlayerIndex, 1);
+  assert.equal(third.state.consecutiveSixes, 0);
+});
+
+test('BUG-04 & BUG-06: track length is 51, finish is 56, capture and finish grant extra turn', () => {
+  assert.equal(OFFLINE_TRACK_LENGTH, 51);
+  assert.equal(OFFLINE_FINISH_PROGRESS, 56);
+
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  // Red at progress 26 (cell 26, Yellow start - safe), move to 27 (cell 27, not safe)
+  // Yellow at progress 1 (cell 27)
+  game.players[0].tokens[0].progress = 26;
+  game.players[1].tokens[0].progress = 1;
+
+  const rolled = rollOfflineDice(game, 1);
+  const moved = moveOfflineToken(rolled.state, game.players[0].tokens[0].id);
+  assert.equal(moved.captured, true);
+  assert.equal(moved.extraTurn, true);
+  assert.equal(moved.state.currentPlayerIndex, 0);
+  assert.equal(moved.state.players[1].tokens[0].progress, -1);
+
+  // Finishing a token grants extra turn
+  moved.state.players[0].tokens[0].progress = 55;
+  const rolledFinish = rollOfflineDice(moved.state, 1);
+  const finished = moveOfflineToken(rolledFinish.state, game.players[0].tokens[0].id);
+  assert.equal(finished.finishedToken, true);
+  assert.equal(finished.extraTurn, true);
+  assert.equal(finished.state.currentPlayerIndex, 0);
+});

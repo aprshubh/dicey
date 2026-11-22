@@ -11,7 +11,7 @@ export interface GamePlayer {
 
 export interface GameToken {
   id: string;
-  /** -1 = yard, 0..51 = shared circuit, 52..56 = home lane, 57 = finished. */
+  /** -1 = yard, 0..50 = shared circuit, 51..55 = home lane, 56 = finished. */
   progress: number;
 }
 
@@ -32,6 +32,7 @@ export interface GameConfig {
   homeLaneLength: number;
   extraTurnOnSix: boolean;
   extraTurnOnCapture: boolean;
+  extraTurnOnFinish: boolean;
   threeSixesForfeit: boolean;
   turnTimeoutSeconds: number;
 }
@@ -40,7 +41,8 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   safeCells: [0, 8, 13, 21, 26, 34, 39, 47],
   homeLaneLength: 5,
   extraTurnOnSix: true,
-  extraTurnOnCapture: false,
+  extraTurnOnCapture: true,
+  extraTurnOnFinish: true,
   threeSixesForfeit: true,
   turnTimeoutSeconds: 30,
 };

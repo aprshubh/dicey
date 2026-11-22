@@ -47,15 +47,27 @@ const players = [
   const moved = moveToken(rolled.state, "red-player", state.players[0].tokens[0].id);
   assert.equal(moved.state.players[1].tokens[0].progress, -1);
   assert.ok(moved.events.some((event) => event.type === "token_captured"));
+  assert.equal(moved.state.currentPlayerIndex, 0, "capture grants an extra turn");
+}
+
+{
+  const state = createGame(players, "finish-bonus-test");
+  state.players[0].tokens[0].progress = 55;
+  const rolled = rollDice(state, "red-player", 1);
+  const moved = moveToken(rolled.state, "red-player", state.players[0].tokens[0].id);
+  assert.equal(moved.state.players[0].tokens[0].progress, 56);
+  assert.ok(moved.events.some((event) => event.type === "token_finished"));
+  assert.equal(moved.state.currentPlayerIndex, 0, "finishing a token grants an extra turn");
+  assert.equal(moved.state.phase, "awaiting_roll");
 }
 
 {
   const state = createGame(players, "finish-test");
   const redTokens = state.players[0].tokens;
-  redTokens[0].progress = 56;
-  redTokens[1].progress = 57;
-  redTokens[2].progress = 57;
-  redTokens[3].progress = 57;
+  redTokens[0].progress = 55;
+  redTokens[1].progress = 56;
+  redTokens[2].progress = 56;
+  redTokens[3].progress = 56;
   const rolled = rollDice(state, "red-player", 1);
   const moved = moveToken(rolled.state, "red-player", redTokens[0].id);
   assert.equal(moved.state.winnerId, "red-player");
@@ -65,7 +77,7 @@ const players = [
 
 {
   const state = createGame(players, "blocked-six-test");
-  for (const token of state.players[0].tokens) token.progress = 56;
+  for (const token of state.players[0].tokens) token.progress = 55;
 
   const firstSix = rollDice(state, "red-player", 6);
   assert.equal(firstSix.state.phase, "awaiting_roll");
@@ -86,6 +98,17 @@ const players = [
   const result = rollDice(state, 'red-player', 1);
   assert.equal(result.state.currentPlayerIndex, 1, 'opponent blockade prevents passing through the blocked cell');
   assert.ok(result.events.some((event) => event.type === 'turn_changed'));
+}
+
+{
+  // Blockade on outer cell 50 must still block Red from entering home lane (progress 49 -> 52)
+  const state = createGame(players, 'blockade-home-entry-test');
+  state.players[0].tokens[0].progress = 49;
+  // Green start offset is 13; progress 37 -> (13 + 37) % 52 = 50 (Red's home-entry outer cell)
+  state.players[1].tokens[0].progress = 37;
+  state.players[1].tokens[1].progress = 37;
+  const result = rollDice(state, 'red-player', 3);
+  assert.equal(result.state.currentPlayerIndex, 1, 'opponent blockade on outer track blocks entering home lane');
 }
 
 {

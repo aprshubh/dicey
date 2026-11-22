@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { GamePlayer, GameState, PlayerColor } from '../types.js';
+import { getLegalTokenIdsForGame, OFFLINE_TRACK_LENGTH } from '../engine/offlineLudo.js';
+import type { GameState, PlayerColor } from '../types.js';
 import { soundFx } from '../utils/sound.js';
 
 export const COLOR_PALETTE: Record<
@@ -131,48 +132,17 @@ export const getBoardCoords = (
   return FINISH_POINTS[color];
 };
 
-// Legal moves helper for Online games (matches server/src/game/game.engine.ts)
-const isBlockedOnline = (player: GamePlayer, cell: number, players: GamePlayer[]) =>
-  players.some(
-    (opponent) =>
-      opponent.id !== player.id &&
-      opponent.tokens.filter(
-        (token) =>
-          token.progress >= 0 &&
-          token.progress < 52 &&
-          (START_OFFSET[opponent.color] + token.progress) % 52 === cell
-      ).length >= 2
-  );
-
+// Legal moves helper for Online games (matches server/src/game/game.engine.ts and offlineLudo.ts)
 export const legalMovesForOnline = (game: GameState | null, userId: string): Set<string> => {
   if (!game || game.phase !== 'awaiting_move' || game.diceValue === null) return new Set();
-  const player = game.players[game.currentPlayerIndex];
-  if (!player || player.id !== userId || player.finishRank !== null) return new Set();
-  const roll = game.diceValue;
-  return new Set(
-    player.tokens
-      .filter((token) => {
-        if (token.progress === -1) {
-          const cell = START_OFFSET[player.color];
-          return roll === 6 && !isBlockedOnline(player, cell, game.players);
-        }
-        if (token.progress >= 57 || token.progress + roll > 57) return false;
-        const target = token.progress + roll;
-        for (let progress = token.progress + 1; progress <= target && progress < 52; progress += 1) {
-          const cell = (START_OFFSET[player.color] + progress) % 52;
-          if (isBlockedOnline(player, cell, game.players)) return false;
-        }
-        return true;
-      })
-      .map((token) => token.id)
-  );
+  return new Set(getLegalTokenIdsForGame(game, userId, game.diceValue));
 };
 
 interface LudoBoardProps {
   game: GameState;
   legal: Set<string>;
   disabled: boolean;
-  trackLength: number;
+  trackLength?: number;
   onMove: (tokenId: string) => void;
   onAnimatingChange?: (animating: boolean) => void;
 }
@@ -200,7 +170,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   game,
   legal,
   disabled,
-  trackLength,
+  trackLength = OFFLINE_TRACK_LENGTH,
   onMove,
   onAnimatingChange,
 }) => {

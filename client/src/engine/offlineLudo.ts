@@ -1,8 +1,16 @@
 import type { GamePlayer, GameState, OfflineMode, PlayerColor } from '../types.js';
 
+export const BOARD_TRACK_CELLS = 52;
 export const OFFLINE_TRACK_LENGTH = 51; // 0..50 = 51 outer steps, turning directly into colored home lane
 export const OFFLINE_HOME_LANE_LENGTH = 5; // 51..55
 export const OFFLINE_FINISH_PROGRESS = OFFLINE_TRACK_LENGTH + OFFLINE_HOME_LANE_LENGTH; // 56
+
+export const LUDO_RULES = {
+  extraTurnOnSix: true,
+  extraTurnOnCapture: true,
+  extraTurnOnFinish: true,
+  threeSixesForfeit: true,
+} as const;
 
 export const START_OFFSETS: Record<PlayerColor, number> = {
   red: 0,
@@ -51,7 +59,30 @@ const getColorsForSetup = (count: 2 | 3 | 4, primaryColor: PlayerColor): PlayerC
 };
 
 export const globalCellFor = (color: PlayerColor, progress: number): number =>
-  (START_OFFSETS[color] + progress) % 52;
+  (START_OFFSETS[color] + progress) % BOARD_TRACK_CELLS;
+
+export const isBlockedByOpponentBlockade = (
+  player: GamePlayer,
+  from: number,
+  to: number,
+  players: GamePlayer[],
+): boolean => {
+  const pathStart = from < 0 ? 0 : from + 1;
+  for (let progress = pathStart; progress <= to && progress < OFFLINE_TRACK_LENGTH; progress += 1) {
+    const cell = globalCellFor(player.color, progress);
+    for (const opponent of players) {
+      if (opponent.id === player.id) continue;
+      const occupying = opponent.tokens.filter(
+        (token) =>
+          token.progress >= 0 &&
+          token.progress < OFFLINE_TRACK_LENGTH &&
+          globalCellFor(opponent.color, token.progress) === cell,
+      ).length;
+      if (occupying >= 2) return true;
+    }
+  }
+  return false;
+};
 
 const cloneGame = (state: GameState): GameState => ({
   ...state,
@@ -70,7 +101,7 @@ export const createOfflineGame = (config: OfflineSetupConfig): GameState => {
       : config.mode === 'vs-computer'
         ? 'You'
         : `Player ${idx + 1}`;
-    const customName = config.playerNames[idx]?.trim();
+    const customName = config.mode === 'pass-and-play' ? config.playerNames[idx]?.trim() : '';
     const id = `offline-${color}`;
 
     return {
@@ -99,20 +130,36 @@ export const createOfflineGame = (config: OfflineSetupConfig): GameState => {
   };
 };
 
-export const getOfflineLegalTokenIds = (state: GameState, diceValue: number): string[] => {
+export const getLegalTokenIdsForGame = (
+  state: GameState,
+  playerId: string,
+  diceValue: number,
+): string[] => {
   if (state.phase !== 'awaiting_move' || state.winnerId) return [];
   const player = state.players[state.currentPlayerIndex];
-  if (!player || player.finishRank !== null) return [];
+  if (!player || player.id !== playerId || player.finishRank !== null) return [];
 
   return player.tokens
     .filter((token) => {
       if (token.progress === -1) {
-        return diceValue === 6;
+        if (diceValue !== 6) return false;
+        return !isBlockedByOpponentBlockade(player, -1, 0, state.players);
       }
       if (token.progress >= OFFLINE_FINISH_PROGRESS) return false;
-      return token.progress + diceValue <= OFFLINE_FINISH_PROGRESS;
+      const target = token.progress + diceValue;
+      if (target > OFFLINE_FINISH_PROGRESS) return false;
+      if (isBlockedByOpponentBlockade(player, token.progress, target, state.players)) {
+        return false;
+      }
+      return true;
     })
     .map((t) => t.id);
+};
+
+export const getOfflineLegalTokenIds = (state: GameState, diceValue: number): string[] => {
+  const player = state.players[state.currentPlayerIndex];
+  if (!player) return [];
+  return getLegalTokenIdsForGame(state, player.id, diceValue);
 };
 
 const nextActiveIndex = (state: GameState): number => {
@@ -123,43 +170,99 @@ const nextActiveIndex = (state: GameState): number => {
   return state.currentPlayerIndex;
 };
 
-export const rollOfflineDice = (state: GameState): {
+export const rollOfflineDice = (
+  state: GameState,
+  forcedRoll?: number,
+): {
   state: GameState;
   rolledValue: number;
   threeSixesForfeit: boolean;
   noLegalMoves: boolean;
+  bonusRoll: boolean;
 } => {
-  const rolledValue = Math.floor(Math.random() * 6) + 1;
+  const rolledValue = forcedRoll ?? Math.floor(Math.random() * 6) + 1;
   const next = cloneGame(state);
   next.diceValue = rolledValue;
   next.consecutiveSixes = rolledValue === 6 ? next.consecutiveSixes + 1 : 0;
   next.revision += 1;
 
-  if (next.consecutiveSixes >= 3) {
+  if (LUDO_RULES.threeSixesForfeit && next.consecutiveSixes >= 3) {
     next.currentPlayerIndex = nextActiveIndex(next);
     next.phase = 'awaiting_roll';
     next.diceValue = null;
     next.consecutiveSixes = 0;
-    return { state: next, rolledValue, threeSixesForfeit: true, noLegalMoves: true };
+    return {
+      state: next,
+      rolledValue,
+      threeSixesForfeit: true,
+      noLegalMoves: true,
+      bonusRoll: false,
+    };
   }
 
   next.phase = 'awaiting_move';
   const legal = getOfflineLegalTokenIds(next, rolledValue);
   if (legal.length === 0) {
+    if (rolledValue === 6 && LUDO_RULES.extraTurnOnSix) {
+      next.phase = 'awaiting_roll';
+      next.diceValue = null;
+      return {
+        state: next,
+        rolledValue,
+        threeSixesForfeit: false,
+        noLegalMoves: true,
+        bonusRoll: true,
+      };
+    }
     next.currentPlayerIndex = nextActiveIndex(next);
     next.phase = 'awaiting_roll';
     next.diceValue = null;
     next.consecutiveSixes = 0;
-    return { state: next, rolledValue, threeSixesForfeit: false, noLegalMoves: true };
+    return {
+      state: next,
+      rolledValue,
+      threeSixesForfeit: false,
+      noLegalMoves: true,
+      bonusRoll: false,
+    };
   }
 
-  return { state: next, rolledValue, threeSixesForfeit: false, noLegalMoves: false };
+  return {
+    state: next,
+    rolledValue,
+    threeSixesForfeit: false,
+    noLegalMoves: false,
+    bonusRoll: false,
+  };
 };
 
 export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMoveOutcome => {
+  if (state.phase !== 'awaiting_move' || state.diceValue === null || state.winnerId) {
+    return {
+      state,
+      captured: false,
+      finishedToken: false,
+      landedSafe: false,
+      extraTurn: false,
+      winner: null,
+    };
+  }
+
+  const diceValue = state.diceValue;
+  const legal = getOfflineLegalTokenIds(state, diceValue);
+  if (!legal.includes(tokenId)) {
+    return {
+      state,
+      captured: false,
+      finishedToken: false,
+      landedSafe: false,
+      extraTurn: false,
+      winner: null,
+    };
+  }
+
   const next = cloneGame(state);
   const player = next.players[next.currentPlayerIndex];
-  const diceValue = next.diceValue ?? 1;
   const token = player.tokens.find((t) => t.id === tokenId);
   if (!token) {
     return {
@@ -219,7 +322,10 @@ export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMove
     };
   }
 
-  const extraTurn = diceValue === 6 || captured || finishedToken;
+  const extraTurn =
+    (LUDO_RULES.extraTurnOnSix && diceValue === 6) ||
+    (LUDO_RULES.extraTurnOnCapture && captured) ||
+    (LUDO_RULES.extraTurnOnFinish && finishedToken);
   if (extraTurn) {
     next.phase = 'awaiting_roll';
     next.diceValue = null;

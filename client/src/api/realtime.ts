@@ -31,10 +31,16 @@ class RealtimeClient {
   private listeners: Set<RealtimeListener> = new Set();
   private currentRoomId: string | null = null;
   private reconnectTimer: number | null = null;
+  private reconnectAttempt = 0;
+  private connectionGeneration = 0;
   private shouldReconnect = false;
   private lastPingSentAt: number | null = null;
   private connectionStatus: RealtimeConnectionStatus = 'disconnected';
   private latencyMs: number | null = null;
+
+  getConnectionStatus(): RealtimeConnectionStatus {
+    return this.connectionStatus;
+  }
 
   private emit(event: RealtimeEvent) {
     for (const listener of this.listeners) {
@@ -55,14 +61,40 @@ class RealtimeClient {
     this.disconnect();
     if (roomId) this.currentRoomId = roomId;
     this.shouldReconnect = true;
+    this.reconnectAttempt = 0;
+    const generation = this.connectionGeneration;
     this.setConnectionStatus('connecting');
-    await this.openConnection();
+    try {
+      await this.openConnection(generation);
+    } catch {
+      if (this.shouldReconnect && this.connectionGeneration === generation) {
+        this.setConnectionStatus('reconnecting');
+        this.scheduleReconnect(generation);
+      }
+    }
   }
 
-  private async openConnection(): Promise<void> {
-    if (!this.shouldReconnect) return;
+  reconnectNow(): void {
+    if (!this.shouldReconnect || !this.currentRoomId) return;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempt = 0;
+    const generation = this.connectionGeneration;
+    this.setConnectionStatus('connecting');
+    void this.openConnection(generation).catch(() => {
+      if (this.shouldReconnect && this.connectionGeneration === generation) {
+        this.setConnectionStatus('reconnecting');
+        this.scheduleReconnect(generation);
+      }
+    });
+  }
+
+  private async openConnection(generation: number): Promise<void> {
+    if (!this.shouldReconnect || this.connectionGeneration !== generation) return;
     const res = await request<TicketResponse>('/realtime/ticket', { method: 'POST' });
-    if (!this.shouldReconnect) return;
+    if (!this.shouldReconnect || this.connectionGeneration !== generation) return;
     const ticket = res.data.ticket;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -72,7 +104,8 @@ class RealtimeClient {
     this.socket = socket;
 
     socket.onopen = () => {
-      if (this.socket !== socket) return;
+      if (this.socket !== socket || this.connectionGeneration !== generation) return;
+      this.reconnectAttempt = 0;
       this.setConnectionStatus('connected');
       this.startPing();
       if (this.currentRoomId) {
@@ -81,6 +114,7 @@ class RealtimeClient {
     };
 
     socket.onmessage = (event) => {
+      if (this.socket !== socket) return;
       try {
         const data = JSON.parse(event.data) as RealtimeEvent;
         if (data.type === 'pong' && this.lastPingSentAt !== null) {
@@ -102,9 +136,9 @@ class RealtimeClient {
       if (this.socket !== socket) return;
       this.socket = null;
       this.stopPing();
-      if (this.shouldReconnect) {
+      if (this.shouldReconnect && this.connectionGeneration === generation) {
         this.setConnectionStatus('reconnecting');
-        this.scheduleReconnect();
+        this.scheduleReconnect(generation);
       } else {
         this.setConnectionStatus('disconnected');
       }
@@ -115,12 +149,22 @@ class RealtimeClient {
     };
   }
 
-  private scheduleReconnect() {
-    if (this.reconnectTimer !== null || !this.shouldReconnect) return;
+  private scheduleReconnect(generation: number) {
+    if (this.reconnectTimer !== null || !this.shouldReconnect || this.connectionGeneration !== generation) {
+      return;
+    }
+    const delayMs = Math.min(15000, Math.round(1500 * Math.pow(1.5, this.reconnectAttempt)));
+    this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      void this.openConnection().catch(() => this.scheduleReconnect());
-    }, 1800);
+      if (!this.shouldReconnect || this.connectionGeneration !== generation) return;
+      void this.openConnection(generation).catch(() => {
+        if (this.shouldReconnect && this.connectionGeneration === generation) {
+          this.setConnectionStatus('reconnecting');
+          this.scheduleReconnect(generation);
+        }
+      });
+    }, delayMs);
   }
 
   subscribe(roomId: string) {
@@ -159,7 +203,9 @@ class RealtimeClient {
   }
 
   disconnect() {
+    this.connectionGeneration += 1;
     this.shouldReconnect = false;
+    this.reconnectAttempt = 0;
     this.stopPing();
     this.latencyMs = null;
     if (this.reconnectTimer !== null) {

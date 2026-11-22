@@ -17,7 +17,15 @@ import {
   rollOfflineDice,
   type OfflineSetupConfig,
 } from './engine/offlineLudo.js';
-import type { GamePlayer, GameState, IUser, OfflineMode, PlayerColor, RoomDocument } from './types.js';
+import type {
+  GamePlayer,
+  GameState,
+  IUser,
+  OfflineMode,
+  PlayerColor,
+  RealtimeConnectionStatus,
+  RoomDocument,
+} from './types.js';
 import { isSoundEnabled, setSoundEnabled, soundFx } from './utils/sound.js';
 
 type Screen = 'home' | 'offline-game' | 'online-lobby' | 'online-game';
@@ -57,14 +65,49 @@ function App() {
   const [onlineError, setOnlineError] = useState('');
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<RealtimeConnectionStatus>('disconnected');
 
   const setupHeadingId = useId();
   const bannerTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+  const offlineRollTimerRef = useRef<number | null>(null);
+  const offlineGameIdRef = useRef<string | null>(null);
+  const activeRoomIdRef = useRef<string | null>(null);
+  const onlineSessionGenRef = useRef<number>(0);
+  const wasReconnectingRef = useRef<boolean>(false);
 
   const flashBanner = useCallback((msg: string) => {
     setBannerText(msg);
     if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     bannerTimerRef.current = window.setTimeout(() => setBannerText(null), 1600);
+  }, []);
+
+  const cancelOfflinePendingRoll = useCallback(() => {
+    if (offlineRollTimerRef.current !== null) {
+      window.clearTimeout(offlineRollTimerRef.current);
+      offlineRollTimerRef.current = null;
+    }
+    setIsRolling(false);
+  }, []);
+
+  // Centralized revision-safe & room-guarded state updater (BUG-03 & BUG-09)
+  const applyRoomUpdate = useCallback((updated: RoomDocument, expectedRoomId?: string) => {
+    if (activeRoomIdRef.current !== updated.id) return;
+    if (expectedRoomId && expectedRoomId !== updated.id) return;
+    setRoom((prev) => {
+      if (prev && prev.id === updated.id && updated.revision < prev.revision) {
+        return prev;
+      }
+      return updated;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (offlineRollTimerRef.current !== null) window.clearTimeout(offlineRollTimerRef.current);
+      if (bannerTimerRef.current !== null) window.clearTimeout(bannerTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
   }, []);
 
   const toggleSound = () => {
@@ -123,30 +166,50 @@ function App() {
   useEffect(() => {
     if (!room || !user || (screen !== 'online-lobby' && screen !== 'online-game')) {
       realtimeClient.disconnect();
+      setConnectionStatus('disconnected');
+      wasReconnectingRef.current = false;
       return;
     }
 
-    void realtimeClient.connect(room.id).catch(() => {
-      // ignore transient ws connect errors
-    });
+    const subscribedRoomId = room.id;
+    wasReconnectingRef.current = false;
 
     const unsub = realtimeClient.addListener((event) => {
-      if (event.room?.id === room.id) {
-        setRoom((prev) => {
-          if (prev && event.room && event.room.revision < prev.revision) return prev;
-          return event.room ?? prev;
-        });
-        if (event.room.status === 'playing' && event.room.game) {
+      if (event.type === 'connection:status' && event.connectionStatus) {
+        setConnectionStatus(event.connectionStatus);
+        if (event.connectionStatus === 'reconnecting') {
+          wasReconnectingRef.current = true;
+        } else if (event.connectionStatus === 'connected' && wasReconnectingRef.current) {
+          wasReconnectingRef.current = false;
+          // Recover any missed state after a transient disconnect
+          void roomsApi
+            .getRoom(subscribedRoomId)
+            .then((fresh) => {
+              applyRoomUpdate(fresh, subscribedRoomId);
+              if (activeRoomIdRef.current === subscribedRoomId && fresh.status === 'playing' && fresh.game) {
+                setScreen('online-game');
+              }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
+      if (event.room?.id === subscribedRoomId) {
+        applyRoomUpdate(event.room, subscribedRoomId);
+        if (activeRoomIdRef.current === subscribedRoomId && event.room.status === 'playing' && event.room.game) {
           setScreen('online-game');
         }
       }
     });
 
+    void realtimeClient.connect(subscribedRoomId);
+
     return () => {
       unsub();
       realtimeClient.disconnect();
     };
-  }, [room?.id, user?.id, screen]);
+  }, [room?.id, user?.id, screen, applyRoomUpdate]);
 
   // Online turn countdown
   useEffect(() => {
@@ -174,14 +237,25 @@ function App() {
   const startOfflineMatch = (config: OfflineSetupConfig) => {
     soundFx.click();
     setupDialogRef.current?.close();
+    cancelOfflinePendingRoll();
+    const newGame = createOfflineGame(config);
+    offlineGameIdRef.current = newGame.id;
     setLastOfflineConfig(config);
-    setOfflineGame(createOfflineGame(config));
+    setOfflineGame(newGame);
     setLastDiceByColor({});
-    setIsRolling(false);
     setIsAnimatingMove(false);
     setBannerText(null);
     setScreen('offline-game');
   };
+
+  const exitOfflineMatch = useCallback(() => {
+    cancelOfflinePendingRoll();
+    offlineGameIdRef.current = null;
+    setOfflineGame(null);
+    setIsAnimatingMove(false);
+    setBannerText(null);
+    setScreen('home');
+  }, [cancelOfflinePendingRoll]);
 
   // Offline move execution
   const executeOfflineMove = useCallback(
@@ -210,12 +284,20 @@ function App() {
   // Offline dice roll
   const triggerOfflineRoll = useCallback(() => {
     if (!offlineGame || offlineGame.phase !== 'awaiting_roll' || isRolling || isAnimatingMove) return;
-    const activePlayer = offlineGame.players[offlineGame.currentPlayerIndex];
+    const gameSnapshot = offlineGame;
+    const expectedGameId = gameSnapshot.id;
+    const activePlayer = gameSnapshot.players[gameSnapshot.currentPlayerIndex];
     setIsRolling(true);
     soundFx.diceRoll();
 
-    window.setTimeout(() => {
-      const result = rollOfflineDice(offlineGame);
+    if (offlineRollTimerRef.current !== null) {
+      window.clearTimeout(offlineRollTimerRef.current);
+    }
+    offlineRollTimerRef.current = window.setTimeout(() => {
+      offlineRollTimerRef.current = null;
+      if (offlineGameIdRef.current !== expectedGameId) return;
+
+      const result = rollOfflineDice(gameSnapshot);
       setLastDiceByColor((prev) => ({ ...prev, [activePlayer.color]: result.rolledValue }));
       setIsRolling(false);
 
@@ -224,6 +306,8 @@ function App() {
       }
       if (result.threeSixesForfeit) {
         flashBanner('THREE 6s — TURN LOST');
+      } else if (result.noLegalMoves && result.bonusRoll) {
+        flashBanner('NO MOVES — ROLL AGAIN');
       } else if (result.noLegalMoves) {
         flashBanner('NO MOVES');
       }
@@ -299,29 +383,39 @@ function App() {
   };
 
   const handleOnlineCreate = async (maxPlayers: number) => {
+    const gen = onlineSessionGenRef.current;
     setOnlineBusy(true);
     setOnlineError('');
     try {
       const created = await roomsApi.createRoom({ maxPlayers, isPrivate: true });
+      if (onlineSessionGenRef.current !== gen) return;
+      activeRoomIdRef.current = created.id;
       setRoom(created);
     } catch (err) {
-      setOnlineError(err instanceof Error ? err.message : 'Could not create room.');
+      if (onlineSessionGenRef.current === gen) {
+        setOnlineError(err instanceof Error ? err.message : 'Could not create room.');
+      }
     } finally {
       setOnlineBusy(false);
     }
   };
 
   const handleOnlineJoin = async (code: string) => {
+    const gen = onlineSessionGenRef.current;
     setOnlineBusy(true);
     setOnlineError('');
     try {
       const joined = await roomsApi.joinRoom(code);
+      if (onlineSessionGenRef.current !== gen) return;
+      activeRoomIdRef.current = joined.id;
       setRoom(joined);
       if (joined.status === 'playing' && joined.game) {
         setScreen('online-game');
       }
     } catch (err) {
-      setOnlineError(err instanceof Error ? err.message : 'Could not join room.');
+      if (onlineSessionGenRef.current === gen) {
+        setOnlineError(err instanceof Error ? err.message : 'Could not join room.');
+      }
     } finally {
       setOnlineBusy(false);
     }
@@ -329,49 +423,65 @@ function App() {
 
   const handleOnlineStart = async () => {
     if (!room) return;
+    const targetRoomId = room.id;
     setOnlineBusy(true);
     setOnlineError('');
     try {
-      const started = await roomsApi.startRoom(room.id);
-      setRoom(started);
+      const started = await roomsApi.startRoom(targetRoomId);
+      if (activeRoomIdRef.current !== targetRoomId) return;
+      applyRoomUpdate(started, targetRoomId);
       if (started.game) setScreen('online-game');
     } catch (err) {
-      setOnlineError(err instanceof Error ? err.message : 'Could not start match.');
+      if (activeRoomIdRef.current === targetRoomId) {
+        setOnlineError(err instanceof Error ? err.message : 'Could not start match.');
+      }
     } finally {
       setOnlineBusy(false);
     }
   };
 
   const handleOnlineLeave = async () => {
-    if (room) {
+    const leavingRoomId = activeRoomIdRef.current ?? room?.id ?? null;
+    activeRoomIdRef.current = null;
+    onlineSessionGenRef.current += 1;
+    realtimeClient.disconnect();
+    setRoom(null);
+    setIsRolling(false);
+    setOnlineBusy(false);
+    setScreen('home');
+
+    if (leavingRoomId) {
       try {
-        await roomsApi.leaveRoom(room.id);
+        await roomsApi.leaveRoom(leavingRoomId);
       } catch {
         // ignore leave errors
       }
     }
-    realtimeClient.disconnect();
-    setRoom(null);
-    setScreen('home');
   };
 
   const handleOnlineRoll = async () => {
     if (!room?.game || isRolling || onlineBusy) return;
+    const targetRoomId = room.id;
     const active = room.game.players[room.game.currentPlayerIndex];
     setIsRolling(true);
     setOnlineBusy(true);
     soundFx.diceRoll();
     try {
-      const updated = await roomsApi.rollDice(room.id, room.revision);
+      const updated = await roomsApi.rollDice(targetRoomId, room.revision);
+      if (activeRoomIdRef.current !== targetRoomId) return;
       const rolled = updated.game?.diceValue;
       if (rolled && active) {
         setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
         if (rolled === 6) soundFx.six();
       }
-      setRoom(updated);
+      applyRoomUpdate(updated, targetRoomId);
     } catch (err) {
+      if (activeRoomIdRef.current !== targetRoomId) return;
       flashBanner(err instanceof Error ? err.message : 'Roll failed');
-      void roomsApi.getRoom(room.id).then(setRoom).catch(() => {});
+      void roomsApi
+        .getRoom(targetRoomId)
+        .then((fresh) => applyRoomUpdate(fresh, targetRoomId))
+        .catch(() => {});
     } finally {
       setIsRolling(false);
       setOnlineBusy(false);
@@ -380,38 +490,58 @@ function App() {
 
   const handleOnlineMove = async (tokenId: string) => {
     if (!room?.game || onlineBusy) return;
+    const targetRoomId = room.id;
     setOnlineBusy(true);
     try {
-      const updated = await roomsApi.moveToken(room.id, tokenId, room.revision);
-      setRoom(updated);
+      const updated = await roomsApi.moveToken(targetRoomId, tokenId, room.revision);
+      if (activeRoomIdRef.current !== targetRoomId) return;
+      applyRoomUpdate(updated, targetRoomId);
       if (updated.game?.phase === 'finished') {
         window.setTimeout(() => soundFx.win(), 350);
       }
     } catch (err) {
+      if (activeRoomIdRef.current !== targetRoomId) return;
       flashBanner(err instanceof Error ? err.message : 'Move failed');
-      void roomsApi.getRoom(room.id).then(setRoom).catch(() => {});
+      void roomsApi
+        .getRoom(targetRoomId)
+        .then((fresh) => applyRoomUpdate(fresh, targetRoomId))
+        .catch(() => {});
     } finally {
       setOnlineBusy(false);
     }
   };
 
   const handleLogout = async () => {
+    const leavingRoomId = activeRoomIdRef.current ?? room?.id ?? null;
+    activeRoomIdRef.current = null;
+    onlineSessionGenRef.current += 1;
+    realtimeClient.disconnect();
+
+    if (leavingRoomId) {
+      try {
+        await roomsApi.leaveRoom(leavingRoomId);
+      } catch {
+        // ignore leave errors if room already expired/dissolved
+      }
+    }
+
     try {
       await authApi.logout();
     } catch {
       // ignore
     }
-    realtimeClient.disconnect();
     setRoom(null);
     setUser(null);
+    setIsRolling(false);
+    setOnlineBusy(false);
     setScreen('home');
   };
 
-  // Active game context (unified for Offline & Online Table)
+  // Active game context (unified for Offline & Online Table — BUG-06)
   const isOfflineScreen = screen === 'offline-game';
   const activeGame = isOfflineScreen ? offlineGame : room?.game ?? null;
-  const trackLength = isOfflineScreen ? OFFLINE_TRACK_LENGTH : 52;
-  const finishProgress = isOfflineScreen ? OFFLINE_FINISH_PROGRESS : 57;
+  const trackLength = OFFLINE_TRACK_LENGTH;
+  const finishProgress = OFFLINE_FINISH_PROGRESS;
 
   const currentPlayer = activeGame ? activeGame.players[activeGame.currentPlayerIndex] : null;
 
@@ -749,11 +879,16 @@ function App() {
           room={room}
           busy={onlineBusy}
           error={onlineError}
+          connectionStatus={connectionStatus}
+          onReconnect={() => realtimeClient.reconnectNow()}
           onCreateRoom={(seats) => void handleOnlineCreate(seats)}
           onJoinRoom={(code) => void handleOnlineJoin(code)}
           onStartRoom={() => void handleOnlineStart()}
           onLeaveRoom={() => void handleOnlineLeave()}
-          onBackHome={() => setScreen('home')}
+          onBackHome={() => {
+            onlineSessionGenRef.current += 1;
+            setScreen('home');
+          }}
           onOpenProfile={() => setProfileOpen(true)}
           onLogout={() => void handleLogout()}
         />
@@ -784,8 +919,7 @@ function App() {
           onClick={() => {
             soundFx.click();
             if (isOfflineScreen) {
-              setOfflineGame(null);
-              setScreen('home');
+              exitOfflineMatch();
             } else {
               void handleOnlineLeave();
             }
@@ -803,13 +937,31 @@ function App() {
             <button
               type="button"
               className="top-pill-btn room-pill-code"
-              onClick={() => {
-                void navigator.clipboard?.writeText(room.code);
-                setCopiedCode(true);
-                window.setTimeout(() => setCopiedCode(false), 1500);
+              onClick={async () => {
+                if (connectionStatus === 'reconnecting') {
+                  realtimeClient.reconnectNow();
+                  return;
+                }
+                if (!navigator.clipboard?.writeText) {
+                  flashBanner('Could not copy room code');
+                  return;
+                }
+                try {
+                  await navigator.clipboard.writeText(room.code);
+                  setCopiedCode(true);
+                  if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+                  copiedTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1500);
+                } catch {
+                  setCopiedCode(false);
+                  flashBanner('Could not copy room code');
+                }
               }}
             >
-              {copiedCode ? 'Copied!' : `Room ${room.code}`}
+              {connectionStatus === 'reconnecting'
+                ? 'Reconnecting… (Tap to retry)'
+                : copiedCode
+                  ? 'Copied!'
+                  : `Room ${room.code}`}
             </button>
           )
         )}
@@ -891,8 +1043,7 @@ function App() {
                 onClick={() => {
                   soundFx.click();
                   if (isOfflineScreen) {
-                    setOfflineGame(null);
-                    setScreen('home');
+                    exitOfflineMatch();
                   } else {
                     void handleOnlineLeave();
                   }

@@ -9,7 +9,8 @@ import {
   type PlayerInput,
 } from './game.types.js';
 
-const TRACK_LENGTH = 52;
+const BOARD_TRACK_CELLS = 52;
+const OUTER_TRACK_STEPS = 51; // 0..50 = 51 outer steps before turning into colored home lane
 const TOKENS_PER_PLAYER = 4;
 const START_OFFSETS: Record<GamePlayer['color'], number> = {
   red: 0,
@@ -26,7 +27,7 @@ export class GameRuleError extends Error {
 }
 
 const finishProgress = (config: GameConfig): number =>
-  TRACK_LENGTH + config.homeLaneLength;
+  OUTER_TRACK_STEPS + config.homeLaneLength;
 
 const cloneState = (state: GameState): GameState => ({
   ...state,
@@ -54,7 +55,7 @@ const assertConfig = (config: GameConfig): void => {
     throw new GameRuleError('Turn timeout must be an integer between 5 and 300 seconds.', 'INVALID_CONFIG');
   }
   if (new Set(config.safeCells).size !== config.safeCells.length ||
-      config.safeCells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= TRACK_LENGTH)) {
+      config.safeCells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= BOARD_TRACK_CELLS)) {
     throw new GameRuleError('Safe cells must be unique track positions from 0 to 51.', 'INVALID_CONFIG');
   }
 };
@@ -131,7 +132,7 @@ const advanceTurn = (state: GameState, events: GameEvent[], config: GameConfig =
 };
 
 const globalCell = (player: GamePlayer, progress: number): number =>
-  (START_OFFSETS[player.color] + progress) % TRACK_LENGTH;
+  (START_OFFSETS[player.color] + progress) % BOARD_TRACK_CELLS;
 
 const isBlockedByOpponentBlockade = (
   player: GamePlayer,
@@ -140,13 +141,13 @@ const isBlockedByOpponentBlockade = (
   players: GamePlayer[],
 ): boolean => {
   const pathStart = from < 0 ? 0 : from + 1;
-  for (let progress = pathStart; progress <= to && progress < TRACK_LENGTH; progress += 1) {
+  for (let progress = pathStart; progress <= to && progress < OUTER_TRACK_STEPS; progress += 1) {
     const cell = globalCell(player, progress);
     for (const opponent of players) {
       if (opponent.id === player.id) continue;
       const occupying = opponent.tokens.filter(
         (token) => token.progress >= 0 &&
-          token.progress < TRACK_LENGTH &&
+          token.progress < OUTER_TRACK_STEPS &&
           globalCell(opponent, token.progress) === cell,
       ).length;
       if (occupying >= 2) return true;
@@ -219,8 +220,7 @@ export const getLegalTokenIds = (
       if (token.progress >= finish) return false;
       const target = token.progress + diceValue;
       if (target > finish) return false;
-      if (target < TRACK_LENGTH &&
-          isBlockedByOpponentBlockade(player, token.progress, target, state.players)) {
+      if (isBlockedByOpponentBlockade(player, token.progress, target, state.players)) {
         return false;
       }
       return true;
@@ -301,14 +301,14 @@ export const moveToken = (
   events.push({ type: 'token_moved', playerId, tokenId, from, to });
 
   let captured = false;
-  if (to < TRACK_LENGTH) {
+  if (to < OUTER_TRACK_STEPS) {
     const cell = globalCell(player, to);
     if (!config.safeCells.includes(cell)) {
       for (const opponent of next.players) {
         if (opponent.id === playerId) continue;
         const occupants = opponent.tokens.filter(
           (item) => item.progress >= 0 &&
-            item.progress < TRACK_LENGTH &&
+            item.progress < OUTER_TRACK_STEPS &&
             globalCell(opponent, item.progress) === cell,
         );
         if (occupants.length === 1) {
@@ -325,7 +325,8 @@ export const moveToken = (
     }
   }
 
-  if (to === finishProgress(config)) {
+  const finishedToken = to === finishProgress(config);
+  if (finishedToken) {
     events.push({ type: 'token_finished', playerId, tokenId });
   }
 
@@ -341,7 +342,8 @@ export const moveToken = (
   }
 
   const extraTurn = (config.extraTurnOnSix && diceValue === 6) ||
-    (config.extraTurnOnCapture && captured);
+    (config.extraTurnOnCapture && captured) ||
+    (config.extraTurnOnFinish && finishedToken);
   next.revision += 1;
   if (extraTurn) {
     next.phase = 'awaiting_roll';
