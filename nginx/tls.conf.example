@@ -10,7 +10,7 @@ limit_conn_zone $binary_remote_addr zone=addr_conn:10m;
 server {
     listen 80;
     listen [::]:80;
-    server_name www.dicey.in;
+    server_name dicey.in www.dicey.in;
     server_tokens off;
 
     location ^~ /.well-known/acme-challenge/ {
@@ -34,8 +34,22 @@ server {
     }
 
     location / {
-        return 301 https://$host$request_uri;
+        return 301 https://www.dicey.in$request_uri;
     }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name dicey.in;
+    server_tokens off;
+
+    ssl_certificate /etc/letsencrypt/live/www.dicey.in/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/www.dicey.in/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    return 301 https://www.dicey.in$request_uri;
 }
 
 server {

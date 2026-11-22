@@ -1,0 +1,252 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_tag:
+        description: "Optional GHCR image tag (commit SHA) to deploy without rebuilding"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  ci:
+    name: Run CI checks
+    if: ${{ !inputs.rollback_tag }}
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish — ${{ matrix.name }}
+    needs: [ci]
+    if: ${{ !inputs.rollback_tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            context: ./server
+            image: dicey-backend
+          - name: frontend
+            context: ./client
+            image: dicey-frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: |
+            type=sha,prefix=,format=long
+            type=raw,value=latest
+
+      - name: Build & push multi-platform image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          sbom: true
+          provenance: true
+
+  deploy:
+    name: Deploy to Oracle Cloud VM
+    needs: [publish]
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      (
+        needs.publish.result == 'success' ||
+        (github.event_name == 'workflow_dispatch' && inputs.rollback_tag != '')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/oracle_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/oracle_key ~/.ssh/known_hosts
+
+      - name: Sync environment & deployment files
+        env:
+          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
+          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
+          MONGO_ROOT_PASSWORD: ${{ secrets.MONGO_ROOT_PASSWORD }}
+          MONGO_APP_PASSWORD: ${{ secrets.MONGO_APP_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+          OCI_BUCKET_NAME: ${{ vars.OCI_BUCKET_NAME }}
+        run: |
+          set -euo pipefail
+          for v in SERVER_HOST SERVER_USER MONGO_ROOT_PASSWORD MONGO_APP_PASSWORD REDIS_PASSWORD ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET RESEND_API_KEY; do
+            test -n "${!v}" || { echo "Missing required secret: $v" >&2; exit 1; }
+          done
+
+          {
+            printf '%s\n' \
+              'NODE_ENV=production' \
+              'PORT=10000' \
+              'HOST=0.0.0.0' \
+              'TRUST_PROXY=1' \
+              'CLIENT_URL=https://www.dicey.in' \
+              'MONGO_ROOT_USERNAME=dicey_root' \
+              "MONGO_ROOT_PASSWORD=$MONGO_ROOT_PASSWORD" \
+              'MONGO_APP_USERNAME=dicey_app' \
+              "MONGO_APP_PASSWORD=$MONGO_APP_PASSWORD" \
+              "REDIS_PASSWORD=$REDIS_PASSWORD" \
+              "ACCESS_TOKEN_SECRET=$ACCESS_TOKEN_SECRET" \
+              "REFRESH_TOKEN_SECRET=$REFRESH_TOKEN_SECRET" \
+              'ACCESS_TOKEN_EXPIRY=15m' \
+              'REFRESH_TOKEN_EXPIRY=7d' \
+              'REFRESH_TOKEN_EXPIRY_SECONDS=604800' \
+              "RESEND_API_KEY=$RESEND_API_KEY" \
+              'MAIL_FROM="Dicey <no-reply@dicey.in>"' \
+              'APP_URL=https://www.dicey.in'
+            if [ -n "${OCI_NAMESPACE:-}" ] && [ -n "${OCI_BUCKET_NAME:-}" ]; then
+              printf '%s\n' "OCI_NAMESPACE=$OCI_NAMESPACE" "OCI_BUCKET_NAME=$OCI_BUCKET_NAME"
+            fi
+          } | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+                "umask 077 && mkdir -p /opt/dicey && cat > /opt/dicey/.env && chmod 600 /opt/dicey/.env"
+
+          tar -czf - \
+            docker-compose.yml \
+            mongo/ \
+            nginx/default.conf.example \
+            nginx/tls.conf.example \
+            scripts/backup-mongodb.sh \
+            scripts/renew-certificates.sh \
+          | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+              "mkdir -p /opt/dicey/app && tar -xzf - -C /opt/dicey/app"
+
+      - name: Deploy, verify & prune
+        env:
+          SERVER_HOST: ${{ secrets.ORACLE_SERVER_HOST }}
+          SERVER_USER: ${{ secrets.ORACLE_SERVER_USER }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          IMAGE_TAG: ${{ inputs.rollback_tag || github.sha }}
+        run: |
+          set -eu
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          BACKEND_IMAGE="ghcr.io/$OWNER/dicey-backend:$IMAGE_TAG"
+          FRONTEND_IMAGE="ghcr.io/$OWNER/dicey-frontend:$IMAGE_TAG"
+
+          printf '%s' "$GHCR_PULL_TOKEN" | ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "docker login ghcr.io -u '$GHCR_USERNAME' --password-stdin"
+
+          ssh -i ~/.ssh/oracle_key "$SERVER_USER@$SERVER_HOST" \
+            "BACKEND_IMAGE='$BACKEND_IMAGE' FRONTEND_IMAGE='$FRONTEND_IMAGE' bash -s" <<'REMOTE'
+          set -eu
+          COMPOSE="docker compose -f docker-compose.yml --env-file /opt/dicey/.env"
+
+          cd /opt/dicey/app
+          ln -sfn /opt/dicey/.env .env
+          mkdir -p certbot/www certbot/conf backups/mongodb
+          [ -f nginx/default.conf ] || cp nginx/default.conf.example nginx/default.conf
+          $COMPOSE config --quiet
+
+          PREV_BACKEND="$(docker inspect --format='{{.Config.Image}}' dicey-backend 2>/dev/null || true)"
+          NGINX_ID="$($COMPOSE ps -q nginx 2>/dev/null || true)"
+          PREV_FRONTEND=""
+          [ -n "$NGINX_ID" ] && PREV_FRONTEND="$(docker inspect --format='{{.Config.Image}}' "$NGINX_ID" 2>/dev/null || true)"
+
+          if $COMPOSE ps --status running -q mongodb | grep -q .; then
+            bash scripts/backup-mongodb.sh
+          fi
+
+          docker pull "$BACKEND_IMAGE"
+          docker pull "$FRONTEND_IMAGE"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+
+          BACKEND_IMAGE="$BACKEND_IMAGE" FRONTEND_IMAGE="$FRONTEND_IMAGE" $COMPOSE up -d --no-build
+
+          HEALTHY=0
+          for _ in $(seq 1 30); do
+            if $COMPOSE exec -T backend node -e "fetch('http://127.0.0.1:10000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+              && $COMPOSE exec -T nginx nginx -t >/dev/null 2>&1 \
+              && $COMPOSE ps --status running -q nginx | grep -q .; then
+              HEALTHY=1
+              break
+            fi
+            sleep 3
+          done
+
+          SMOKE_OK=0
+          if [ "$HEALTHY" -eq 1 ]; then
+            if curl -fsSLk --retry 5 --retry-delay 3 \
+                 --resolve www.dicey.in:80:127.0.0.1 \
+                 --resolve www.dicey.in:443:127.0.0.1 \
+                 http://www.dicey.in/health | grep -qi '"ok"' \
+              && curl -fsSLk --retry 5 --retry-delay 3 \
+                 --resolve www.dicey.in:80:127.0.0.1 \
+                 --resolve www.dicey.in:443:127.0.0.1 \
+                 http://www.dicey.in/readyz | grep -qi '"ready"'; then
+              SMOKE_OK=1
+            fi
+          fi
+
+          if [ "$SMOKE_OK" -eq 1 ]; then
+            echo "Deployment verified: $BACKEND_IMAGE & $FRONTEND_IMAGE"
+            $COMPOSE ps
+            docker image prune -af --filter "until=168h" >/dev/null 2>&1 || true
+            exit 0
+          fi
+
+          echo "Deployment verification failed."
+          $COMPOSE logs --tail 100 backend nginx || true
+          if [ -n "$PREV_BACKEND" ] && [ -n "$PREV_FRONTEND" ]; then
+            echo "Rolling back to $PREV_BACKEND & $PREV_FRONTEND"
+            BACKEND_IMAGE="$PREV_BACKEND" FRONTEND_IMAGE="$PREV_FRONTEND" $COMPOSE up -d --no-build
+          fi
+          exit 1
+          REMOTE
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/oracle_key

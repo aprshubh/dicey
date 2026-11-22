@@ -6,3 +6,6 @@ services:
     build: { context: ./server, dockerfile: Dockerfile }
     image: dicey-backend:local
     ports: ["10000:10000"]
+  nginx:
+    build: { context: ./client, dockerfile: Dockerfile }
+    image: dicey-frontend:local
