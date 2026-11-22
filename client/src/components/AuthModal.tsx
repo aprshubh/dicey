@@ -106,10 +106,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const res = await authApi.login(email.trim(), password);
         onSuccess(res.user);
       } else if (mode === 'register') {
-        await authApi.register(name.trim(), email.trim(), password);
-        setCode('');
+        const res = await authApi.register(name.trim(), email.trim(), password);
+        const devCode = res.verificationToken ?? '';
+        setCode(devCode);
         setMode('verify');
-        setInfo('We sent a verification code to your email.');
+        if (devCode) {
+          setInfo(`Development mode: verification OTP ${devCode} pre-filled.`);
+        } else if (res.emailSent === false) {
+          setInfo('Account created, but verification email could not be delivered. Tap Resend code to try again.');
+        } else {
+          setInfo('We sent a verification code to your email.');
+        }
       } else if (mode === 'verify') {
         await authApi.verifyEmail(code.trim(), email.trim());
         if (email && password) {
@@ -125,10 +132,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           }
         }
       } else if (mode === 'forgot') {
-        await authApi.forgotPassword(email.trim());
-        setCode('');
+        const res = await authApi.forgotPassword(email.trim());
+        const devCode = res.data?.resetToken ?? '';
+        setCode(devCode);
         setMode('reset');
-        setInfo('Check your email for the password reset code.');
+        setInfo(
+          devCode
+            ? `Development mode: password reset OTP ${devCode} pre-filled.`
+            : res.message || 'If an active account exists with that email, a password reset code has been sent.'
+        );
       } else if (mode === 'reset') {
         await authApi.resetPassword(code.trim(), password, email.trim());
         setPassword('');
@@ -152,10 +164,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
     setError('');
     try {
-      await authApi.resendVerification(email.trim());
-      setCode('');
+      const res = await authApi.resendVerification(email.trim());
+      const devCode = res.data?.verificationToken ?? '';
+      setCode(devCode);
       setMode('verify');
-      setInfo('Verification code sent to your email.');
+      setInfo(
+        devCode
+          ? `Development mode: verification OTP ${devCode} pre-filled.`
+          : res.message || 'If an unverified account exists with that email, a verification code has been sent.'
+      );
       setNeedsVerify(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not resend code.');

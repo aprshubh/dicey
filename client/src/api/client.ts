@@ -3,14 +3,27 @@ const REFRESH_LOCK_NAME = 'dicey:auth-refresh';
 const REFRESH_LEASE_KEY = 'dicey:refresh-lease';
 const REFRESH_TS_KEY = 'dicey:last-refresh-at';
 const RECENT_REFRESH_WINDOW_MS = 4000;
-const LEASE_TTL_MS = 8000;
+const LEASE_TTL_MS = 10000;
+const BROADCAST_WAIT_TIMEOUT_MS = 10500;
+const LEASE_VERIFY_DELAY_MS = 25;
 const TAB_ID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export class ApiError extends Error {
-  constructor(message: string, public statusCode: number, public code?: string) {
+  public statusCode: number;
+  public code?: string;
+
+  constructor(message: string, statusCode: number, code?: string) {
     super(message);
     this.name = 'ApiError';
+    this.statusCode = statusCode;
+    this.code = code;
   }
+}
+
+interface RefreshLease {
+  owner: string;
+  token: string;
+  expiresAt: number;
 }
 
 let refreshRequest: Promise<boolean> | null = null;
@@ -31,17 +44,75 @@ const markRefreshedNow = (): void => {
   }
 };
 
+const readActiveLease = (now = Date.now()): RefreshLease | null => {
+  try {
+    const raw = localStorage.getItem(REFRESH_LEASE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<RefreshLease>;
+    if (
+      typeof parsed?.owner === 'string' &&
+      typeof parsed?.token === 'string' &&
+      typeof parsed?.expiresAt === 'number' &&
+      parsed.expiresAt > now
+    ) {
+      return parsed as RefreshLease;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 const waitWithBroadcastFallback = (startedAt: number): Promise<boolean> =>
   new Promise<boolean>((resolve) => {
     const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(REFRESH_LOCK_NAME) : null;
+    let settled = false;
+
     const finish = (ok: boolean) => {
-      window.clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearInterval(pollTimer);
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('storage', onStorage);
+      }
       channel?.close();
       resolve(ok);
     };
-    const timer = window.setTimeout(() => {
+
+    const checkCompletedInStorage = (): boolean => {
+      if (getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS) {
+        finish(true);
+        return true;
+      }
+      return false;
+    };
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === REFRESH_TS_KEY) {
+        checkCompletedInStorage();
+      } else if (event.key === REFRESH_LEASE_KEY && !event.newValue) {
+        // Lease released by owner; check whether refresh succeeded
+        finish(getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS);
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', onStorage);
+    }
+
+    const pollTimer = setInterval(() => {
+      if (checkCompletedInStorage()) return;
+      const activeLease = readActiveLease();
+      if (!activeLease) {
+        finish(getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS);
+      }
+    }, 100);
+
+    const timer = setTimeout(() => {
       finish(getLastRefreshAt() >= startedAt - RECENT_REFRESH_WINDOW_MS);
-    }, 3000);
+    }, BROADCAST_WAIT_TIMEOUT_MS);
+
     if (channel) {
       channel.onmessage = (event) => {
         if (event.data?.type === 'done') {
@@ -86,26 +157,45 @@ const executeRefresh = async (startedAt: number): Promise<boolean> => {
   }
 };
 
-const executeRefreshWithLeaseFallback = async (startedAt: number): Promise<boolean> => {
+const tryAcquireStorageLease = async (tabId: string): Promise<RefreshLease | null> => {
   const now = Date.now();
+  const existing = readActiveLease(now);
+  if (existing && existing.owner !== tabId) {
+    return null;
+  }
+  const candidate: RefreshLease = {
+    owner: tabId,
+    token: `${tabId}-${now}-${Math.random().toString(36).slice(2)}`,
+    expiresAt: now + LEASE_TTL_MS,
+  };
   try {
-    const raw = localStorage.getItem(REFRESH_LEASE_KEY);
-    if (raw) {
-      const lease = JSON.parse(raw) as { owner?: string; expiresAt?: number };
-      if (lease.owner && lease.owner !== TAB_ID && (lease.expiresAt ?? 0) > now) {
-        return waitWithBroadcastFallback(startedAt);
-      }
-    }
-    localStorage.setItem(REFRESH_LEASE_KEY, JSON.stringify({ owner: TAB_ID, expiresAt: now + LEASE_TTL_MS }));
+    localStorage.setItem(REFRESH_LEASE_KEY, JSON.stringify(candidate));
   } catch {
-    // storage unavailable; proceed directly
+    return candidate;
+  }
+  // Short verification delay to detect simultaneous read-then-write races across tabs
+  await new Promise((resolve) => setTimeout(resolve, LEASE_VERIFY_DELAY_MS));
+  const verified = readActiveLease();
+  if (verified && verified.token !== candidate.token) {
+    return null;
+  }
+  return candidate;
+};
+
+export const executeRefreshWithLeaseFallback = async (
+  startedAt: number,
+  tabId = TAB_ID
+): Promise<boolean> => {
+  const lease = await tryAcquireStorageLease(tabId);
+  if (!lease) {
+    return waitWithBroadcastFallback(startedAt);
   }
   try {
     return await executeRefresh(startedAt);
   } finally {
     try {
-      const raw = localStorage.getItem(REFRESH_LEASE_KEY);
-      if (raw && JSON.parse(raw)?.owner === TAB_ID) {
+      const current = readActiveLease();
+      if (current && current.token === lease.token) {
         localStorage.removeItem(REFRESH_LEASE_KEY);
       }
     } catch {
@@ -114,7 +204,7 @@ const executeRefreshWithLeaseFallback = async (startedAt: number): Promise<boole
   }
 };
 
-const refreshSession = (): Promise<boolean> => {
+export const refreshSession = (): Promise<boolean> => {
   if (!refreshRequest) {
     const startedAt = Date.now();
     const run = async (): Promise<boolean> => {

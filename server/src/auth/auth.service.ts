@@ -2,7 +2,6 @@ import bcrypt from 'bcryptjs';
 import User from './auth.model.js';
 import {
     AppError,
-    BadRequestError,
     ConflictError,
     NotFoundError,
     UnauthorizedError,
@@ -42,6 +41,7 @@ import { sendEmail } from '../notifications/email.service.js';
 // Constant dummy bcrypt hash so unknown-email login takes the same time as a real password check
 const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6d2wF7j1lO/Q2P8V9r6z0kH2L3r4S5e';
 const FORGOT_PASSWORD_MESSAGE = 'If an active account exists with that email, a password reset code has been sent.';
+const RESEND_VERIFICATION_MESSAGE = 'If an unverified account exists with that email, a verification code has been sent.';
 
 export interface RequestMetadata {
     userAgent?: string;
@@ -51,7 +51,7 @@ export interface RequestMetadata {
 export class AuthService {
     public async register(
         input: RegisterInput
-    ): Promise<{ user: IUserResponse; verificationToken?: string }> {
+    ): Promise<{ user: IUserResponse; emailSent: boolean; verificationToken?: string }> {
         const existingUser = await User.findOne({ email: input.email.toLowerCase() });
         if (existingUser) {
             throw new ConflictError('A user with this email address already exists');
@@ -82,6 +82,7 @@ export class AuthService {
 
         return {
             user: user.toJSON() as unknown as IUserResponse,
+            emailSent,
             ...(!config.isProduction && !emailSent ? { verificationToken } : {}),
         };
     }
@@ -117,16 +118,9 @@ export class AuthService {
     }
 
     public async resendVerification(email: string): Promise<{ message: string; verificationToken?: string }> {
-        const message = 'Verification code has been sent to your email.';
         const user = await User.findOne({ email: email.toLowerCase() });
-        if (!user) {
-            throw new NotFoundError('No account found with this email address. Please register first.');
-        }
-        if (!user.isActive) {
-            throw new UnauthorizedError('Your account has been deactivated. Please contact support.', 'ACCOUNT_DEACTIVATED');
-        }
-        if (user.isVerified) {
-            throw new BadRequestError('This email is already verified. Please sign in.');
+        if (!user || !user.isActive || user.isVerified) {
+            return { message: RESEND_VERIFICATION_MESSAGE };
         }
 
         const verificationToken = await createEmailVerificationToken(user.id);
@@ -137,7 +131,7 @@ export class AuthService {
                     subject: 'Your Dicey verification code',
                     html: `<p>Your 6-digit verification code is:</p><h2 style="letter-spacing:6px;font-family:monospace;">${verificationToken}</h2><p>This code expires in 15 minutes.</p>`,
                 });
-                if (sent) return { message };
+                if (sent) return { message: RESEND_VERIFICATION_MESSAGE };
             } catch (error) {
                 console.error('Email verification resend failed:', error);
                 throw new AppError(
@@ -147,7 +141,9 @@ export class AuthService {
                 );
             }
         }
-        return !config.isProduction ? { message, verificationToken } : { message };
+        return !config.isProduction
+            ? { message: RESEND_VERIFICATION_MESSAGE, verificationToken }
+            : { message: RESEND_VERIFICATION_MESSAGE };
     }
 
     public async login(
@@ -196,7 +192,8 @@ export class AuthService {
 
     public async refreshTokens(
         refreshToken: string,
-        metadata: RequestMetadata = {}
+        metadata: RequestMetadata = {},
+        graceSeconds?: number,
     ): Promise<{ tokens: ITokenPair }> {
         const decoded = verifyRefreshToken(refreshToken);
 
@@ -217,7 +214,13 @@ export class AuthService {
         // Performs token rotation and reuse detection (theft protection)
         let rotatedTokenId: string;
         try {
-            rotatedTokenId = await validateAndRotateRefreshToken(decoded.userId, decoded.jti, newTokenId, metadata);
+            rotatedTokenId = await validateAndRotateRefreshToken(
+                decoded.userId,
+                decoded.jti,
+                newTokenId,
+                metadata,
+                graceSeconds,
+            );
         } catch (error) {
             if (error instanceof UnauthorizedError && error.code === 'TOKEN_REUSE_DETECTED') {
                 await User.updateOne({ _id: user.id }, { $inc: { authVersion: 1 } });
@@ -307,11 +310,8 @@ export class AuthService {
         email: string
     ): Promise<{ message: string; resetToken?: string }> {
         const user = await User.findOne({ email: email.toLowerCase() });
-        if (!user) {
-            throw new NotFoundError('No account found with this email address. Please register first.');
-        }
-        if (!user.isActive) {
-            throw new UnauthorizedError('Your account has been deactivated. Please contact support.', 'ACCOUNT_DEACTIVATED');
+        if (!user || !user.isActive) {
+            return { message: FORGOT_PASSWORD_MESSAGE };
         }
 
         const resetToken = await createPasswordResetToken(user.id, 900);

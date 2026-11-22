@@ -18,6 +18,15 @@ const allowedOrigins = (process.env.CLIENT_URL || (isProduction ? '' : 'http://l
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+const parseTrustProxy = (raw?: string): boolean | number | string => {
+    const trimmed = raw?.trim();
+    if (!trimmed || trimmed === '0' || trimmed.toLowerCase() === 'false') return false;
+    if (trimmed.toLowerCase() === 'true') return true;
+    const asInt = Number(trimmed);
+    if (Number.isInteger(asInt) && asInt > 0) return asInt;
+    return trimmed;
+};
+
 const config = {
     port,
     host: requiredEnv('HOST'),
@@ -31,7 +40,7 @@ const config = {
     nodeEnv,
     isProduction,
     allowedOrigins,
-    trustProxy: process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY === 'true',
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
     resendApiKey: isProduction ? requiredEnv('RESEND_API_KEY') : process.env.RESEND_API_KEY,
     mailFrom: isProduction ? requiredEnv('MAIL_FROM') : process.env.MAIL_FROM,
     appUrl: isProduction ? requiredEnv('APP_URL') : process.env.APP_URL,

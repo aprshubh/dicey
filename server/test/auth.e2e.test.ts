@@ -6,6 +6,13 @@ import connectDB from '../src/config/db.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
 import config from '../src/config/config.js';
 import User from '../src/auth/auth.model.js';
+import { getCookieOptions } from '../src/auth/auth.controller.js';
+import {
+    cleanupUserAuthRedisKeys,
+    createEmailVerificationToken,
+    validateAndRotateRefreshToken,
+} from '../src/auth/utils/redis-token.util.js';
+import { verifyRefreshToken } from '../src/auth/utils/token.util.js';
 
 const TEST_EMAIL = `test_${Date.now()}@example.com`;
 const TEST_PASSWORD = 'TestPassword123!';
@@ -218,24 +225,51 @@ const runTests = async () => {
         assert.equal((await updateRes.json()).data.user.name, 'Updated Name');
         console.log('✓ Profile update succeeded');
 
-        // 10. Token Refresh and Rotation
-        console.log('\n[10] Testing POST /refresh-token (Rotation)...');
+        // 10. Token Refresh, Concurrency Grace Period, and Rotation
+        console.log('\n[10] Testing POST /refresh-token (Concurrent Requests & Rotation)...');
         const oldRefreshToken = session.refreshToken;
-        const refreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+        const [concResA, concResB] = await Promise.all([
+            fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Cookie: session.header,
+                },
+            }),
+            fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Cookie: session.header,
+                },
+            }),
+        ]);
+        assert.equal(concResA.status, 200, 'First concurrent refresh request must succeed');
+        assert.equal(concResB.status, 200, 'Second concurrent refresh request within grace window must also succeed');
+        const sessionA = extractCookies(concResA);
+        const sessionB = extractCookies(concResB);
+        assert.ok(sessionA.accessToken && sessionA.refreshToken);
+        assert.ok(sessionB.accessToken && sessionB.refreshToken);
+        assert.notEqual(sessionA.refreshToken, oldRefreshToken, 'Refresh token must be rotated');
+        assert.equal(
+            verifyRefreshToken(sessionA.refreshToken).jti,
+            verifyRefreshToken(sessionB.refreshToken).jti,
+            'Concurrent refresh requests must converge on the same rotated session jti'
+        );
+
+        // Rotate one more time so oldRefreshToken's grace target is no longer active
+        const nextRefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                Cookie: session.header,
+                Cookie: sessionA.header,
             },
         });
-        assert.equal(refreshRes.status, 200);
-        session = extractCookies(refreshRes);
-        assert.ok(session.accessToken);
-        assert.ok(session.refreshToken);
-        assert.notEqual(session.refreshToken, oldRefreshToken, 'Refresh token must be rotated');
-        console.log('✓ Atomic refresh rotation succeeded');
+        assert.equal(nextRefreshRes.status, 200);
+        session = extractCookies(nextRefreshRes);
+        console.log('✓ Concurrent refresh grace handling & rotation succeeded');
 
-        // 11. Security Theft Detection: Reusing old rotated refresh token
+        // 11. Security Theft Detection: Reusing old rotated refresh token outside grace / after next rotation
         console.log('\n[11] Testing Security: Refresh Token Reuse Detection...');
         const reuseRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
             method: 'POST',
@@ -253,8 +287,8 @@ const runTests = async () => {
         assert.equal(invalidatedRes.status, 401);
         console.log('✓ Stolen / reused token detected & all sessions purged');
 
-        // 12. Re-login to get fresh cookies
-        console.log('\n[12] Re-logging in...');
+        // 12. Re-login on two devices & test Change Password invalidating other active device
+        console.log('\n[12] Re-logging in on two devices...');
         const reloginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -266,8 +300,19 @@ const runTests = async () => {
         assert.equal(reloginRes.status, 200);
         session = extractCookies(reloginRes);
 
-        // 13. Change Password
-        console.log('\n[13] Testing POST /change-password...');
+        const secondDeviceLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: TEST_EMAIL,
+                password: TEST_PASSWORD,
+            }),
+        });
+        assert.equal(secondDeviceLoginRes.status, 200);
+        const secondDeviceSession = extractCookies(secondDeviceLoginRes);
+
+        // 13. Change Password while another device is active
+        console.log('\n[13] Testing POST /change-password revokes other active device...');
         const changePassRes = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
             method: 'POST',
             headers: {
@@ -282,7 +327,29 @@ const runTests = async () => {
         assert.equal(changePassRes.status, 200);
         session = extractCookies(changePassRes);
         assert.ok(session.accessToken);
-        console.log('✓ Password changed successfully');
+
+        // Device 1 remains authenticated with its newly issued cookies
+        const device1MeAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: session.header },
+        });
+        assert.equal(device1MeAfterPwChange.status, 200);
+
+        // Device 2's access token and refresh token must both be rejected immediately
+        const device2MeAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: secondDeviceSession.header },
+        });
+        assert.equal(device2MeAfterPwChange.status, 401);
+        assert.equal((await device2MeAfterPwChange.json()).code, 'SESSION_REVOKED');
+
+        const device2RefreshAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Cookie: secondDeviceSession.header,
+            },
+        });
+        assert.equal(device2RefreshAfterPwChange.status, 401);
+        console.log('✓ Password changed & other active device sessions revoked');
 
         // 14. Forgot Password & Reset Password (6-digit OTP)
         console.log('\n[14] Testing Forgot & Reset Password Flow...');
@@ -410,10 +477,176 @@ const runTests = async () => {
         assert.equal(validAfterLock.status, 429, 'Locked account cannot verify even with previous OTP');
         console.log('✓ Account-level 5-attempt OTP lockout verified');
 
+        // 19. Forgot-password & Resend-verification Account Enumeration Prevention
+        console.log('\n[19] Testing account enumeration protection on forgot-password & resend-verification...');
+        const rlKeys2 = await redisClient.keys('ratelimit:*');
+        if (rlKeys2.length > 0) await redisClient.del(rlKeys2);
+
+        const unknownEmail = `nonexistent_${Date.now()}@example.com`;
+        const forgotUnknownRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: unknownEmail }),
+        });
+        const forgotKnownRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL }),
+        });
+        assert.equal(forgotUnknownRes.status, 200, 'Nonexistent email must return HTTP 200 on forgot-password');
+        assert.equal(forgotKnownRes.status, 200);
+        const forgotUnknownBody = await forgotUnknownRes.json();
+        const forgotKnownBody = await forgotKnownRes.json();
+        assert.equal(forgotUnknownBody.message, forgotKnownBody.message, 'Forgot-password message must be identical');
+
+        const resendUnknownRes = await fetch(`${baseUrl}/api/v1/auth/resend-verification`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: unknownEmail }),
+        });
+        const resendVerifiedRes = await fetch(`${baseUrl}/api/v1/auth/resend-verification`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL }),
+        });
+        assert.equal(resendUnknownRes.status, 200, 'Nonexistent email must return HTTP 200 on resend-verification');
+        assert.equal(resendVerifiedRes.status, 200, 'Already verified email must return HTTP 200 on resend-verification');
+        const resendUnknownBody = await resendUnknownRes.json();
+        const resendVerifiedBody = await resendVerifiedRes.json();
+        assert.equal(resendUnknownBody.message, resendVerifiedBody.message, 'Resend-verification message must be identical');
+        console.log('✓ Account enumeration prevented on forgot-password and resend-verification');
+
+        // 20. OTP Expiry and Resend Invalidation
+        console.log('\n[20] Testing OTP expiry and resend invalidation...');
+        const rlKeys3 = await redisClient.keys('ratelimit:*');
+        if (rlKeys3.length > 0) await redisClient.del(rlKeys3);
+
+        const resendUserEmail = `test_resend_${Date.now()}@example.com`;
+        createdTestEmails.add(resendUserEmail.toLowerCase());
+        const resendRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'Resend User', email: resendUserEmail, password: TEST_PASSWORD }),
+        });
+        assert.equal(resendRegRes.status, 201);
+        const firstOtp = String((await resendRegRes.json()).data.verificationToken);
+
+        const resendCallRes = await fetch(`${baseUrl}/api/v1/auth/resend-verification`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: resendUserEmail }),
+        });
+        assert.equal(resendCallRes.status, 200);
+        const secondOtp = String((await resendCallRes.json()).data.verificationToken);
+        assert.match(secondOtp, /^\d{6}$/);
+
+        // If the random 6-digit OTP differs, the first OTP must now be rejected
+        if (firstOtp !== secondOtp) {
+            const oldOtpAttempt = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: firstOtp, email: resendUserEmail }),
+            });
+            assert.equal(oldOtpAttempt.status, 401, 'Previous OTP must be invalidated when a new OTP is issued');
+        }
+
+        // Test expired OTP (1-second TTL)
+        const resendUserDoc = await User.findOne({ email: resendUserEmail.toLowerCase() });
+        assert.ok(resendUserDoc);
+        const shortLivedOtp = await createEmailVerificationToken(resendUserDoc.id, 1);
+        await new Promise((r) => setTimeout(r, 1250));
+        const expiredOtpAttempt = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: shortLivedOtp, email: resendUserEmail }),
+        });
+        assert.equal(expiredOtpAttempt.status, 401, 'Expired OTP must be rejected');
+        console.log('✓ OTP resend invalidation and TTL expiry verified');
+
+        // 21. Session restoration after browser restart (accessToken expired/missing, refreshToken cookie persists)
+        console.log('\n[21] Testing session restoration after browser restart...');
+        const rlKeys4 = await redisClient.keys('ratelimit:*');
+        if (rlKeys4.length > 0) await redisClient.del(rlKeys4);
+
+        const restartLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(restartLoginRes.status, 200);
+        const restartCookies = extractCookies(restartLoginRes);
+
+        // Simulate browser restart where short-lived accessToken expired, leaving only refreshToken cookie
+        const meWithoutAccessRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: `refreshToken=${restartCookies.refreshToken}` },
+        });
+        assert.equal(meWithoutAccessRes.status, 401);
+
+        const restoreRefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Cookie: `refreshToken=${restartCookies.refreshToken}`,
+            },
+        });
+        assert.equal(restoreRefreshRes.status, 200);
+        const restoredSession = extractCookies(restoreRefreshRes);
+        const meAfterRestoreRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: restoredSession.header },
+        });
+        assert.equal(meAfterRestoreRes.status, 200);
+        assert.equal((await meAfterRestoreRes.json()).data.user.email, TEST_EMAIL.toLowerCase());
+        console.log('✓ Session restoration after browser restart verified');
+
+        // 22. Cookie attributes in production mode & Redis unavailability handling
+        console.log('\n[22] Testing production cookie attributes & Redis unavailability...');
+        const prodCookieOpts = getCookieOptions(15 * 60 * 1000, true);
+        assert.equal(prodCookieOpts.httpOnly, true);
+        assert.equal(prodCookieOpts.secure, true);
+        assert.equal(prodCookieOpts.sameSite, 'lax');
+        assert.equal(prodCookieOpts.path, '/');
+        assert.equal(prodCookieOpts.maxAge, 15 * 60 * 1000);
+
+        const devCookieHeader = restartLoginRes.headers.getSetCookie?.().join('; ') ?? '';
+        assert.match(devCookieHeader, /HttpOnly/i);
+        assert.match(devCookieHeader, /SameSite=Lax/i);
+        assert.match(devCookieHeader, /Path=\//i);
+
+        // Simulate Redis unavailable during authentication check
+        const origIsReady = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(redisClient), 'isReady')
+            ?? Object.getOwnPropertyDescriptor(redisClient, 'isReady');
+        Object.defineProperty(redisClient, 'isReady', { value: false, configurable: true });
+        try {
+            await assert.rejects(
+                () => validateAndRotateRefreshToken('dummyUser', 'oldJti', 'newJti'),
+                (err: unknown) => (err as { statusCode?: number }).statusCode === 503
+            );
+            const meWhenRedisDown = await fetch(`${baseUrl}/api/v1/auth/me`, {
+                headers: { Cookie: restoredSession.header },
+            });
+            assert.equal(meWhenRedisDown.status, 503, 'Protected route must return 503 when Redis is unavailable');
+        } finally {
+            if (origIsReady) {
+                Object.defineProperty(redisClient, 'isReady', origIsReady);
+            } else {
+                delete (redisClient as unknown as Record<string, unknown>).isReady;
+            }
+        }
+        console.log('✓ Production cookie attributes & Redis 503 handling verified');
+
         console.log('\n=============================================');
-        console.log('🎉 ALL 18 INTEGRATION TESTS PASSED PERFECTLY!');
+        console.log('🎉 ALL 22 INTEGRATION TESTS PASSED PERFECTLY!');
         console.log('=============================================');
     } finally {
+        const usersToClean = await User.find({ email: { $in: [...createdTestEmails] } }).catch(() => []);
+        for (const u of usersToClean) {
+            await cleanupUserAuthRedisKeys(u.id, u.email).catch(() => {});
+        }
+        for (const email of createdTestEmails) {
+            await cleanupUserAuthRedisKeys('nonexistent', email).catch(() => {});
+        }
+        const rlKeys = await redisClient.keys('ratelimit:*').catch(() => []);
+        if (rlKeys.length > 0) await redisClient.del(rlKeys).catch(() => {});
         await User.deleteMany({ email: { $in: [...createdTestEmails] } }).catch(() => {});
         await new Promise<void>((resolve, reject) => {
             server.close((error) => error ? reject(error) : resolve());

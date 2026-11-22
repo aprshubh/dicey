@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { authApi } from './api/auth.js';
+import { ApiError } from './api/client.js';
 import { realtimeClient } from './api/realtime.js';
 import { getServerNowMs, roomsApi } from './api/rooms.js';
 import { AuthModal } from './components/AuthModal.js';
@@ -29,6 +30,7 @@ import type {
 import { isSoundEnabled, setSoundEnabled, soundFx } from './utils/sound.js';
 
 type Screen = 'home' | 'offline-game' | 'online-lobby' | 'online-game';
+export type AuthInitStatus = 'initializing' | 'authenticated' | 'unauthenticated' | 'failed';
 
 const COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
 const ACTIVE_ROOM_STORAGE_KEY = 'dicey:active-room-id';
@@ -56,6 +58,7 @@ function App() {
 
   // Auth & profile state
   const [user, setUser] = useState<IUser | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthInitStatus>('initializing');
   const [authOpen, setAuthOpen] = useState(false);
   const [authRedirectToOnline, setAuthRedirectToOnline] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'verify' | 'reset'>('login');
@@ -170,6 +173,7 @@ function App() {
       .getProfile()
       .then((profile) => {
         setUser(profile);
+        setAuthStatus('authenticated');
         // M9: Restore active online room after a browser refresh
         const savedRoomId = loadActiveRoomId();
         if (savedRoomId) {
@@ -189,7 +193,14 @@ function App() {
             });
         }
       })
-      .catch(() => setUser(null));
+      .catch((err) => {
+        setUser(null);
+        if (err instanceof ApiError && err.statusCode === 401) {
+          setAuthStatus('unauthenticated');
+        } else {
+          setAuthStatus('failed');
+        }
+      });
   }, []);
 
   // Light-dismiss fallback for setup <dialog>
@@ -445,6 +456,7 @@ function App() {
   const handlePlayOnlineTap = () => {
     soundFx.click();
     setOnlineError('');
+    if (authStatus === 'initializing') return;
     if (user) {
       setScreen('online-lobby');
     } else {
@@ -465,6 +477,7 @@ function App() {
 
   const handleAuthSuccess = (authedUser: IUser) => {
     setUser(authedUser);
+    setAuthStatus('authenticated');
     setAuthOpen(false);
     setOnlineError('');
     if (authRedirectToOnline) {
@@ -688,6 +701,7 @@ function App() {
     }
     setRoom(null);
     setUser(null);
+    setAuthStatus('unauthenticated');
     setIsRolling(false);
     setOnlineBusy(false);
     setScreen('home');
@@ -805,11 +819,16 @@ function App() {
 
   // 1. HOME SCREEN
   if (screen === 'home') {
+    const authInitializing = authStatus === 'initializing';
     return (
       <main className="screen-shell home-shell">
         <header className="home-header">
-          <div className="home-account-slot">
-            {user ? (
+          <div className="home-account-slot" data-auth-status={authStatus}>
+            {authInitializing ? (
+              <span className="top-pill-btn top-pill-muted" role="status" aria-live="polite">
+                Checking session…
+              </span>
+            ) : user ? (
               <div className="account-actions-row">
                 <button
                   type="button"
@@ -843,7 +862,7 @@ function App() {
                   <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
                   <circle cx="12" cy="7" r="4" />
                 </svg>
-                <span>LOGIN</span>
+                <span>{authStatus === 'failed' ? 'LOGIN (RETRY)' : 'LOGIN'}</span>
               </button>
             )}
           </div>
@@ -892,6 +911,7 @@ function App() {
             type="button"
             className="bento-hero mode-online"
             onClick={handlePlayOnlineTap}
+            disabled={authInitializing}
           >
             <div className="bento-hero-top">
               <span className="sticker-tag">
@@ -905,7 +925,15 @@ function App() {
             </div>
             <div className="bento-hero-copy">
               <strong>PLAY ONLINE</strong>
-              <span>{user ? '6-char room code · 2 to 4 friends' : 'Login to host or join friends'}</span>
+              <span>
+                {authInitializing
+                  ? 'Restoring session…'
+                  : user
+                    ? '6-char room code · 2 to 4 friends'
+                    : authStatus === 'failed'
+                      ? 'Session check failed · Tap to sign in'
+                      : 'Login to host or join friends'}
+              </span>
             </div>
           </button>
 

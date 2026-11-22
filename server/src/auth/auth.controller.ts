@@ -4,9 +4,9 @@ import authService, { type RequestMetadata } from './auth.service.js';
 import { UnauthorizedError } from './auth.errors.js';
 import type { ITokenPair } from './auth.types.js';
 
-const getCookieOptions = (maxAgeMs: number): CookieOptions => ({
+export const getCookieOptions = (maxAgeMs: number, isProd = config.isProduction): CookieOptions => ({
     httpOnly: true,
-    secure: config.isProduction,
+    secure: isProd,
     sameSite: 'lax',
     path: '/',
     maxAge: maxAgeMs,
@@ -42,13 +42,16 @@ const extractMetadata = (req: Request): RequestMetadata => ({
 export class AuthController {
     public register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
-            const { user, verificationToken } = await authService.register(req.body);
+            const { user, emailSent, verificationToken } = await authService.register(req.body);
 
             res.status(201).json({
                 success: true,
-                message: 'Account registered. Please verify your email with the 6-digit code.',
+                message: emailSent
+                    ? 'Account registered. Please verify your email with the 6-digit code.'
+                    : 'Account registered. If you did not receive the verification email, please use Resend Code.',
                 data: {
                     user,
+                    emailSent,
                     ...(!config.isProduction && verificationToken ? { verificationToken } : {}),
                 },
             });

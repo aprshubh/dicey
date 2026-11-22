@@ -1,25 +1,43 @@
-import { request } from './client.js';
-import type { IUser } from '../types.js';
+import { request } from './client.ts';
+import type { IUser } from '../types.ts';
 
-interface AuthResponse {
+export interface RegisterResponseData {
+  user: IUser;
+  emailSent?: boolean;
+  verificationToken?: string;
+}
+
+export interface LoginResponseData {
+  user: IUser;
+}
+
+export interface ResendVerificationResponse {
   success: boolean;
-  message?: string;
-  data: {
-    user: IUser;
+  message: string;
+  data?: {
+    verificationToken?: string;
+  };
+}
+
+export interface ForgotPasswordResponse {
+  success: boolean;
+  message: string;
+  data?: {
+    resetToken?: string;
   };
 }
 
 export const authApi = {
-  async register(name: string, email: string, password: string) {
-    const res = await request<AuthResponse>('/auth/register', {
+  async register(name: string, email: string, password: string): Promise<RegisterResponseData> {
+    const res = await request<{ success: boolean; message?: string; data: RegisterResponseData }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ name, email, password }),
     });
     return res.data;
   },
 
-  async login(email: string, password: string) {
-    const res = await request<AuthResponse>('/auth/login', {
+  async login(email: string, password: string): Promise<LoginResponseData> {
+    const res = await request<{ success: boolean; message?: string; data: LoginResponseData }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
@@ -42,15 +60,15 @@ export const authApi = {
     });
   },
 
-  async resendVerification(email: string) {
-    return request<{ success: boolean; message: string }>('/auth/resend-verification', {
+  async resendVerification(email: string): Promise<ResendVerificationResponse> {
+    return request<ResendVerificationResponse>('/auth/resend-verification', {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
   },
 
-  async forgotPassword(email: string) {
-    return request<{ success: boolean; message: string }>('/auth/forgot-password', {
+  async forgotPassword(email: string): Promise<ForgotPasswordResponse> {
+    return request<ForgotPasswordResponse>('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
