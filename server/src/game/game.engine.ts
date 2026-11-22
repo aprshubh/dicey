@@ -249,11 +249,18 @@ export const rollDice = (
   }
 
   const next = cloneState(state);
-  currentPlayer(next).consecutiveTimeouts = 0;
+  const roller = currentPlayer(next);
+  roller.consecutiveTimeouts = 0;
   const events: GameEvent[] = [{ type: 'dice_rolled', playerId, value }];
   next.diceValue = value;
   next.consecutiveSixes = value === 6 ? next.consecutiveSixes + 1 : 0;
   next.revision += 1;
+  next.lastRoll = {
+    playerId,
+    color: roller.color,
+    value,
+    rollId: next.revision,
+  };
 
   if (config.threeSixesForfeit && next.consecutiveSixes >= 3) {
     advanceTurn(next, events, config);

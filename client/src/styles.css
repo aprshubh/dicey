@@ -9,10 +9,10 @@
   --ink-soft: #3f3f46;
   --ink-muted: #52525b;
   --lime: #c8ff00;
-  --coral: #ff4d6d;
-  --cobalt: #3b82f6;
-  --sun: #ffd400;
-  --mint: #22c55e;
+  --coral: #ff5c6c;
+  --cobalt: #22a7f2;
+  --sun: #ffc933;
+  --mint: #2ec971;
   --danger: #e11d48;
   --shadow-sm: 2.5px 2.5px 0 var(--ink);
   --shadow-md: 4px 4px 0 var(--ink);
@@ -625,7 +625,7 @@ input:focus-visible,
 
 .dice-tray-btn.is-rolling .dice-cube {
   @media (prefers-reduced-motion: no-preference) {
-    animation: dice-tumble 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+    animation: dice-tumble 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
   }
 }
 
@@ -718,7 +718,7 @@ input:focus-visible,
 }
 
 .pawn-group {
-  transition: transform 0.11s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pawn-selectable {

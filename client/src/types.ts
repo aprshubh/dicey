@@ -28,12 +28,20 @@ export interface GamePlayer {
   isBot?: boolean;
 }
 
+export interface LastDiceRoll {
+  playerId: string;
+  color: PlayerColor;
+  value: number;
+  rollId: number;
+}
+
 export interface GameState {
   id: string;
   players: GamePlayer[];
   currentPlayerIndex: number;
   phase: 'awaiting_roll' | 'awaiting_move' | 'finished';
   diceValue: number | null;
+  lastRoll?: LastDiceRoll | null;
   consecutiveSixes: number;
   winnerId: string | null;
   revision: number;

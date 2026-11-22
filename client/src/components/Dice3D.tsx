@@ -36,10 +36,10 @@ const PIP_COORDS: Record<number, Array<[number, number]>> = {
 };
 
 const COLOR_HEX: Record<PlayerColor, string> = {
-  red: '#ff4d6d',
-  green: '#22c55e',
-  yellow: '#ffd400',
-  blue: '#3b82f6',
+  red: '#ff5c6c',
+  green: '#2ec971',
+  yellow: '#ffc933',
+  blue: '#22a7f2',
 };
 
 interface Dice3DProps {
@@ -70,13 +70,13 @@ export const Dice3D: React.FC<Dice3DProps> = ({
     }
     const timer = window.setInterval(() => {
       setDisplayFace((prev) => ((prev + Math.floor(Math.random() * 5)) % 6) + 1);
-    }, 65);
+    }, 95);
     return () => window.clearInterval(timer);
   }, [rolling, value]);
 
   const face = rolling ? displayFace : (value ?? displayFace);
   const pips = PIP_COORDS[face] ?? PIP_COORDS[6];
-  const pipFill = face === 1 || face === 6 ? '#ff4d6d' : '#111114';
+  const pipFill = face === 1 || face === 6 ? '#ff5c6c' : '#111114';
 
   return (
     <button

@@ -4,7 +4,7 @@ import { realtimeClient } from './api/realtime.js';
 import { getServerNowMs, roomsApi } from './api/rooms.js';
 import { AuthModal } from './components/AuthModal.js';
 import { Dice3D } from './components/Dice3D.js';
-import { COLOR_PALETTE, LudoBoard, legalMovesForOnline } from './components/LudoBoard.js';
+import { BOARD_PERSPECTIVE, COLOR_PALETTE, LudoBoard, legalMovesForOnline } from './components/LudoBoard.js';
 import { OnlineLobby } from './components/OnlineLobby.js';
 import { ProfileModal } from './components/ProfileModal.js';
 import {
@@ -84,11 +84,14 @@ function App() {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<RealtimeConnectionStatus>('disconnected');
+  const [opponentRollingColor, setOpponentRollingColor] = useState<PlayerColor | null>(null);
 
   const setupHeadingId = useId();
   const bannerTimerRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const offlineRollTimerRef = useRef<number | null>(null);
+  const opponentRollTimerRef = useRef<number | null>(null);
+  const lastSeenRollIdRef = useRef<number>(0);
   const offlineGameIdRef = useRef<string | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   const onlineSessionGenRef = useRef<number>(0);
@@ -123,6 +126,7 @@ function App() {
   useEffect(() => {
     return () => {
       if (offlineRollTimerRef.current !== null) window.clearTimeout(offlineRollTimerRef.current);
+      if (opponentRollTimerRef.current !== null) window.clearTimeout(opponentRollTimerRef.current);
       if (bannerTimerRef.current !== null) window.clearTimeout(bannerTimerRef.current);
       if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
     };
@@ -250,6 +254,32 @@ function App() {
     };
   }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate]);
 
+  // Sync opponents' dice rolls online so everyone sees the die tumble and land on their rolled number
+  useEffect(() => {
+    if (screen !== 'online-game' || !room?.game?.lastRoll) return;
+    const roll = room.game.lastRoll;
+    if (roll.rollId <= lastSeenRollIdRef.current) return;
+    lastSeenRollIdRef.current = roll.rollId;
+
+    // Own roll is already animated by handleOnlineRoll
+    if (user && roll.playerId === user.id) {
+      setLastDiceByColor((prev) => ({ ...prev, [roll.color]: roll.value }));
+      return;
+    }
+
+    if (opponentRollTimerRef.current !== null) {
+      window.clearTimeout(opponentRollTimerRef.current);
+    }
+    setOpponentRollingColor(roll.color);
+    soundFx.diceRoll();
+    opponentRollTimerRef.current = window.setTimeout(() => {
+      opponentRollTimerRef.current = null;
+      setOpponentRollingColor(null);
+      setLastDiceByColor((prev) => ({ ...prev, [roll.color]: roll.value }));
+      if (roll.value === 6) soundFx.six();
+    }, 520);
+  }, [screen, room?.game?.lastRoll, user]);
+
   // Online turn countdown (clock-skew-corrected via serverTime — M8)
   useEffect(() => {
     if (screen !== 'online-game' || !room?.game?.turnExpiresAt) {
@@ -354,7 +384,7 @@ function App() {
       }
 
       setOfflineGame(result.state);
-    }, 380);
+    }, 620);
   }, [offlineGame, isRolling, isAnimatingMove, flashBanner]);
 
   // Offline Bot turn & Human single-move auto-play
@@ -367,13 +397,13 @@ function App() {
 
     if (current.isBot) {
       if (offlineGame.phase === 'awaiting_roll') {
-        const tid = window.setTimeout(() => triggerOfflineRoll(), 520);
+        const tid = window.setTimeout(() => triggerOfflineRoll(), 760);
         return () => window.clearTimeout(tid);
       }
       if (offlineGame.phase === 'awaiting_move') {
         const chosen = chooseBotMove(offlineGame);
         if (chosen) {
-          const tid = window.setTimeout(() => executeOfflineMove(chosen), 420);
+          const tid = window.setTimeout(() => executeOfflineMove(chosen), 650);
           return () => window.clearTimeout(tid);
         }
       }
@@ -386,7 +416,7 @@ function App() {
       const legalTokens = current.tokens.filter((t) => legalIds.includes(t.id));
       const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
       if (legalIds.length === 1 || allInYard) {
-        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 320);
+        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 520);
         return () => window.clearTimeout(tid);
       }
     }
@@ -488,6 +518,9 @@ function App() {
     activeRoomIdRef.current = null;
     saveActiveRoomId(null);
     onlineSessionGenRef.current += 1;
+    lastSeenRollIdRef.current = 0;
+    setOpponentRollingColor(null);
+    setLastDiceByColor({});
     realtimeClient.disconnect();
     setRoom(null);
     setIsRolling(false);
@@ -511,9 +544,16 @@ function App() {
     setOnlineBusy(true);
     soundFx.diceRoll();
     try {
-      const updated = await roomsApi.rollDice(targetRoomId, room.revision);
+      // Ensure a crisp visible dice tumble (~600ms) even on fast connections
+      const [updated] = await Promise.all([
+        roomsApi.rollDice(targetRoomId, room.revision),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
+      ]);
       if (activeRoomIdRef.current !== targetRoomId) return;
-      const rolled = updated.game?.diceValue;
+      const rolled = updated.game?.lastRoll?.value ?? updated.game?.diceValue ?? null;
+      if (updated.game?.lastRoll?.rollId) {
+        lastSeenRollIdRef.current = Math.max(lastSeenRollIdRef.current, updated.game.lastRoll.rollId);
+      }
       if (rolled && active) {
         setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
         if (rolled === 6) soundFx.six();
@@ -560,6 +600,9 @@ function App() {
     activeRoomIdRef.current = null;
     saveActiveRoomId(null);
     onlineSessionGenRef.current += 1;
+    lastSeenRollIdRef.current = 0;
+    setOpponentRollingColor(null);
+    setLastDiceByColor({});
     realtimeClient.disconnect();
 
     if (leavingRoomId) {
@@ -587,6 +630,19 @@ function App() {
   const activeGame = isOfflineScreen ? offlineGame : room?.game ?? null;
   const trackLength = OFFLINE_TRACK_LENGTH;
   const finishProgress = OFFLINE_FINISH_PROGRESS;
+
+  // Rotate board & corner trays so the local player's color is always at bottom-left
+  const perspectiveColor: PlayerColor = useMemo(() => {
+    if (!activeGame) return 'blue';
+    if (!isOfflineScreen && user) {
+      return activeGame.players.find((p) => p.id === user.id)?.color ?? 'blue';
+    }
+    if (isOfflineScreen && lastOfflineConfig?.mode === 'vs-computer') {
+      return lastOfflineConfig.humanColor;
+    }
+    return 'blue';
+  }, [activeGame, isOfflineScreen, user, lastOfflineConfig]);
+  const boardCorners = BOARD_PERSPECTIVE[perspectiveColor];
 
   const currentPlayer = activeGame ? activeGame.players[activeGame.currentPlayerIndex] : null;
 
@@ -630,7 +686,7 @@ function App() {
     const diceNode = (
       <Dice3D
         value={diceVal}
-        rolling={isTurn && isRolling}
+        rolling={(isTurn && isRolling) || (!isOfflineScreen && opponentRollingColor === color)}
         canRoll={canRoll}
         active={isTurn}
         color={color}
@@ -1068,10 +1124,10 @@ function App() {
 
       {/* Main Board Arena */}
       <section className="arena-layout">
-        {/* Top Row: Red (left) & Green (right) */}
+        {/* Top Row: Rotated Top-Left & Top-Right */}
         <div className="trays-row">
-          {renderPlayerTray('red', 'left')}
-          {renderPlayerTray('green', 'right')}
+          {renderPlayerTray(boardCorners.topLeft, 'left')}
+          {renderPlayerTray(boardCorners.topRight, 'right')}
         </div>
 
         {/* Center Board + Floating Banner */}
@@ -1082,6 +1138,7 @@ function App() {
               legal={legalMoves}
               disabled={isRolling || isAnimatingMove || (!isOfflineScreen && onlineBusy)}
               trackLength={trackLength}
+              perspectiveColor={perspectiveColor}
               onMove={(tokenId) =>
                 isOfflineScreen ? executeOfflineMove(tokenId) : void handleOnlineMove(tokenId)
               }
@@ -1096,10 +1153,10 @@ function App() {
           )}
         </div>
 
-        {/* Bottom Row: Blue (left) & Yellow (right) */}
+        {/* Bottom Row: Rotated Bottom-Left (Your Color!) & Bottom-Right */}
         <div className="trays-row">
-          {renderPlayerTray('blue', 'left')}
-          {renderPlayerTray('yellow', 'right')}
+          {renderPlayerTray(boardCorners.bottomLeft, 'left')}
+          {renderPlayerTray(boardCorners.bottomRight, 'right')}
         </div>
       </section>
 

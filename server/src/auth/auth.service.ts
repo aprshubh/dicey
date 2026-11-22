@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs';
 import User from './auth.model.js';
 import {
+    AppError,
+    BadRequestError,
     ConflictError,
     NotFoundError,
     UnauthorizedError,
@@ -115,9 +117,17 @@ export class AuthService {
     }
 
     public async resendVerification(email: string): Promise<{ message: string; verificationToken?: string }> {
-        const message = 'If an unverified account exists with that email, a verification link has been sent.';
+        const message = 'Verification code has been sent to your email.';
         const user = await User.findOne({ email: email.toLowerCase() });
-        if (!user || !user.isActive || user.isVerified) return { message };
+        if (!user) {
+            throw new NotFoundError('No account found with this email address. Please register first.');
+        }
+        if (!user.isActive) {
+            throw new UnauthorizedError('Your account has been deactivated. Please contact support.', 'ACCOUNT_DEACTIVATED');
+        }
+        if (user.isVerified) {
+            throw new BadRequestError('This email is already verified. Please sign in.');
+        }
 
         const verificationToken = await createEmailVerificationToken(user.id);
         if (config.resendApiKey && config.mailFrom) {
@@ -130,7 +140,11 @@ export class AuthService {
                 if (sent) return { message };
             } catch (error) {
                 console.error('Email verification resend failed:', error);
-                if (config.isProduction) throw error;
+                throw new AppError(
+                    'Failed to send verification email. Please verify your email domain configuration or try again.',
+                    502,
+                    'EMAIL_DELIVERY_FAILED',
+                );
             }
         }
         return !config.isProduction ? { message, verificationToken } : { message };
@@ -293,8 +307,11 @@ export class AuthService {
         email: string
     ): Promise<{ message: string; resetToken?: string }> {
         const user = await User.findOne({ email: email.toLowerCase() });
-        if (!user || !user.isActive) {
-            return { message: FORGOT_PASSWORD_MESSAGE };
+        if (!user) {
+            throw new NotFoundError('No account found with this email address. Please register first.');
+        }
+        if (!user.isActive) {
+            throw new UnauthorizedError('Your account has been deactivated. Please contact support.', 'ACCOUNT_DEACTIVATED');
         }
 
         const resetToken = await createPasswordResetToken(user.id, 900);
@@ -308,6 +325,11 @@ export class AuthService {
                 });
             } catch (error) {
                 console.error('Password reset email delivery failed:', error);
+                throw new AppError(
+                    'Failed to send reset code email. Please check email delivery configuration or try again.',
+                    502,
+                    'EMAIL_DELIVERY_FAILED',
+                );
             }
             if (config.isProduction) {
                 return { message: FORGOT_PASSWORD_MESSAGE };

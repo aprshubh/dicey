@@ -37,9 +37,9 @@ export const sendEmail = async (message: EmailMessage): Promise<boolean> => {
             const error = new Error(
                 `Email provider rejected the request (${response.status}): ${detail.slice(0, 300)}`,
             );
-            // Only retry on 5xx / 429 transient errors
+            // Do not retry 4xx client/domain rejections (except 429 rate-limit)
             if (response.status < 500 && response.status !== 429) {
-                throw error;
+                return Promise.reject(error);
             }
             lastError = error;
         } catch (err) {

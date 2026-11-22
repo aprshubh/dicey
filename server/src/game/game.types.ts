@@ -16,12 +16,20 @@ export interface GameToken {
   progress: number;
 }
 
+export interface LastDiceRoll {
+  playerId: string;
+  color: PlayerColor;
+  value: number;
+  rollId: number;
+}
+
 export interface GameState {
   id: string;
   players: GamePlayer[];
   currentPlayerIndex: number;
   phase: GamePhase;
   diceValue: number | null;
+  lastRoll?: LastDiceRoll | null;
   consecutiveSixes: number;
   winnerId: string | null;
   revision: number;

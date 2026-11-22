@@ -89,7 +89,10 @@ export async function request<T>(
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const message = data?.message || `Request failed with status ${response.status}`;
+    const firstFieldError = Array.isArray(data?.errors) && data.errors[0]?.message
+      ? String(data.errors[0].message)
+      : null;
+    const message = firstFieldError || data?.message || `Request failed with status ${response.status}`;
     const code = data?.code;
     throw new ApiError(message, response.status, code);
   }

@@ -14,32 +14,32 @@ export const COLOR_PALETTE: Record<
   }
 > = {
   red: {
-    main: '#ff4d6d',
-    dark: '#d62848',
-    light: '#ff758f',
-    tint: '#ffe5ea',
+    main: '#ff5c6c',
+    dark: '#d93648',
+    light: '#ff8a96',
+    tint: '#ffe8eb',
     label: 'Coral Red',
   },
   green: {
-    main: '#22c55e',
-    dark: '#15803d',
-    light: '#4ade80',
-    tint: '#dcfce7',
+    main: '#2ec971',
+    dark: '#1b9a52',
+    light: '#64e39b',
+    tint: '#e1faec',
     label: 'Mint Green',
   },
   yellow: {
-    main: '#ffd400',
-    dark: '#ca9e00',
-    light: '#ffe45e',
-    tint: '#fef9c3',
+    main: '#ffc933',
+    dark: '#d99e00',
+    light: '#ffdf75',
+    tint: '#fff7d6',
     label: 'Sun Yellow',
   },
   blue: {
-    main: '#3b82f6',
-    dark: '#1d4ed8',
-    light: '#60a5fa',
-    tint: '#dbeafe',
-    label: 'Cobalt Blue',
+    main: '#22a7f2',
+    dark: '#007acc',
+    light: '#5cc4ff',
+    tint: '#e0f4ff',
+    label: 'Sky Blue',
   },
 };
 
@@ -138,11 +138,28 @@ export const legalMovesForOnline = (game: GameState | null, userId: string): Set
   return new Set(getLegalTokenIdsForGame(game, userId, game.diceValue));
 };
 
+export const BOARD_PERSPECTIVE: Record<
+  PlayerColor,
+  {
+    rotation: number;
+    topLeft: PlayerColor;
+    topRight: PlayerColor;
+    bottomLeft: PlayerColor;
+    bottomRight: PlayerColor;
+  }
+> = {
+  blue: { rotation: 0, topLeft: 'red', topRight: 'green', bottomLeft: 'blue', bottomRight: 'yellow' },
+  yellow: { rotation: 90, topLeft: 'blue', topRight: 'red', bottomLeft: 'yellow', bottomRight: 'green' },
+  green: { rotation: 180, topLeft: 'yellow', topRight: 'blue', bottomLeft: 'green', bottomRight: 'red' },
+  red: { rotation: 270, topLeft: 'green', topRight: 'yellow', bottomLeft: 'red', bottomRight: 'blue' },
+};
+
 interface LudoBoardProps {
   game: GameState;
   legal: Set<string>;
   disabled: boolean;
   trackLength?: number;
+  perspectiveColor?: PlayerColor;
   onMove: (tokenId: string) => void;
   onAnimatingChange?: (animating: boolean) => void;
 }
@@ -171,9 +188,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   legal,
   disabled,
   trackLength = OFFLINE_TRACK_LENGTH,
+  perspectiveColor = 'blue',
   onMove,
   onAnimatingChange,
 }) => {
+  const rotation = BOARD_PERSPECTIVE[perspectiveColor].rotation;
   const finishProgress = trackLength + 5;
   const currentPlayer = game.players[game.currentPlayerIndex];
 
@@ -255,8 +274,9 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         }
       }
 
+      const STEP_MS = 220;
       steps.forEach((stepProgress, idx) => {
-        const delay = idx * 120;
+        const delay = idx * STEP_MS;
         const tid = window.setTimeout(() => {
           setHoppingTokenId(adv.id);
           soundFx.step(idx);
@@ -265,7 +285,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         timersRef.current.push(tid);
       });
 
-      totalDuration = Math.max(totalDuration, steps.length * 120);
+      totalDuration = Math.max(totalDuration, steps.length * STEP_MS);
     }
 
     if (captures.length > 0) {
@@ -276,14 +296,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           for (const cap of captures) next[cap.id] = -1;
           return next;
         });
-      }, Math.max(0, totalDuration - 20));
+      }, Math.max(0, totalDuration - 30));
       timersRef.current.push(capTid);
     }
 
     const doneTid = window.setTimeout(() => {
       setHoppingTokenId(null);
       onAnimatingChange?.(false);
-    }, totalDuration + 90);
+    }, totalDuration + 140);
     timersRef.current.push(doneTid);
 
     return () => {
@@ -392,6 +412,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         {/* Crisp white board base */}
         <rect width="600" height="600" rx="18" fill="#ffffff" />
 
+        <g transform={rotation ? `rotate(${rotation} 300 300)` : undefined}>
         {/* 4 Corner Yards */}
         {bases.map((base) => {
           const pal = COLOR_PALETTE[base.color];
@@ -600,8 +621,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                   />
                 )}
 
-                {/* Crisp Neo-Brutalist Ludo Pawn Pin */}
-                <g transform={`scale(${scale})`}>
+                {/* Crisp Neo-Brutalist Ludo Pawn Pin (counter-rotated to stay upright) */}
+                <g transform={`rotate(${-rotation}) scale(${scale})`}>
                   {/* Hard offset ink drop shadow */}
                   <circle cx="2" cy="2.5" r="14.2" fill="#111114" opacity="0.28" />
                   {/* Outer ink rim */}
@@ -617,6 +638,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
               </g>
             );
           })}
+        </g>
       </svg>
     </div>
   );
