@@ -1,0 +1,193 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  chooseBotMove,
+  createOfflineGame,
+  getOfflineLegalTokenIds,
+  moveOfflineToken,
+  rollOfflineDice,
+  type OfflineSetupConfig,
+} from '../engine/offlineLudo.js';
+import type { GameState, PlayerColor } from '../types.js';
+import { soundFx } from '../utils/sound.js';
+
+interface UseOfflineGameOptions {
+  isActiveScreen: boolean;
+  isAnimatingMove: boolean;
+  setIsAnimatingMove: (animating: boolean) => void;
+  setLastDiceByColor: React.Dispatch<React.SetStateAction<Partial<Record<PlayerColor, number>>>>;
+  flashBanner: (msg: string) => void;
+  clearBanner: () => void;
+}
+
+export function useOfflineGame({
+  isActiveScreen,
+  isAnimatingMove,
+  setIsAnimatingMove,
+  setLastDiceByColor,
+  flashBanner,
+  clearBanner,
+}: UseOfflineGameOptions) {
+  const [offlineGame, setOfflineGame] = useState<GameState | null>(null);
+  const [lastOfflineConfig, setLastOfflineConfig] = useState<OfflineSetupConfig | null>(null);
+  const [isOfflineRolling, setIsOfflineRolling] = useState(false);
+
+  const offlineRollTimerRef = useRef<number | null>(null);
+  const offlineGameIdRef = useRef<string | null>(null);
+
+  const cancelOfflinePendingRoll = useCallback(() => {
+    if (offlineRollTimerRef.current !== null) {
+      window.clearTimeout(offlineRollTimerRef.current);
+      offlineRollTimerRef.current = null;
+    }
+    setIsOfflineRolling(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (offlineRollTimerRef.current !== null) {
+        window.clearTimeout(offlineRollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const startOfflineMatch = useCallback(
+    (config: OfflineSetupConfig) => {
+      soundFx.click();
+      cancelOfflinePendingRoll();
+      const newGame = createOfflineGame(config);
+      offlineGameIdRef.current = newGame.id;
+      setLastOfflineConfig(config);
+      setOfflineGame(newGame);
+      setLastDiceByColor({});
+      setIsAnimatingMove(false);
+      clearBanner();
+    },
+    [cancelOfflinePendingRoll, setLastDiceByColor, setIsAnimatingMove, clearBanner],
+  );
+
+  const exitOfflineMatch = useCallback(() => {
+    cancelOfflinePendingRoll();
+    offlineGameIdRef.current = null;
+    setOfflineGame(null);
+    setIsAnimatingMove(false);
+    clearBanner();
+  }, [cancelOfflinePendingRoll, setIsAnimatingMove, clearBanner]);
+
+  const executeOfflineMove = useCallback(
+    (tokenId: string) => {
+      setOfflineGame((current) => {
+        if (!current || current.phase !== 'awaiting_move') return current;
+        const outcome = moveOfflineToken(current, tokenId);
+        if (outcome.winner) {
+          window.setTimeout(() => soundFx.win(), 350);
+        } else if (outcome.finishedToken) {
+          window.setTimeout(() => soundFx.home(), 260);
+          flashBanner('HOME! BONUS ROLL');
+        } else if (outcome.captured) {
+          flashBanner('CAPTURED! BONUS ROLL');
+        } else if (outcome.landedSafe) {
+          window.setTimeout(() => soundFx.safe(), 260);
+        } else if (outcome.extraTurn) {
+          flashBanner('ROLLED 6! BONUS ROLL');
+        }
+        return outcome.state;
+      });
+    },
+    [flashBanner],
+  );
+
+  const triggerOfflineRoll = useCallback(() => {
+    if (
+      !offlineGame ||
+      offlineGame.phase !== 'awaiting_roll' ||
+      isOfflineRolling ||
+      isAnimatingMove
+    ) {
+      return;
+    }
+    const gameSnapshot = offlineGame;
+    const expectedGameId = gameSnapshot.id;
+    const activePlayer = gameSnapshot.players[gameSnapshot.currentPlayerIndex];
+    setIsOfflineRolling(true);
+    soundFx.diceRoll();
+
+    if (offlineRollTimerRef.current !== null) {
+      window.clearTimeout(offlineRollTimerRef.current);
+    }
+    offlineRollTimerRef.current = window.setTimeout(() => {
+      offlineRollTimerRef.current = null;
+      if (offlineGameIdRef.current !== expectedGameId) return;
+
+      const result = rollOfflineDice(gameSnapshot);
+      setLastDiceByColor((prev) => ({ ...prev, [activePlayer.color]: result.rolledValue }));
+      setIsOfflineRolling(false);
+
+      if (result.rolledValue === 6 && !result.threeSixesForfeit) {
+        soundFx.six();
+      }
+      if (result.threeSixesForfeit) {
+        soundFx.forfeit();
+        flashBanner('THREE 6s — TURN LOST');
+      } else if (result.noLegalMoves && result.bonusRoll) {
+        flashBanner('NO MOVES — ROLL AGAIN');
+      } else if (result.noLegalMoves) {
+        soundFx.noMoves();
+        flashBanner('NO MOVES');
+      }
+
+      setOfflineGame(result.state);
+    }, 620);
+  }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner]);
+
+  // Offline Bot turn & Human single-move auto-play
+  useEffect(() => {
+    if (!isActiveScreen || !offlineGame || offlineGame.phase === 'finished') return;
+    if (isOfflineRolling || isAnimatingMove) return;
+
+    const current = offlineGame.players[offlineGame.currentPlayerIndex];
+    if (!current) return;
+
+    if (current.isBot) {
+      if (offlineGame.phase === 'awaiting_roll') {
+        const tid = window.setTimeout(() => triggerOfflineRoll(), 760);
+        return () => window.clearTimeout(tid);
+      }
+      if (offlineGame.phase === 'awaiting_move') {
+        const chosen = chooseBotMove(offlineGame);
+        if (chosen) {
+          const tid = window.setTimeout(() => executeOfflineMove(chosen), 650);
+          return () => window.clearTimeout(tid);
+        }
+      }
+      return;
+    }
+
+    // For human players: if only 1 legal move (or all legal tokens are in the yard on a 6), auto-move smoothly
+    if (offlineGame.phase === 'awaiting_move' && offlineGame.diceValue !== null) {
+      const legalIds = getOfflineLegalTokenIds(offlineGame, offlineGame.diceValue);
+      const legalTokens = current.tokens.filter((t) => legalIds.includes(t.id));
+      const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
+      if (legalIds.length === 1 || allInYard) {
+        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 520);
+        return () => window.clearTimeout(tid);
+      }
+    }
+  }, [
+    isActiveScreen,
+    offlineGame,
+    isOfflineRolling,
+    isAnimatingMove,
+    triggerOfflineRoll,
+    executeOfflineMove,
+  ]);
+
+  return {
+    offlineGame,
+    lastOfflineConfig,
+    isOfflineRolling,
+    startOfflineMatch,
+    exitOfflineMatch,
+    triggerOfflineRoll,
+    executeOfflineMove,
+  };
+}

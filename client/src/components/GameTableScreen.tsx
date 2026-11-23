@@ -1,0 +1,314 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  OFFLINE_FINISH_PROGRESS,
+  OFFLINE_TRACK_LENGTH,
+  getOfflineLegalTokenIds,
+  type OfflineSetupConfig,
+} from '../engine/offlineLudo.js';
+import type {
+  GamePlayer,
+  GameState,
+  IUser,
+  PlayerColor,
+  RealtimeConnectionStatus,
+  RoomDocument,
+} from '../types.js';
+import { soundFx } from '../utils/sound.js';
+import {
+  BOARD_PERSPECTIVE,
+  COLOR_PALETTE,
+  LudoBoard,
+  legalMovesForOnline,
+} from './LudoBoard.js';
+import { PlayerTray } from './PlayerTray.js';
+
+interface GameTableScreenProps {
+  isOfflineScreen: boolean;
+  activeGame: GameState | null;
+  room: RoomDocument | null;
+  user: IUser | null;
+  lastOfflineConfig: OfflineSetupConfig | null;
+  isRolling: boolean;
+  isAnimatingMove: boolean;
+  onlineBusy: boolean;
+  opponentRollingColor: PlayerColor | null;
+  lastDiceByColor: Partial<Record<PlayerColor, number>>;
+  secondsLeft: number | null;
+  connectionStatus: RealtimeConnectionStatus;
+  bannerText: string | null;
+  soundOn: boolean;
+  onToggleSound: () => void;
+  onExit: () => void;
+  onPlayAgainOffline: (config: OfflineSetupConfig) => void;
+  onRoll: () => void;
+  onMove: (tokenId: string) => void;
+  onAnimatingChange: (animating: boolean) => void;
+  onReconnect: () => void;
+  onFlashBanner: (msg: string) => void;
+}
+
+export const GameTableScreen: React.FC<GameTableScreenProps> = ({
+  isOfflineScreen,
+  activeGame,
+  room,
+  user,
+  lastOfflineConfig,
+  isRolling,
+  isAnimatingMove,
+  onlineBusy,
+  opponentRollingColor,
+  lastDiceByColor,
+  secondsLeft,
+  connectionStatus,
+  bannerText,
+  soundOn,
+  onToggleSound,
+  onExit,
+  onPlayAgainOffline,
+  onRoll,
+  onMove,
+  onAnimatingChange,
+  onReconnect,
+  onFlashBanner,
+}) => {
+  const [copiedCode, setCopiedCode] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const trackLength = OFFLINE_TRACK_LENGTH;
+  const finishProgress = OFFLINE_FINISH_PROGRESS;
+
+  // Rotate board & corner trays so the local player's color is always at bottom-left
+  const perspectiveColor: PlayerColor = useMemo(() => {
+    if (!activeGame) return 'blue';
+    if (!isOfflineScreen && user) {
+      return activeGame.players.find((p) => p.id === user.id)?.color ?? 'blue';
+    }
+    if (isOfflineScreen && lastOfflineConfig?.mode === 'vs-computer') {
+      return lastOfflineConfig.humanColor;
+    }
+    return 'blue';
+  }, [activeGame, isOfflineScreen, user, lastOfflineConfig]);
+
+  const boardCorners = BOARD_PERSPECTIVE[perspectiveColor];
+  const currentPlayer = activeGame ? activeGame.players[activeGame.currentPlayerIndex] : null;
+
+  const legalMoves = useMemo(() => {
+    if (!activeGame) return new Set<string>();
+    if (isOfflineScreen) {
+      if (
+        currentPlayer?.isBot ||
+        activeGame.phase !== 'awaiting_move' ||
+        activeGame.diceValue === null
+      ) {
+        return new Set<string>();
+      }
+      return new Set(getOfflineLegalTokenIds(activeGame, activeGame.diceValue));
+    }
+    return user ? legalMovesForOnline(activeGame, user.id) : new Set<string>();
+  }, [activeGame, isOfflineScreen, currentPlayer?.isBot, user]);
+
+  const canRollForColor = (color: PlayerColor): boolean => {
+    if (!activeGame || activeGame.phase !== 'awaiting_roll' || isRolling || isAnimatingMove) {
+      return false;
+    }
+    if (!isOfflineScreen && opponentRollingColor !== null) return false;
+    if (!currentPlayer || currentPlayer.color !== color) return false;
+    if (isOfflineScreen) {
+      return !currentPlayer.isBot;
+    }
+    return Boolean(user && currentPlayer.id === user.id && !onlineBusy);
+  };
+
+  const renderTraySlot = (color: PlayerColor, align: 'left' | 'right') => {
+    const player: GamePlayer | undefined = activeGame?.players.find((p) => p.color === color);
+    const isTurn = Boolean(
+      player && currentPlayer?.id === player.id && activeGame?.phase !== 'finished',
+    );
+    const diceValue =
+      isTurn && activeGame && activeGame.diceValue !== null
+        ? activeGame.diceValue
+        : lastDiceByColor[color] ?? null;
+    const rolling = (isTurn && isRolling) || (!isOfflineScreen && opponentRollingColor === color);
+
+    return (
+      <PlayerTray
+        color={color}
+        align={align}
+        player={player}
+        isTurn={isTurn}
+        canRoll={canRollForColor(color)}
+        rolling={rolling}
+        diceValue={diceValue}
+        finishProgress={finishProgress}
+        secondsLeft={secondsLeft}
+        showTimer={!isOfflineScreen}
+        onRoll={onRoll}
+      />
+    );
+  };
+
+  const winnerPlayer =
+    activeGame?.phase === 'finished' && activeGame.winnerId
+      ? activeGame.players.find((p) => p.id === activeGame.winnerId) ?? null
+      : null;
+
+  return (
+    <main className="screen-shell game-shell">
+      {/* Compact Top Bar */}
+      <header className="compact-topbar">
+        <button
+          type="button"
+          className="top-pill-btn"
+          onClick={() => {
+            soundFx.click();
+            onExit();
+          }}
+        >
+          ← Exit
+        </button>
+
+        {isOfflineScreen ? (
+          <span className="topbar-title">
+            {lastOfflineConfig?.mode === 'vs-computer' ? 'VS COMPUTER' : 'PASS & PLAY'}
+          </span>
+        ) : (
+          room && (
+            <button
+              type="button"
+              className="top-pill-btn room-pill-code"
+              onClick={async () => {
+                if (connectionStatus === 'reconnecting') {
+                  onReconnect();
+                  return;
+                }
+                if (!navigator.clipboard?.writeText) {
+                  onFlashBanner('Could not copy room code');
+                  return;
+                }
+                try {
+                  await navigator.clipboard.writeText(room.code);
+                  setCopiedCode(true);
+                  if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+                  copiedTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1500);
+                } catch {
+                  setCopiedCode(false);
+                  onFlashBanner('Could not copy room code');
+                }
+              }}
+            >
+              {connectionStatus === 'reconnecting'
+                ? 'Reconnecting… (Tap to retry)'
+                : copiedCode
+                  ? 'Copied!'
+                  : `Room ${room.code}`}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          className="icon-pill-btn"
+          onClick={onToggleSound}
+          aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
+        >
+          {soundOn ? (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          ) : (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="22" y1="9" x2="16" y2="15" />
+              <line x1="16" y1="9" x2="22" y2="15" />
+            </svg>
+          )}
+        </button>
+      </header>
+
+      {/* Main Board Arena */}
+      <section className="arena-layout">
+        {/* Top Row: Rotated Top-Left & Top-Right */}
+        <div className="trays-row">
+          {renderTraySlot(boardCorners.topLeft, 'left')}
+          {renderTraySlot(boardCorners.topRight, 'right')}
+        </div>
+
+        {/* Center Board + Floating Banner */}
+        <div className="board-stage">
+          {activeGame && (
+            <LudoBoard
+              game={activeGame}
+              legal={legalMoves}
+              disabled={isRolling || isAnimatingMove || (!isOfflineScreen && onlineBusy)}
+              trackLength={trackLength}
+              perspectiveColor={perspectiveColor}
+              onMove={onMove}
+              onAnimatingChange={onAnimatingChange}
+            />
+          )}
+
+          {bannerText && (
+            <div className="event-banner" role="status" aria-live="polite">
+              {bannerText}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Row: Rotated Bottom-Left (Your Color!) & Bottom-Right */}
+        <div className="trays-row">
+          {renderTraySlot(boardCorners.bottomLeft, 'left')}
+          {renderTraySlot(boardCorners.bottomRight, 'right')}
+        </div>
+      </section>
+
+      {/* Winner Celebration Overlay */}
+      {winnerPlayer && (
+        <div className="winner-backdrop" role="dialog" aria-modal="true" aria-label="Match finished">
+          <div className="winner-card">
+            <div className="winner-crown" aria-hidden="true">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="#c8ff00" stroke="#111114" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14" />
+              </svg>
+            </div>
+            <p className="winner-kicker">VICTORY</p>
+            <h2
+              className="winner-name"
+              style={{ '--win-accent': COLOR_PALETTE[winnerPlayer.color].main } as React.CSSProperties}
+            >
+              {winnerPlayer.name} Wins!
+            </h2>
+            <div className="winner-actions">
+              {isOfflineScreen && lastOfflineConfig && (
+                <button
+                  type="button"
+                  className="btn-gold btn-full"
+                  onClick={() => onPlayAgainOffline(lastOfflineConfig)}
+                >
+                  Play Again
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-outline btn-full"
+                onClick={() => {
+                  soundFx.click();
+                  onExit();
+                }}
+              >
+                Home
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+};

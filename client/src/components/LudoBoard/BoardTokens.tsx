@@ -1,0 +1,108 @@
+import React from 'react';
+import type { GamePlayer, GameToken } from '../../types.js';
+import { COLOR_PALETTE } from './board.constants.js';
+
+export interface TokenRenderEntry {
+  player: GamePlayer;
+  token: GameToken;
+  shownProgress: number;
+  tokenIndex: number;
+  row: number;
+  col: number;
+  cellKey: string;
+  selectable: boolean;
+  groupSize: number;
+  offset: [number, number];
+}
+
+interface BoardTokensProps {
+  tokens: TokenRenderEntry[];
+  finishProgress: number;
+  disabled: boolean;
+  hoppingTokenId: string | null;
+  rotation: number;
+  onMove: (tokenId: string) => void;
+}
+
+export const BoardTokens: React.FC<BoardTokensProps> = ({
+  tokens,
+  finishProgress,
+  disabled,
+  hoppingTokenId,
+  rotation,
+  onMove,
+}) => {
+  return (
+    <>
+      {tokens.map(({ player, token, shownProgress, tokenIndex, row, col, selectable, groupSize, offset }) => {
+        const isYard = shownProgress < 0;
+        const isFinished = shownProgress >= finishProgress;
+        const [dx, dy] = isYard || isFinished ? [0, 0] : offset;
+        const baseX = isYard ? col * 40 : col * 40 + 20;
+        const baseY = isYard ? row * 40 : row * 40 + 20;
+        const x = baseX + dx;
+        const y = baseY + dy;
+        const isInteractive = selectable && !disabled;
+        const isHopping = hoppingTokenId === token.id;
+        const pal = COLOR_PALETTE[player.color];
+        const scale = isFinished ? 0.72 : groupSize > 1 && !isInteractive ? 0.8 : isInteractive ? 1.08 : 0.96;
+
+        return (
+          <g
+            key={token.id}
+            role={isInteractive ? 'button' : undefined}
+            tabIndex={isInteractive ? 0 : -1}
+            aria-label={`${player.name} pawn ${tokenIndex + 1}${isInteractive ? ', tap to move' : ''}`}
+            className={[
+              'pawn-group',
+              isInteractive ? 'pawn-selectable' : '',
+              isHopping ? 'pawn-hopping' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            transform={`translate(${x}, ${y})`}
+            onClick={() => isInteractive && onMove(token.id)}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && isInteractive) {
+                e.preventDefault();
+                onMove(token.id);
+              }
+            }}
+          >
+            {/* Invisible generous tap hitbox on mobile */}
+            {isInteractive && <circle cx="0" cy="0" r="24" fill="transparent" />}
+
+            {/* Pulsing acid-lime / ink selection halo */}
+            {isInteractive && (
+              <circle
+                cx="0"
+                cy="0"
+                r="19.5"
+                fill="none"
+                stroke="#111114"
+                strokeWidth="3.5"
+                strokeDasharray="6 4"
+                className="pawn-pulse-ring"
+              />
+            )}
+
+            {/* Crisp Neo-Brutalist Ludo Pawn Pin (counter-rotated to stay upright) */}
+            <g transform={`rotate(${-rotation}) scale(${scale})`}>
+              {/* Hard offset ink drop shadow */}
+              <circle cx="2" cy="2.5" r="14.2" fill="#111114" opacity="0.28" />
+              {/* Outer ink rim */}
+              <circle cx="0" cy="0" r="14.5" fill="#111114" />
+              {/* Crisp white ring */}
+              <circle cx="0" cy="0" r="12.2" fill="#ffffff" />
+              {/* Bold sticker body */}
+              <circle cx="0" cy="0" r="10.2" fill={pal.main} />
+              {/* Inner jewel dot */}
+              <circle cx="0" cy="0" r="4.8" fill="#ffffff" />
+              <circle cx="0" cy="0" r="2.6" fill="#111114" />
+            </g>
+          </g>
+        );
+      })}
+    </>
+  );
+};
