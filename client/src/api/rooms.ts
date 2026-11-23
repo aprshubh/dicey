@@ -1,5 +1,5 @@
-import { request } from './client.js';
-import type { RoomDocument, UserMatchStats } from '../types.js';
+import { request } from './client.ts';
+import type { RoomDocument, UserMatchStats } from '../types.ts';
 
 interface RoomResponse {
   success: boolean;

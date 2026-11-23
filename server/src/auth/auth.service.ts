@@ -130,6 +130,7 @@ export class AuthService {
         }
 
         const verificationToken = await createEmailVerificationToken(user.id);
+        await clearOtpAttempts('verification', normalizedEmail);
         if (config.resendApiKey && config.mailFrom) {
             try {
                 const sent = await sendEmail({
@@ -358,6 +359,7 @@ export class AuthService {
         }
 
         const resetToken = await createPasswordResetToken(user.id, 900);
+        await clearOtpAttempts('password-reset', normalizedEmail);
 
         if (config.resendApiKey && config.mailFrom) {
             try {

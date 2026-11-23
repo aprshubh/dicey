@@ -511,6 +511,42 @@ const runAuthUnitTests = async () => {
     const blacklistTtl = mockRedis.ttl(`auth:blacklist:${blacklistHash}`);
     assert.ok(blacklistTtl > 15 * 60, `Blacklist TTL (${blacklistTtl}s) must retain entry until full 30m JWT expiration`);
     console.log('✓ Access-token blacklist TTL matches full JWT expiration');
+
+    // 11. Finding 03: Resending verification or password reset OTP clears 5-attempt lockout while enforcing cooldown
+    const lockedUserEmail = 'locked-otp@example.com';
+    await cleanupUserAuthRedisKeys(userId, lockedUserEmail);
+    await createEmailVerificationToken(userId, 900);
+    for (let i = 1; i <= 4; i += 1) {
+        await recordOtpFailure('verification', lockedUserEmail, userId);
+    }
+    await assert.rejects(
+        () => recordOtpFailure('verification', lockedUserEmail, userId),
+        (err: unknown) => err instanceof TooManyRequestsError && err.statusCode === 429,
+    );
+    await assert.rejects(
+        () => assertOtpNotLocked('verification', lockedUserEmail),
+        (err: unknown) => err instanceof TooManyRequestsError && err.statusCode === 429,
+    );
+
+    const origFindOneForResend = User.findOne;
+    try {
+        User.findOne = (() =>
+            Promise.resolve({
+                id: userId,
+                email: lockedUserEmail,
+                isActive: true,
+                isVerified: false,
+            })) as unknown as typeof User.findOne;
+
+        const resent = await authService.resendVerification(lockedUserEmail);
+        assert.ok(resent.verificationToken, 'Resend issues a fresh verification token');
+        await assertOtpNotLocked('verification', lockedUserEmail);
+        await verifyAndConsumeEmailToken(userId, resent.verificationToken!);
+    } finally {
+        User.findOne = origFindOneForResend;
+        await clearEmailSendCooldown('verification', lockedUserEmail);
+    }
+    console.log('✓ OTP resend clears previous 5-attempt lockout so fresh OTP works immediately');
 };
 
 runAuthUnitTests().catch((err) => {

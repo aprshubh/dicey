@@ -33,7 +33,7 @@ jobs:
           npm ci
           npm test
           npm run build
-          npm audit --audit-level=high --omit=dev
+          npm audit --audit-level=high
 
   server:
     name: Server — Lint, Test & Audit
@@ -76,7 +76,7 @@ jobs:
           npm run lint
           npm run typecheck
           npm run build
-          npm audit --audit-level=high --omit=dev
+          npm audit --audit-level=high
 
       - name: Run integration tests
         working-directory: server

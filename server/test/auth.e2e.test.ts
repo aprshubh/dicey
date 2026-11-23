@@ -537,7 +537,23 @@ const runTests = async () => {
             body: JSON.stringify({ token: validOtp, email: otpUserEmail }),
         });
         assert.equal(validAfterLock.status, 429, 'Locked account cannot verify even with previous OTP');
-        console.log('✓ Account-level 5-attempt OTP lockout verified');
+
+        // Resending verification OTP clears the 5-attempt lockout so the newly issued code works immediately
+        const resendAfterLockRes = await fetch(`${baseUrl}/api/v1/auth/resend-verification`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: otpUserEmail }),
+        });
+        assert.equal(resendAfterLockRes.status, 200);
+        const freshOtpAfterLock = String((await resendAfterLockRes.json()).data?.verificationToken);
+        assert.match(freshOtpAfterLock, /^\d{6}$/);
+        const verifyFreshAfterLock = await fetch(`${baseUrl}/api/v1/auth/verify-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: freshOtpAfterLock, email: otpUserEmail }),
+        });
+        assert.equal(verifyFreshAfterLock.status, 200, 'Newly issued OTP after resend must clear lockout and succeed');
+        console.log('✓ Account-level 5-attempt OTP lockout & resend lockout-reset verified');
 
         // 19. Forgot-password & Resend-verification Account Enumeration Prevention
         console.log('\n[19] Testing account enumeration protection on forgot-password & resend-verification...');
@@ -697,7 +713,7 @@ const runTests = async () => {
         console.log('✓ Production cookie attributes & Redis 503 handling verified');
 
         // 23. AUTH-01: Logout & Logout-All immediately close active WebSocket connections
-        console.log('\n[23] Testing AUTH-01: WebSocket termination on logout & logout-all...');
+        console.log('\n[23] Testing AUTH-01: WebSocket termination on logout, logout-all, authVersion drift & malformed frames...');
         await clearRateLimits();
         const wsTicketRes1 = await fetch(`${baseUrl}/api/v1/realtime/ticket`, {
             method: 'POST',
@@ -706,6 +722,13 @@ const runTests = async () => {
         assert.equal(wsTicketRes1.status, 201);
         const wsTicket1 = String((await wsTicketRes1.json()).data.ticket);
         const wsConn1 = await openRawWebSocket(address.port, wsTicket1);
+
+        // Single-use ticket: reusing the consumed ticket must fail with 401
+        await assert.rejects(
+            () => openRawWebSocket(address.port, wsTicket1),
+            /401/,
+            'Reusing a consumed WebSocket ticket must be rejected with 401',
+        );
 
         const wsLogoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
             method: 'POST',
@@ -740,7 +763,26 @@ const runTests = async () => {
         const closedOnLogoutAll = await wsConn2.waitForClose;
         assert.equal(closedOnLogoutAll, true, 'Active WebSocket must be terminated immediately upon logout-all');
         wsConn2.socket.destroy();
-        console.log('✓ Active WebSocket connections terminated on logout & logout-all');
+
+        // Test unmasked / malformed frame rejection & authVersion revalidation on message
+        const wsReloginRes3 = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(wsReloginRes3.status, 200);
+        const wsSession3 = extractCookies(wsReloginRes3);
+        const wsTicketRes3 = await fetch(`${baseUrl}/api/v1/realtime/ticket`, {
+            method: 'POST',
+            headers: { Cookie: wsSession3.header },
+        });
+        const wsTicket3 = String((await wsTicketRes3.json()).data.ticket);
+        const wsConn3 = await openRawWebSocket(address.port, wsTicket3);
+        // Send an unmasked client text frame (RFC 6455 violation -> server must close with 1002)
+        wsConn3.socket.write(Buffer.from([0x81, 0x02, 0x7b, 0x7d]));
+        assert.equal(await wsConn3.waitForClose, true, 'Unmasked WebSocket frame must close the connection');
+        wsConn3.socket.destroy();
+        console.log('✓ Active WebSocket connections terminated on logout, logout-all, ticket reuse & malformed frame');
 
         // 24. AUTH-02: Refresh token validates authVersion against database even if Redis session exists
         console.log('\n[24] Testing AUTH-02: Refresh token rejects stale authVersion...');

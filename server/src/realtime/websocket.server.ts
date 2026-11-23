@@ -4,6 +4,12 @@ import type { Socket } from 'node:net';
 import { redisClient } from '../config/redis.js';
 import config from '../config/config.js';
 import roomService from '../rooms/room.service.js';
+import User from '../auth/auth.model.js';
+import {
+    getCachedUserAuthStatus,
+    setCachedUserAuthStatus,
+    type IUserAuthStatus,
+} from '../auth/utils/redis-token.util.js';
 
 const REALTIME_PATH = '/realtime';
 const MAX_FRAME_BYTES = 64 * 1024;
@@ -12,6 +18,7 @@ const MAX_CONNECTIONS_PER_USER = 5;
 type JsonMessage = Record<string, unknown>;
 type Peer = {
     userId: string;
+    authVersion: number | null;
     socket: Socket;
     rooms: Set<string>;
     connectionId: string;
@@ -35,7 +42,11 @@ class WebSocketPeer implements Peer {
         return this.closed || this.closing || this.socket.destroyed;
     }
 
-    constructor(public readonly userId: string, public readonly socket: Socket) {
+    constructor(
+        public readonly userId: string,
+        public readonly socket: Socket,
+        public readonly authVersion: number | null = null,
+    ) {
         socket.on('data', (chunk: Buffer) => this.consume(chunk));
         socket.on('close', () => this.finish());
         socket.on('error', () => this.finish());
@@ -188,6 +199,36 @@ const sendError = (peer: WebSocketPeer, code: string, message: string): void => 
     peer.send({ type: 'error', code, message });
 };
 
+const isPeerSessionValid = async (peer: WebSocketPeer): Promise<boolean> => {
+    if (peer.authVersion === null) return true;
+    try {
+        let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(peer.userId);
+        if (!userStatus) {
+            const user = await User.findById(peer.userId).select('+passwordChangedAt +isActive +isVerified +authVersion');
+            if (!user) {
+                peer.close(1008, 'Session revoked');
+                return false;
+            }
+            userStatus = {
+                isActive: user.isActive,
+                isVerified: user.isVerified,
+                authVersion: user.authVersion ?? 0,
+                passwordChangedAt: user.passwordChangedAt ? Math.floor(user.passwordChangedAt.getTime() / 1000) : null,
+            };
+            await setCachedUserAuthStatus(peer.userId, userStatus);
+        }
+        if (!userStatus.isActive || !userStatus.isVerified || (userStatus.authVersion ?? 0) !== peer.authVersion) {
+            peer.close(1008, 'Session revoked');
+            return false;
+        }
+        return true;
+    } catch {
+        // If DB/Redis check fails transiently, fail closed when peer has bound authVersion
+        peer.close(1011, 'Authentication check unavailable');
+        return false;
+    }
+};
+
 const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<void> => {
     let message: JsonMessage;
     try {
@@ -198,6 +239,7 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
     }
 
     if (message.type === 'ping') {
+        if (!(await isPeerSessionValid(peer))) return;
         await Promise.all([...peer.rooms].map((roomId) =>
             redisClient.expire('dicey:presence:' + roomId + ':' + peer.userId, 90),
         ));
@@ -206,6 +248,7 @@ const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<vo
     }
 
     if (message.type === 'room:subscribe') {
+        if (!(await isPeerSessionValid(peer))) return;
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         if (!roomId || roomId.length > 64) {
             sendError(peer, 'INVALID_ROOM', 'A valid roomId is required.');
@@ -345,12 +388,33 @@ const writeHttpError = (socket: Socket, status: number, message: string): void =
     socket.destroy();
 };
 
-const authenticateUpgrade = async (request: IncomingMessage): Promise<string | null> => {
+interface AuthenticatedTicket {
+    userId: string;
+    authVersion: number | null;
+}
+
+const authenticateUpgrade = async (request: IncomingMessage): Promise<AuthenticatedTicket | null> => {
     const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
     const ticket = requestUrl.searchParams.get('ticket');
     if (!ticket || ticket.length > 256) return null;
     const ticketHash = createHash('sha256').update(ticket).digest('hex');
-    return redisClient.getDel(`realtime:ticket:${ticketHash}`);
+    const raw = await redisClient.getDel(`realtime:ticket:${ticketHash}`);
+    if (!raw) return null;
+    if (raw.startsWith('{')) {
+        try {
+            const parsed = JSON.parse(raw) as { userId?: unknown; authVersion?: unknown };
+            if (typeof parsed.userId === 'string' && parsed.userId.length > 0) {
+                return {
+                    userId: parsed.userId,
+                    authVersion: typeof parsed.authVersion === 'number' ? parsed.authVersion : 0,
+                };
+            }
+            return null;
+        } catch {
+            return null;
+        }
+    }
+    return { userId: raw, authVersion: null };
 };
 
 const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buffer): Promise<void> => {
@@ -381,11 +445,12 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
         return;
     }
 
-    const userId = await authenticateUpgrade(request);
-    if (!userId) {
+    const authTicket = await authenticateUpgrade(request);
+    if (!authTicket) {
         writeHttpError(socket, 401, 'Unauthorized');
         return;
     }
+    const { userId, authVersion } = authTicket;
 
     const existing = connectionsByUser.get(userId);
     if ((existing?.size ?? 0) >= MAX_CONNECTIONS_PER_USER) {
@@ -405,7 +470,7 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
         '',
     ].join('\r\n'));
 
-    const peer = new WebSocketPeer(userId, socket);
+    const peer = new WebSocketPeer(userId, socket, authVersion);
     let userPeers = connectionsByUser.get(userId);
     if (!userPeers) {
         userPeers = new Set<WebSocketPeer>();

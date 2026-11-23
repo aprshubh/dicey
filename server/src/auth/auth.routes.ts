@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { createHash } from 'node:crypto';
+import { Router, type Request } from 'express';
 import authController from './auth.controller.js';
 import { authenticate } from './middlewares/authenticate.middleware.js';
 import { validate } from './middlewares/validate.middleware.js';
@@ -17,6 +18,14 @@ import {
 
 const router = Router();
 
+const ipAndEmailKey = (prefix: string) => (req: Request): string => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!rawEmail) return `${prefix}:${ip}`;
+    const emailHash = createHash('sha256').update(rawEmail).digest('hex').slice(0, 24);
+    return `${prefix}:${ip}:${emailHash}`;
+};
+
 // Public routes with rate limiting
 router.post(
     '/register',
@@ -27,7 +36,13 @@ router.post(
 
 router.post(
     '/login',
-    rateLimiter({ prefix: 'ratelimit:login', maxRequests: 5, windowSeconds: 900 }),
+    rateLimiter({ prefix: 'ratelimit:login:ip', maxRequests: 30, windowSeconds: 900 }),
+    rateLimiter({
+        prefix: 'ratelimit:login:account',
+        maxRequests: 5,
+        windowSeconds: 900,
+        keyGenerator: ipAndEmailKey('ratelimit:login:account'),
+    }),
     validate(loginSchema),
     authController.login
 );

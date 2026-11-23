@@ -11,7 +11,11 @@ router.post('/ticket', rateLimiter({ prefix: 'ratelimit:realtime-ticket', maxReq
     try {
         const ticket = randomBytes(32).toString('base64url');
         const ticketHash = createHash('sha256').update(ticket).digest('hex');
-        const stored = await redisClient.set(`realtime:ticket:${ticketHash}`, req.user!.userId, {
+        const ticketPayload = JSON.stringify({
+            userId: req.user!.userId,
+            authVersion: req.user!.authVersion ?? 0,
+        });
+        const stored = await redisClient.set(`realtime:ticket:${ticketHash}`, ticketPayload, {
             EX: TICKET_TTL_SECONDS,
             NX: true,
         });

@@ -1,4 +1,4 @@
-import type { GamePlayer, GameState, OfflineMode, PlayerColor } from '../types.js';
+import type { GamePlayer, GameState, OfflineMode, PlayerColor } from '../types.ts';
 
 export const BOARD_TRACK_CELLS = 52;
 export const OFFLINE_TRACK_LENGTH = 51; // 0..50 = 51 outer steps, turning directly into colored home lane

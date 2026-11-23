@@ -1,6 +1,6 @@
-import { request } from './client.js';
-import { syncServerClock } from './rooms.js';
-import type { RealtimeConnectionStatus, RoomDocument } from '../types.js';
+import { request } from './client.ts';
+import { syncServerClock } from './rooms.ts';
+import type { RealtimeConnectionStatus, RoomDocument } from '../types.ts';
 
 interface TicketResponse {
   success: boolean;

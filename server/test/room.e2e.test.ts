@@ -60,6 +60,19 @@ const runTests = async (): Promise<void> => {
             (error: unknown) => error instanceof ConflictError,
         );
 
+        // Concurrent roll attempts at the same revision: exactly one succeeds and one fails with ConflictError
+        const concurrentRollRevision = room.revision;
+        const firstActivePlayer = room.game!.players[room.game!.currentPlayerIndex];
+        const [rollAttemptA, rollAttemptB] = await Promise.allSettled([
+            roomService.roll(room.id, firstActivePlayer.id, concurrentRollRevision),
+            roomService.roll(room.id, firstActivePlayer.id, concurrentRollRevision),
+        ]);
+        const fulfilledRolls = [rollAttemptA, rollAttemptB].filter((r) => r.status === 'fulfilled');
+        const rejectedRolls = [rollAttemptA, rollAttemptB].filter((r) => r.status === 'rejected');
+        assert.equal(fulfilledRolls.length, 1, 'CAS must allow only one concurrent roll at the same revision');
+        assert.equal(rejectedRolls.length, 1, 'CAS must reject the competing concurrent roll with ConflictError');
+        room = (fulfilledRolls[0] as PromiseFulfilledResult<RoomDocument>).value;
+
         let attempts = 0;
         while (room.game?.phase !== 'awaiting_move' && attempts < 80) {
             const activePlayer = room.game!.players[room.game!.currentPlayerIndex];
@@ -72,7 +85,17 @@ const runTests = async (): Promise<void> => {
         const token = activePlayer.tokens.find((item) => item.progress === -1);
         assert.ok(token, 'a token in the yard should be available after rolling a six');
 
-        room = await roomService.move(room.id, activePlayer.id, token.id, room.revision);
+        // Concurrent move attempts at the same revision: exactly one succeeds and one is rejected by CAS
+        const concurrentMoveRevision = room.revision;
+        const [moveAttemptA, moveAttemptB] = await Promise.allSettled([
+            roomService.move(room.id, activePlayer.id, token.id, concurrentMoveRevision),
+            roomService.move(room.id, activePlayer.id, token.id, concurrentMoveRevision),
+        ]);
+        const fulfilledMoves = [moveAttemptA, moveAttemptB].filter((r) => r.status === 'fulfilled');
+        const rejectedMoves = [moveAttemptA, moveAttemptB].filter((r) => r.status === 'rejected');
+        assert.equal(fulfilledMoves.length, 1, 'CAS must allow only one concurrent move at the same revision');
+        assert.equal(rejectedMoves.length, 1, 'CAS must reject the competing concurrent move');
+        room = (fulfilledMoves[0] as PromiseFulfilledResult<RoomDocument>).value;
         const movedToken = room.game!.players
             .find((player) => player.id === activePlayer.id)!
             .tokens.find((item) => item.id === token.id);

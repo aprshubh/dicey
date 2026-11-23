@@ -194,6 +194,55 @@ const players = [
 }
 
 {
+  // Edge case: Forfeiting a player in a 3-player game while another player has an outstanding dice roll (awaiting_move)
+  const threePlayers = [
+    { id: 'p-red', name: 'Red', color: 'red' as const },
+    { id: 'p-green', name: 'Green', color: 'green' as const },
+    { id: 'p-yellow', name: 'Yellow', color: 'yellow' as const },
+  ];
+  const state = createGame(threePlayers, 'forfeit-during-roll-test');
+  const rolled = rollDice(state, 'p-red', 6).state;
+  assert.equal(rolled.phase, 'awaiting_move');
+  assert.equal(rolled.currentPlayerIndex, 0);
+
+  // Non-turn player (Green) forfeits while Red is awaiting_move -> Red keeps awaiting_move and diceValue
+  const afterGreenForfeit = forfeitPlayer(rolled, 'p-green').state;
+  assert.equal(afterGreenForfeit.phase, 'awaiting_move');
+  assert.equal(afterGreenForfeit.currentPlayerIndex, 0);
+  assert.equal(afterGreenForfeit.diceValue, 6);
+  assert.equal(afterGreenForfeit.players[1].finishRank, 99);
+
+  // Active turn player (Red) forfeits during awaiting_move in a 3-player game with 3 active -> advances turn cleanly
+  const afterRedForfeitIn3P = forfeitPlayer(rolled, 'p-red').state;
+  assert.equal(afterRedForfeitIn3P.phase, 'awaiting_roll');
+  assert.equal(afterRedForfeitIn3P.diceValue, null);
+  assert.equal(afterRedForfeitIn3P.currentPlayerIndex, 1);
+}
+
+{
+  // Edge case: Two different opponents each have 1 token on the same non-safe target cell
+  const threePlayers = [
+    { id: 'p-red', name: 'Red', color: 'red' as const },
+    { id: 'p-green', name: 'Green', color: 'green' as const },
+    { id: 'p-yellow', name: 'Yellow', color: 'yellow' as const },
+  ];
+  const state = createGame(threePlayers, 'multi-opponent-cell-test');
+  // Target cell 14 (non-safe):
+  // Red (offset 0) at progress 12 -> rolls 2 -> lands on 14
+  // Green (offset 13) at progress 1 -> cell 14
+  // Yellow (offset 26) at progress 40 -> (26 + 40) % 52 = 14
+  state.players[0].tokens[0].progress = 12;
+  state.players[1].tokens[0].progress = 1;
+  state.players[2].tokens[0].progress = 40;
+
+  const rolled = rollDice(state, 'p-red', 2);
+  const moved = moveToken(rolled.state, 'p-red', state.players[0].tokens[0].id);
+  assert.equal(moved.state.players[1].tokens[0].progress, -1, 'first single opponent token on cell is captured');
+  assert.equal(moved.state.players[2].tokens[0].progress, -1, 'second single opponent token on cell is captured');
+  assert.equal(moved.state.currentPlayerIndex, 0, 'capture grants bonus roll');
+}
+
+{
   for (let index = 0; index < 100; index += 1) {
     const value = rollSecureDice();
     assert.ok(Number.isInteger(value) && value >= 1 && value <= 6);
