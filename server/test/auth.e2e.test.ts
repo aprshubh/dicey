@@ -11,6 +11,7 @@ import User from '../src/auth/auth.model.js';
 import { getCookieOptions } from '../src/auth/auth.controller.js';
 import {
     cleanupUserAuthRedisKeys,
+    clearEmailSendCooldown,
     createEmailVerificationToken,
     validateAndRotateRefreshToken,
 } from '../src/auth/utils/redis-token.util.js';
@@ -882,6 +883,7 @@ const runTests = async () => {
         assert.equal(over72RegRes.status, 400, 'Password over 72 UTF-8 bytes must be rejected with 400');
 
         // Per-account cooldown on forgot-password even when IP rate-limit keys are cleared
+        await clearEmailSendCooldown('password-reset', TEST_EMAIL);
         const firstForgotCooldownRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
