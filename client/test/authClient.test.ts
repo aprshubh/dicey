@@ -158,3 +158,46 @@ test('Two browser tabs refreshing simultaneously via lease + BroadcastChannel sh
     globalThis.fetch = origFetch;
   }
 });
+
+test('Finding 5: /auth/logout-all triggers token refresh on 401 while /auth/logout does not', async () => {
+  const storage = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+
+  const origFetch = globalThis.fetch;
+  let refreshCalls = 0;
+  let logoutAllCalls = 0;
+
+  try {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh-token')) {
+        refreshCalls += 1;
+        return jsonResponse(200, { success: true });
+      }
+      if (url.endsWith('/auth/logout-all')) {
+        logoutAllCalls += 1;
+        if (logoutAllCalls === 1) {
+          return jsonResponse(401, { success: false, message: 'Expired', code: 'TOKEN_EXPIRED' });
+        }
+        return jsonResponse(200, { success: true });
+      }
+      if (url.endsWith('/auth/logout')) {
+        return jsonResponse(401, { success: false, message: 'Unauthorized' });
+      }
+      return jsonResponse(404, { success: false });
+    }) as typeof fetch;
+
+    const logoutAllRes = await request<{ success: boolean }>('/auth/logout-all', { method: 'POST' });
+    assert.equal(logoutAllRes.success, true);
+    assert.equal(refreshCalls, 1, '/auth/logout-all must trigger automatic refresh on 401');
+    assert.equal(logoutAllCalls, 2, '/auth/logout-all must be retried after refresh');
+
+    await assert.rejects(
+      () => request('/auth/logout', { method: 'POST' }),
+      (err: unknown) => err instanceof ApiError && err.statusCode === 401,
+    );
+    assert.equal(refreshCalls, 1, '/auth/logout must remain excluded from automatic refresh');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

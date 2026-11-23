@@ -37,7 +37,7 @@ The backend receives only the app-level MongoDB and Redis credentials; the Mongo
 The checked-in Nginx config is an HTTP bootstrap config for ACME issuance. Set real DNS and make sure port 80 reaches the VM.
 
 1. Create directories: mkdir -p certbot/www certbot/conf
-2. Request a certificate: docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d www.dicey.in --email you@dicey.in --agree-tos --no-eff-email
+2. Request a certificate covering both apex and `www` domains: docker compose run --rm certbot certonly --webroot -w /var/www/certbot --cert-name www.dicey.in -d dicey.in -d www.dicey.in --email you@dicey.in --agree-tos --no-eff-email
 3. Copy nginx/tls.conf.example to nginx/default.conf. If you use a different domain, replace `www.dicey.in` and the matching certificate paths.
 4. Validate and reload: docker compose exec nginx nginx -t; docker compose restart nginx
 5. Schedule bash /opt/dicey/app/scripts/renew-certificates.sh daily on the host (for example, 15 3 * * * cd /opt/dicey/app && bash scripts/renew-certificates.sh >> /var/log/dicey-certbot-renew.log 2>&1) and verify renewal periodically.

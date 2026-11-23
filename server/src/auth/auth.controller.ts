@@ -13,8 +13,8 @@ export const getCookieOptions = (maxAgeMs: number, isProd = config.isProduction)
 });
 
 const setAuthCookies = (res: Response, tokens: ITokenPair): void => {
-    // 15 minutes access token cookie
-    res.cookie('accessToken', tokens.accessToken, getCookieOptions(15 * 60 * 1000));
+    // Access token cookie matches configured accessTokenExpirySeconds
+    res.cookie('accessToken', tokens.accessToken, getCookieOptions(config.accessTokenExpirySeconds * 1000));
     // 7 days refresh token cookie
     res.cookie(
         'refreshToken',
@@ -142,8 +142,11 @@ export class AuthController {
                 accessToken = req.cookies.accessToken;
             }
 
-            await authService.logout(refreshToken, accessToken);
-            clearAuthCookies(res);
+            try {
+                await authService.logout(refreshToken, accessToken);
+            } finally {
+                clearAuthCookies(res);
+            }
 
             res.status(200).json({
                 success: true,
@@ -157,8 +160,11 @@ export class AuthController {
     public logoutAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
             const userId = req.user!.userId;
-            await authService.logoutAll(userId);
-            clearAuthCookies(res);
+            try {
+                await authService.logoutAll(userId);
+            } finally {
+                clearAuthCookies(res);
+            }
 
             res.status(200).json({
                 success: true,

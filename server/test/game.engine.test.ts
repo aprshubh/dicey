@@ -101,6 +101,21 @@ const players = [
 }
 
 {
+  // Own two-token blockade on a non-safe cell blocks own trailing token, while tokens in the blockade can still move
+  const state = createGame(players, 'own-blockade-test');
+  state.players[0].tokens[0].progress = 0;
+  state.players[0].tokens[1].progress = 2; // non-safe cell 2
+  state.players[0].tokens[2].progress = 2; // non-safe cell 2
+  const rolled = rollDice(state, 'red-player', 3);
+  const legal = getLegalTokenIds(rolled.state, 'red-player', 3);
+  assert.deepEqual(
+    legal,
+    [state.players[0].tokens[1].id, state.players[0].tokens[2].id],
+    'own blockade blocks trailing token from passing through, but blockade tokens themselves can move',
+  );
+}
+
+{
   // Blockade on outer cell 50 must still block Red from entering home lane (progress 49 -> 52)
   const state = createGame(players, 'blockade-home-entry-test');
   state.players[0].tokens[0].progress = 49;

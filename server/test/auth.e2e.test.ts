@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { createServer } from 'node:http';
+import { connect as connectNetSocket, type Socket } from 'node:net';
 import app from '../src/app/app.js';
 import connectDB from '../src/config/db.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
@@ -13,6 +15,7 @@ import {
     validateAndRotateRefreshToken,
 } from '../src/auth/utils/redis-token.util.js';
 import { verifyRefreshToken } from '../src/auth/utils/token.util.js';
+import { attachRealtimeServer } from '../src/realtime/websocket.server.js';
 
 const TEST_EMAIL = `test_${Date.now()}@example.com`;
 const TEST_PASSWORD = 'TestPassword123!';
@@ -30,6 +33,55 @@ const extractCookies = (res: Response): { accessToken: string; refreshToken: str
         refreshToken,
         header: `accessToken=${accessToken}; refreshToken=${refreshToken}`,
     };
+};
+
+const openRawWebSocket = async (port: number, ticket: string): Promise<{ socket: Socket; waitForClose: Promise<boolean> }> => {
+    const socket = connectNetSocket(port, '127.0.0.1');
+    const secKey = randomBytes(16).toString('base64');
+
+    await new Promise<void>((resolve, reject) => {
+        const onData = (chunk: Buffer) => {
+            const text = chunk.toString('utf8');
+            if (text.startsWith('HTTP/1.1 101')) {
+                socket.off('data', onData);
+                resolve();
+            } else {
+                socket.off('data', onData);
+                reject(new Error(`Unexpected WS upgrade response: ${text}`));
+            }
+        };
+        socket.on('error', reject);
+        socket.on('data', onData);
+        socket.write(
+            [
+                `GET /realtime?ticket=${encodeURIComponent(ticket)} HTTP/1.1`,
+                `Host: 127.0.0.1:${port}`,
+                'Upgrade: websocket',
+                'Connection: Upgrade',
+                `Sec-WebSocket-Key: ${secKey}`,
+                'Sec-WebSocket-Version: 13',
+                '',
+                '',
+            ].join('\r\n'),
+        );
+    });
+
+    const waitForClose = new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 2000);
+        const done = () => {
+            clearTimeout(timer);
+            resolve(true);
+        };
+        socket.once('close', done);
+        socket.once('end', done);
+        socket.on('data', (chunk: Buffer) => {
+            if (chunk.length >= 2 && (chunk[0] & 0x0f) === 0x8) {
+                done();
+            }
+        });
+    });
+
+    return { socket, waitForClose };
 };
 
 const runTests = async () => {
@@ -50,6 +102,7 @@ const runTests = async () => {
     const createdTestEmails = new Set<string>([TEST_EMAIL.toLowerCase()]);
 
     const server = createServer(app);
+    await attachRealtimeServer(server);
     await new Promise<void>((resolve) => {
         server.listen(0, '127.0.0.1', () => resolve());
     });
@@ -643,8 +696,167 @@ const runTests = async () => {
         }
         console.log('✓ Production cookie attributes & Redis 503 handling verified');
 
+        // 23. AUTH-01: Logout & Logout-All immediately close active WebSocket connections
+        console.log('\n[23] Testing AUTH-01: WebSocket termination on logout & logout-all...');
+        await clearRateLimits();
+        const wsTicketRes1 = await fetch(`${baseUrl}/api/v1/realtime/ticket`, {
+            method: 'POST',
+            headers: { Cookie: restoredSession.header },
+        });
+        assert.equal(wsTicketRes1.status, 201);
+        const wsTicket1 = String((await wsTicketRes1.json()).data.ticket);
+        const wsConn1 = await openRawWebSocket(address.port, wsTicket1);
+
+        const wsLogoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: restoredSession.header },
+        });
+        assert.equal(wsLogoutRes.status, 200);
+        const closedOnLogout = await wsConn1.waitForClose;
+        assert.equal(closedOnLogout, true, 'Active WebSocket must be terminated immediately upon logout');
+        wsConn1.socket.destroy();
+
+        // Re-login and verify WebSocket closes on logout-all
+        const wsReloginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(wsReloginRes.status, 200);
+        const wsSession2 = extractCookies(wsReloginRes);
+        const wsTicketRes2 = await fetch(`${baseUrl}/api/v1/realtime/ticket`, {
+            method: 'POST',
+            headers: { Cookie: wsSession2.header },
+        });
+        assert.equal(wsTicketRes2.status, 201);
+        const wsTicket2 = String((await wsTicketRes2.json()).data.ticket);
+        const wsConn2 = await openRawWebSocket(address.port, wsTicket2);
+
+        const wsLogoutAllRes = await fetch(`${baseUrl}/api/v1/auth/logout-all`, {
+            method: 'POST',
+            headers: { Cookie: wsSession2.header },
+        });
+        assert.equal(wsLogoutAllRes.status, 200);
+        const closedOnLogoutAll = await wsConn2.waitForClose;
+        assert.equal(closedOnLogoutAll, true, 'Active WebSocket must be terminated immediately upon logout-all');
+        wsConn2.socket.destroy();
+        console.log('✓ Active WebSocket connections terminated on logout & logout-all');
+
+        // 24. AUTH-02: Refresh token validates authVersion against database even if Redis session exists
+        console.log('\n[24] Testing AUTH-02: Refresh token rejects stale authVersion...');
+        await clearRateLimits();
+        const avLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(avLoginRes.status, 200);
+        const avSession = extractCookies(avLoginRes);
+
+        // Simulate DB authVersion bump without Redis session wipe
+        await User.updateOne({ email: TEST_EMAIL.toLowerCase() }, { $inc: { authVersion: 1 } });
+
+        const staleAvRefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Cookie: avSession.header,
+            },
+        });
+        assert.equal(staleAvRefreshRes.status, 401);
+        assert.equal((await staleAvRefreshRes.json()).code, 'SESSION_REVOKED');
+        console.log('✓ Refresh token with stale authVersion rejected before rotation');
+
+        // 25. AUTH-04: Concurrent refresh + logout race revokes rotated successor session
+        console.log('\n[25] Testing AUTH-04: Concurrent refresh + logout race...');
+        await clearRateLimits();
+        const raceLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL, password: RESET_FINAL_PASSWORD }),
+        });
+        assert.equal(raceLoginRes.status, 200);
+        const initialRaceSession = extractCookies(raceLoginRes);
+
+        // Tab A refreshes initialRaceSession -> gets rotatedRaceSession
+        const tabARefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+            method: 'POST',
+            headers: { Cookie: initialRaceSession.header },
+        });
+        assert.equal(tabARefreshRes.status, 200);
+        const rotatedRaceSession = extractCookies(tabARefreshRes);
+
+        // Tab B concurrently logs out presenting the old initialRaceSession cookie within the grace window
+        const tabBLogoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: initialRaceSession.header },
+        });
+        assert.equal(tabBLogoutRes.status, 200);
+
+        // Tab A's newly rotated refresh token must also be revoked
+        const tabASubsequentRefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+            method: 'POST',
+            headers: { Cookie: rotatedRaceSession.header },
+        });
+        assert.equal(tabASubsequentRefreshRes.status, 401, 'Rotated successor refresh token must not survive logout');
+        console.log('✓ Concurrent refresh + logout race revoked successor session');
+
+        // 26. AUTH-05: Logout clears auth cookies even when Redis revocation encounters an error
+        console.log('\n[26] Testing AUTH-05: Logout clears cookies even when Redis fails...');
+        const origIsReady2 = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(redisClient), 'isReady')
+            ?? Object.getOwnPropertyDescriptor(redisClient, 'isReady');
+        Object.defineProperty(redisClient, 'isReady', { value: false, configurable: true });
+        try {
+            const failedLogoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+                method: 'POST',
+                headers: { Cookie: initialRaceSession.header },
+            });
+            assert.equal(failedLogoutRes.status, 503);
+            const clearCookieHeader = failedLogoutRes.headers.getSetCookie?.().join('; ') ?? '';
+            assert.match(clearCookieHeader, /accessToken=;/i, 'accessToken cookie must be cleared even on 503 logout error');
+            assert.match(clearCookieHeader, /refreshToken=;/i, 'refreshToken cookie must be cleared even on 503 logout error');
+        } finally {
+            if (origIsReady2) {
+                Object.defineProperty(redisClient, 'isReady', origIsReady2);
+            } else {
+                delete (redisClient as unknown as Record<string, unknown>).isReady;
+            }
+        }
+        console.log('✓ Logout always clears auth cookies even on backend failure');
+
+        // 27. AUTH-06 & AUTH-07: 72-byte password boundary & per-account email cooldown
+        console.log('\n[27] Testing AUTH-06 (72-byte password limit) & AUTH-07 (per-account resend cooldown)...');
+        await clearRateLimits();
+        const over72Password = `Aa1!${'z'.repeat(70)}`;
+        const over72RegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: 'Too Long',
+                email: `longpw_${Date.now()}@example.com`,
+                password: over72Password,
+            }),
+        });
+        assert.equal(over72RegRes.status, 400, 'Password over 72 UTF-8 bytes must be rejected with 400');
+
+        // Per-account cooldown on forgot-password even when IP rate-limit keys are cleared
+        const firstForgotCooldownRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL }),
+        });
+        assert.equal(firstForgotCooldownRes.status, 200);
+        await clearRateLimits();
+        const secondForgotCooldownRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: TEST_EMAIL }),
+        });
+        assert.equal(secondForgotCooldownRes.status, 429, 'Immediate repeated forgot-password for same account must hit 429 cooldown');
+        console.log('✓ 72-byte password limit & per-account email cooldown verified');
+
         console.log('\n=============================================');
-        console.log('🎉 ALL 22 INTEGRATION TESTS PASSED PERFECTLY!');
+        console.log('🎉 ALL 27 INTEGRATION TESTS PASSED PERFECTLY!');
         console.log('=============================================');
     } finally {
         const usersToClean = await User.find({ email: { $in: [...createdTestEmails] } }).catch(() => []);

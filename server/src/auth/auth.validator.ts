@@ -1,9 +1,15 @@
 import { z } from 'zod';
 
+const MAX_BCRYPT_PASSWORD_BYTES = 72;
+
 const passwordValidation = z
     .string()
     .min(8, 'Password must be at least 8 characters long')
-    .max(100, 'Password cannot exceed 100 characters')
+    .max(MAX_BCRYPT_PASSWORD_BYTES, 'Password cannot exceed 72 characters')
+    .refine(
+        (password) => Buffer.byteLength(password, 'utf8') <= MAX_BCRYPT_PASSWORD_BYTES,
+        'Password cannot exceed 72 UTF-8 bytes'
+    )
     .regex(
         /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`])/,
         'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'

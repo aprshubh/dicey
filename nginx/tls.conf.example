@@ -45,6 +45,7 @@ server {
     server_name dicey.in;
     server_tokens off;
 
+    # Issue certificate with: certbot certonly --webroot -w /var/www/certbot --cert-name www.dicey.in -d dicey.in -d www.dicey.in
     ssl_certificate /etc/letsencrypt/live/www.dicey.in/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/www.dicey.in/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;

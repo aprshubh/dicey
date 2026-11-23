@@ -694,10 +694,11 @@ function App() {
       }
     }
 
+    let serverLogoutFailed = false;
     try {
       await authApi.logout();
     } catch {
-      // ignore
+      serverLogoutFailed = true;
     }
     setRoom(null);
     setUser(null);
@@ -705,6 +706,9 @@ function App() {
     setIsRolling(false);
     setOnlineBusy(false);
     setScreen('home');
+    if (serverLogoutFailed) {
+      flashBanner('Signed out locally — server session revocation could not be confirmed');
+    }
   };
 
   // Active game context (unified for Offline & Online Table — BUG-06)

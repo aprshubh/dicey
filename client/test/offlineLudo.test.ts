@@ -69,6 +69,25 @@ test('BUG-01: opponent blockade prevents passing or landing on blocked cell (hum
   assert.equal(chooseBotMove(rolledChoice.state), game.players[0].tokens[1].id);
 });
 
+test('Finding 6: own two-token blockade on non-safe cell blocks own trailing tokens while blockade tokens can move', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  game.players[0].tokens[0].progress = 0;
+  game.players[0].tokens[1].progress = 2;
+  game.players[0].tokens[2].progress = 2;
+
+  const rolled = rollOfflineDice(game, 3);
+  assert.equal(rolled.noLegalMoves, false);
+  assert.deepEqual(getOfflineLegalTokenIds(rolled.state, 3), [
+    game.players[0].tokens[1].id,
+    game.players[0].tokens[2].id,
+  ]);
+});
+
 test('BUG-01: safe cells (start squares & stars) do not form impassable blockades', () => {
   const game = createOfflineGame({
     mode: 'pass-and-play',

@@ -27,6 +27,24 @@ const parseTrustProxy = (raw?: string): boolean | number | string => {
     return trimmed;
 };
 
+export const parseDurationSeconds = (raw: string, fallbackSeconds: number): number => {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) {
+        const seconds = Number(trimmed);
+        return seconds > 0 ? seconds : fallbackSeconds;
+    }
+    const match = /^(\d+)\s*([smhd])$/i.exec(trimmed);
+    if (!match) return fallbackSeconds;
+    const amount = Number(match[1]);
+    if (amount <= 0) return fallbackSeconds;
+    const unit = match[2].toLowerCase();
+    const multiplier = unit === 's' ? 1 : unit === 'm' ? 60 : unit === 'h' ? 3600 : 86400;
+    return amount * multiplier;
+};
+
+const accessTokenExpiry = process.env.ACCESS_TOKEN_EXPIRY || '15m';
+const accessTokenExpirySeconds = parseDurationSeconds(accessTokenExpiry, 15 * 60);
+
 const config = {
     port,
     host: requiredEnv('HOST'),
@@ -34,7 +52,8 @@ const config = {
     redisUrl,
     accessTokenSecret: requiredEnv('ACCESS_TOKEN_SECRET'),
     refreshTokenSecret: requiredEnv('REFRESH_TOKEN_SECRET'),
-    accessTokenExpiry: process.env.ACCESS_TOKEN_EXPIRY || '15m',
+    accessTokenExpiry,
+    accessTokenExpirySeconds,
     refreshTokenExpiry: process.env.REFRESH_TOKEN_EXPIRY || '7d',
     refreshTokenExpirySeconds: Number(process.env.REFRESH_TOKEN_EXPIRY_SECONDS) || 7 * 24 * 60 * 60,
     nodeEnv,

@@ -433,6 +433,36 @@ const acceptUpgrade = async (request: IncomingMessage, socket: Socket, head: Buf
     if (head.length > 0) peer.consume(head);
 };
 
+export const closeUserRealtimeConnections = (
+    userId: string,
+    code = 1008,
+    reason = 'Session revoked',
+): number => {
+    const peers = connectionsByUser.get(userId);
+    if (peers && peers.size > 0) {
+        const snapshot = [...peers];
+        for (const peer of snapshot) {
+            peer.close(code, reason);
+        }
+    }
+    if (redisClient.isReady) {
+        void redisClient
+            .publish(
+                'dicey:realtime',
+                JSON.stringify({
+                    type: 'auth:session-revoked',
+                    userId,
+                    code,
+                    reason,
+                }),
+            )
+            .catch(() => {
+                // Local connections were already closed synchronously above
+            });
+    }
+    return peers?.size ?? 0;
+};
+
 export const closeRealtimeConnections = (): void => {
     for (const peers of connectionsByUser.values()) {
         for (const peer of peers) peer.close(1001, 'Server shutting down');
@@ -447,7 +477,26 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
     await subscriber.connect();
     await subscriber.subscribe('dicey:realtime', (raw) => {
         try {
-            const message = JSON.parse(raw) as { roomId?: string; [key: string]: unknown };
+            const message = JSON.parse(raw) as {
+                type?: string;
+                userId?: string;
+                code?: number;
+                reason?: string;
+                roomId?: string;
+                [key: string]: unknown;
+            };
+            if (message.type === 'auth:session-revoked' && typeof message.userId === 'string') {
+                const userPeers = connectionsByUser.get(message.userId);
+                if (userPeers) {
+                    for (const peer of [...userPeers]) {
+                        peer.close(
+                            typeof message.code === 'number' ? message.code : 1008,
+                            typeof message.reason === 'string' ? message.reason : 'Session revoked',
+                        );
+                    }
+                }
+                return;
+            }
             if (!message.roomId) return;
             const peers = connectionsByRoom.get(message.roomId);
             if (!peers) return;

@@ -10,13 +10,16 @@ const USER_TOKENS_PREFIX = 'auth:user_tokens:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
 const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
 const OTP_ATTEMPTS_PREFIX = 'auth:otp:attempts:';
+const EMAIL_COOLDOWN_PREFIX = 'auth:email_cooldown:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
 const USER_STATUS_PREFIX = 'auth:user_status:';
 
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_LOCKOUT_SECONDS = 900;
-const MAX_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+const EMAIL_SEND_COOLDOWN_SECONDS = 60;
+const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = config.accessTokenExpirySeconds || 15 * 60;
 const DEFAULT_REFRESH_GRACE_SECONDS = 10;
+const DEFAULT_USER_STATUS_CACHE_TTL_SECONDS = 30;
 
 export type OtpPurpose = 'verification' | 'password-reset';
 
@@ -99,8 +102,14 @@ const REVOKE_ALL_SESSIONS_SCRIPT = `
 local ids = redis.call('SMEMBERS', KEYS[1])
 for _, id in ipairs(ids) do
     redis.call('DEL', ARGV[1] .. ARGV[2] .. ':' .. id)
+    if ARGV[3] and ARGV[3] ~= '' then
+        redis.call('DEL', ARGV[3] .. ARGV[2] .. ':' .. id)
+    end
 end
 redis.call('DEL', KEYS[1])
+if KEYS[2] and KEYS[2] ~= '' then
+    redis.call('DEL', KEYS[2])
+end
 return #ids
 `;
 
@@ -175,26 +184,49 @@ export const validateAndRotateRefreshToken = async (
 };
 
 const REVOKE_REFRESH_SESSION_SCRIPT = `
+local currentId = ARGV[1]
+local userTokensKey = KEYS[2]
+local refreshPrefix = ARGV[2]
+local gracePrefix = ARGV[3]
+local userId = ARGV[4]
+
 redis.call('DEL', KEYS[1])
-redis.call('SREM', KEYS[2], ARGV[1])
+redis.call('SREM', userTokensKey, currentId)
+
+for _ = 1, 8 do
+    local graceKey = gracePrefix .. userId .. ':' .. currentId
+    local nextId = redis.call('GET', graceKey)
+    redis.call('DEL', graceKey)
+    if not nextId then
+        break
+    end
+    redis.call('DEL', refreshPrefix .. userId .. ':' .. nextId)
+    redis.call('SREM', userTokensKey, nextId)
+    currentId = nextId
+end
 return 1
 `;
 
 export const revokeRefreshToken = async (userId: string, tokenId: string): Promise<void> => {
+    assertRedisReady();
     const sessionKey = `${REFRESH_TOKEN_PREFIX}${userId}:${tokenId}`;
     const userTokensKey = `${USER_TOKENS_PREFIX}${userId}`;
     await redisClient.eval(REVOKE_REFRESH_SESSION_SCRIPT, {
         keys: [sessionKey, userTokensKey],
-        arguments: [tokenId],
+        arguments: [tokenId, REFRESH_TOKEN_PREFIX, REFRESH_GRACE_PREFIX, userId],
     });
 };
 
 export const revokeAllUserSessions = async (userId: string): Promise<void> => {
+    assertRedisReady();
     await redisClient.eval(REVOKE_ALL_SESSIONS_SCRIPT, {
-        keys: [`${USER_TOKENS_PREFIX}${userId}`],
-        arguments: [REFRESH_TOKEN_PREFIX, userId],
+        keys: [`${USER_TOKENS_PREFIX}${userId}`, `${USER_STATUS_PREFIX}${userId}`],
+        arguments: [REFRESH_TOKEN_PREFIX, userId, REFRESH_GRACE_PREFIX],
     });
-    await invalidateUserAuthStatus(userId);
+    const graceKeys = await redisClient.keys(`${REFRESH_GRACE_PREFIX}${userId}:*`);
+    if (graceKeys.length > 0) {
+        await redisClient.del(graceKeys);
+    }
 };
 
 const otpKeyFor = (purpose: OtpPurpose, userId: string): string =>
@@ -244,6 +276,34 @@ export const recordOtpFailure = async (
 
 export const clearOtpAttempts = async (purpose: OtpPurpose, accountKey: string): Promise<void> => {
     await redisClient.del(`${OTP_ATTEMPTS_PREFIX}${purpose}:${hashToken(accountKey.toLowerCase())}`);
+};
+
+export const assertEmailSendNotOnCooldown = async (
+    purpose: OtpPurpose,
+    accountKey: string,
+    cooldownSeconds = EMAIL_SEND_COOLDOWN_SECONDS,
+): Promise<void> => {
+    assertRedisReady();
+    const cooldownKey = `${EMAIL_COOLDOWN_PREFIX}${purpose}:${hashToken(accountKey.trim().toLowerCase())}`;
+    const acquired = await redisClient.set(cooldownKey, '1', {
+        EX: cooldownSeconds,
+        NX: true,
+    });
+    if (acquired !== 'OK') {
+        const ttl = await redisClient.ttl(cooldownKey);
+        const retryAfter = ttl > 0 ? ttl : cooldownSeconds;
+        throw new TooManyRequestsError(
+            `Please wait ${retryAfter} seconds before requesting another ${purpose === 'verification' ? 'verification' : 'password reset'} code.`,
+            retryAfter,
+        );
+    }
+};
+
+export const clearEmailSendCooldown = async (
+    purpose: OtpPurpose,
+    accountKey: string,
+): Promise<void> => {
+    await redisClient.del(`${EMAIL_COOLDOWN_PREFIX}${purpose}:${hashToken(accountKey.trim().toLowerCase())}`);
 };
 
 export const createEmailVerificationToken = async (
@@ -307,8 +367,8 @@ export const blacklistAccessToken = async (
     expSeconds?: number,
 ): Promise<void> => {
     const nowSec = Math.floor(Date.now() / 1000);
-    const remaining = typeof expSeconds === 'number' ? expSeconds - nowSec : MAX_ACCESS_TOKEN_TTL_SECONDS;
-    const ttl = Math.min(remaining, MAX_ACCESS_TOKEN_TTL_SECONDS);
+    const fallbackTtl = config.accessTokenExpirySeconds || DEFAULT_ACCESS_TOKEN_TTL_SECONDS;
+    const ttl = typeof expSeconds === 'number' ? expSeconds - nowSec : fallbackTtl;
 
     // Token already expired naturally; no need to write to Redis
     if (ttl <= 0) {
@@ -334,6 +394,8 @@ export const cleanupUserAuthRedisKeys = async (userId: string, email: string): P
         otpKeyFor('password-reset', userId),
         `${OTP_ATTEMPTS_PREFIX}verification:${emailHash}`,
         `${OTP_ATTEMPTS_PREFIX}password-reset:${emailHash}`,
+        `${EMAIL_COOLDOWN_PREFIX}verification:${emailHash}`,
+        `${EMAIL_COOLDOWN_PREFIX}password-reset:${emailHash}`,
         `${USER_STATUS_PREFIX}${userId}`,
     ];
     const graceKeys = await redisClient.keys(`${REFRESH_GRACE_PREFIX}${userId}:*`);
@@ -347,6 +409,7 @@ export const cleanupUserAuthRedisKeys = async (userId: string, email: string): P
 export const getCachedUserAuthStatus = async (
     userId: string
 ): Promise<IUserAuthStatus | null> => {
+    assertRedisReady();
     const raw = await redisClient.get(`${USER_STATUS_PREFIX}${userId}`);
     if (!raw) return null;
     try {
@@ -359,13 +422,15 @@ export const getCachedUserAuthStatus = async (
 export const setCachedUserAuthStatus = async (
     userId: string,
     status: IUserAuthStatus,
-    ttlSeconds = 300
+    ttlSeconds = DEFAULT_USER_STATUS_CACHE_TTL_SECONDS
 ): Promise<void> => {
+    assertRedisReady();
     await redisClient.set(`${USER_STATUS_PREFIX}${userId}`, JSON.stringify(status), {
         EX: ttlSeconds,
     });
 };
 
 export const invalidateUserAuthStatus = async (userId: string): Promise<void> => {
+    assertRedisReady();
     await redisClient.del(`${USER_STATUS_PREFIX}${userId}`);
 };

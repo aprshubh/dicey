@@ -229,6 +229,33 @@ jobs:
                  http://www.dicey.in/readyz | grep -qi '"ready"'; then
               SMOKE_OK=1
             fi
+
+            # When TLS is enabled in nginx/default.conf, enforce strict HTTPS cert validation,
+            # frontend SPA availability, API auth endpoint check, and WebSocket gateway check.
+            if [ "$SMOKE_OK" -eq 1 ] && grep -q "listen 443 ssl" nginx/default.conf 2>/dev/null; then
+              if ! (
+                curl -fsSL --retry 5 --retry-delay 3 \
+                  --resolve www.dicey.in:443:127.0.0.1 \
+                  --resolve dicey.in:443:127.0.0.1 \
+                  https://www.dicey.in/health | grep -qi '"ok"' \
+                && curl -fsSL --retry 5 --retry-delay 3 \
+                  --resolve www.dicey.in:443:127.0.0.1 \
+                  --resolve dicey.in:443:127.0.0.1 \
+                  https://www.dicey.in/readyz | grep -qi '"ready"' \
+                && curl -fsSL --retry 5 --retry-delay 3 \
+                  --resolve www.dicey.in:443:127.0.0.1 \
+                  --resolve dicey.in:443:127.0.0.1 \
+                  https://dicey.in/health | grep -qi '"ok"' \
+                && curl -fsSL --retry 5 --retry-delay 3 \
+                  --resolve www.dicey.in:443:127.0.0.1 \
+                  https://www.dicey.in/ | grep -qi '<!doctype html>' \
+                && [ "$(curl -s -o /dev/null -w '%{http_code}' --resolve www.dicey.in:443:127.0.0.1 https://www.dicey.in/api/v1/auth/me)" = "401" ] \
+                && [ "$(curl -s -o /dev/null -w '%{http_code}' --resolve www.dicey.in:443:127.0.0.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Origin: https://www.dicey.in' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' https://www.dicey.in/realtime)" = "401" ]
+              ); then
+                echo "HTTPS / frontend / API / WebSocket smoke check failed."
+                SMOKE_OK=0
+              fi
+            fi
           fi
 
           if [ "$SMOKE_OK" -eq 1 ]; then

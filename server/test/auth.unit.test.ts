@@ -10,15 +10,25 @@ import {
     UnauthorizedError,
 } from '../src/auth/auth.errors.js';
 import {
+    assertEmailSendNotOnCooldown,
     assertOtpNotLocked,
+    blacklistAccessToken,
     cleanupUserAuthRedisKeys,
+    clearEmailSendCooldown,
     createEmailVerificationToken,
     createPasswordResetToken,
+    getCachedUserAuthStatus,
+    isAccessTokenBlacklisted,
     recordOtpFailure,
+    revokeAllUserSessions,
+    revokeRefreshToken,
+    setCachedUserAuthStatus,
     storeRefreshToken,
     validateAndRotateRefreshToken,
     verifyAndConsumeEmailToken,
 } from '../src/auth/utils/redis-token.util.js';
+import { generateRefreshToken } from '../src/auth/utils/token.util.js';
+import { registerSchema } from '../src/auth/auth.validator.js';
 
 // In-memory Redis mock supporting GET, SET, DEL, EXISTS, INCR, EXPIRE, TTL, KEYS, SADD, SREM, SMEMBERS, and Lua scripts
 class InMemoryRedis {
@@ -190,15 +200,37 @@ class InMemoryRedis {
             const ids = this.smembers(KEYS[0]);
             for (const id of ids) {
                 this.del(`${ARGV[0]}${ARGV[1]}:${id}`);
+                if (ARGV[2]) {
+                    this.del(`${ARGV[2]}${ARGV[1]}:${id}`);
+                }
             }
             this.del(KEYS[0]);
+            if (KEYS[1]) {
+                this.del(KEYS[1]);
+            }
             return ids.length;
         }
 
         // 6. REVOKE_REFRESH_SESSION_SCRIPT
-        if (script.includes("redis.call('SREM', KEYS[2], ARGV[1])")) {
+        if (script.includes('for _ = 1, 8 do')) {
+            let currentId = ARGV[0];
+            const userTokensKey = KEYS[1];
+            const refreshPrefix = ARGV[1];
+            const gracePrefix = ARGV[2];
+            const userId = ARGV[3];
+
             this.del(KEYS[0]);
-            this.srem(KEYS[1], ARGV[0]);
+            this.srem(userTokensKey, currentId);
+
+            for (let i = 0; i < 8; i += 1) {
+                const graceKey = `${gracePrefix}${userId}:${currentId}`;
+                const nextId = this.get(graceKey);
+                this.del(graceKey);
+                if (!nextId) break;
+                this.del(`${refreshPrefix}${userId}:${nextId}`);
+                this.srem(userTokensKey, nextId);
+                currentId = nextId;
+            }
             return 1;
         }
 
@@ -216,7 +248,10 @@ const runAuthUnitTests = async () => {
         configurable: true,
     });
     redisClient.get = (async (key: string) => mockRedis.get(key)) as typeof redisClient.get;
-    redisClient.set = (async (key: string, value: string, opts?: { EX?: number }) => {
+    redisClient.set = (async (key: string, value: string, opts?: { EX?: number; NX?: boolean }) => {
+        if (opts?.NX && mockRedis.exists(key) === 1) {
+            return null;
+        }
         mockRedis.set(key, value, opts?.EX);
         return 'OK';
     }) as unknown as typeof redisClient.set;
@@ -329,8 +364,53 @@ const runAuthUnitTests = async () => {
         assert.equal(resendMissing.message, resendVerified.message, 'resendVerification message must not leak verified state');
     } finally {
         User.findOne = origFindOne;
+        await clearEmailSendCooldown('password-reset', 'nobody@example.com');
+        await clearEmailSendCooldown('verification', 'nobody@example.com');
+        await clearEmailSendCooldown('password-reset', 'someone@example.com');
+        await clearEmailSendCooldown('verification', 'someone@example.com');
+        await clearEmailSendCooldown('verification', 'verified@example.com');
     }
     console.log('✓ Account enumeration prevention on forgotPassword & resendVerification passed');
+
+    // 4b. AUTH-02: Refresh token validates authVersion against DB before Redis rotation
+    const origFindById = User.findById;
+    try {
+        await storeRefreshToken(userId, 'stale-av-jti');
+        const staleRefreshJwt = generateRefreshToken(
+            {
+                userId,
+                email: 'someone@example.com',
+                role: 'user',
+                authVersion: 2,
+            },
+            'stale-av-jti',
+        );
+        User.findById = (() => ({
+            select: () =>
+                Promise.resolve({
+                    id: userId,
+                    email: 'someone@example.com',
+                    role: 'user',
+                    isActive: true,
+                    isVerified: true,
+                    authVersion: 3,
+                }),
+        })) as unknown as typeof User.findById;
+
+        await assert.rejects(
+            () => authService.refreshTokens(staleRefreshJwt),
+            (err: unknown) => err instanceof UnauthorizedError && err.code === 'SESSION_REVOKED',
+            'Refresh token with stale authVersion must be rejected even if Redis session exists',
+        );
+        assert.equal(
+            mockRedis.exists(`auth:refresh:${userId}:stale-av-jti`),
+            0,
+            'Stale authVersion refresh token session must be revoked from Redis',
+        );
+    } finally {
+        User.findById = origFindById;
+    }
+    console.log('✓ Refresh token authVersion validation against database passed');
 
     // 5. Production cookie attributes & Redis unavailability (503)
     const prodCookies = getCookieOptions(900_000, true);
@@ -350,6 +430,87 @@ const runAuthUnitTests = async () => {
     );
     mockRedis.isReady = true;
     console.log('✓ Production cookie options, Redis cleanup & 503 unavailability handling passed');
+
+    // 6. AUTH-04: Concurrent refresh + logout race revokes successor session and grace mapping
+    await storeRefreshToken(userId, 'race-jti-1');
+    const raceRotated = await validateAndRotateRefreshToken(userId, 'race-jti-1', 'race-jti-2', {}, 10);
+    assert.equal(raceRotated, 'race-jti-2');
+    assert.equal(mockRedis.exists(`auth:refresh:${userId}:race-jti-2`), 1);
+    assert.equal(mockRedis.exists(`auth:refresh_grace:${userId}:race-jti-1`), 1);
+
+    // Tab B logs out using the pre-rotation token 'race-jti-1'
+    await revokeRefreshToken(userId, 'race-jti-1');
+    assert.equal(mockRedis.exists(`auth:refresh:${userId}:race-jti-2`), 0, 'Successor refresh session must be revoked when old token in grace window is logged out');
+    assert.equal(mockRedis.exists(`auth:refresh_grace:${userId}:race-jti-1`), 0, 'Grace mapping must be deleted on logout');
+    console.log('✓ Concurrent refresh + logout session-family race protection passed');
+
+    // 7. AUTH-03: Atomic user status cache invalidation during revokeAllUserSessions
+    await setCachedUserAuthStatus(userId, {
+        isActive: true,
+        isVerified: true,
+        authVersion: 3,
+        passwordChangedAt: null,
+    });
+    await storeRefreshToken(userId, 'sess-1');
+    assert.ok(await getCachedUserAuthStatus(userId));
+    await revokeAllUserSessions(userId);
+    assert.equal(await getCachedUserAuthStatus(userId), null, 'revokeAllUserSessions must atomically delete cached user auth status');
+    console.log('✓ Atomic user-status cache invalidation passed');
+
+    // 8. AUTH-06: Password 72-byte UTF-8 bcrypt limit enforcement
+    const valid72Ascii = `Aa1!${'x'.repeat(68)}`;
+    assert.equal(Buffer.byteLength(valid72Ascii, 'utf8'), 72);
+    assert.equal(
+        registerSchema.safeParse({
+            body: { name: 'Tester', email: 'test@example.com', password: valid72Ascii },
+        }).success,
+        true,
+        '72-byte ASCII password must be accepted'
+    );
+
+    const invalid73Ascii = `Aa1!${'x'.repeat(69)}`;
+    assert.equal(
+        registerSchema.safeParse({
+            body: { name: 'Tester', email: 'test@example.com', password: invalid73Ascii },
+        }).success,
+        false,
+        '73-byte ASCII password must be rejected'
+    );
+
+    // Multi-byte UTF-8 password: 30 characters total, but 26 * 4 + 4 = 108 UTF-8 bytes (> 72 bytes)
+    const multiByteOver72 = `Aa1!${'🎲'.repeat(20)}`;
+    assert.ok(multiByteOver72.length <= 72, 'Character count is under 72');
+    assert.ok(Buffer.byteLength(multiByteOver72, 'utf8') > 72, 'UTF-8 byte count exceeds 72');
+    assert.equal(
+        registerSchema.safeParse({
+            body: { name: 'Tester', email: 'test@example.com', password: multiByteOver72 },
+        }).success,
+        false,
+        'Password exceeding 72 UTF-8 bytes must be rejected even if character length <= 72'
+    );
+    console.log('✓ bcrypt 72-byte UTF-8 password validation passed');
+
+    // 9. AUTH-07: Per-account email resend/reset cooldown
+    const cooldownEmail = 'cooldown-target@example.com';
+    await clearEmailSendCooldown('verification', cooldownEmail);
+    await assertEmailSendNotOnCooldown('verification', cooldownEmail, 60);
+    await assert.rejects(
+        () => assertEmailSendNotOnCooldown('verification', cooldownEmail, 60),
+        (err: unknown) => err instanceof TooManyRequestsError && err.statusCode === 429,
+        'Second immediate resend for the same account must be blocked by per-account cooldown'
+    );
+    await clearEmailSendCooldown('verification', cooldownEmail);
+    console.log('✓ Per-account email resend/reset cooldown passed');
+
+    // 10. Finding 3: Access-token blacklist honors actual JWT exp beyond 15 minutes
+    const longLivedToken = 'long-lived-jwt-token';
+    const thirtyMinutesFromNow = Math.floor(Date.now() / 1000) + 30 * 60;
+    await blacklistAccessToken(longLivedToken, thirtyMinutesFromNow);
+    assert.equal(await isAccessTokenBlacklisted(longLivedToken), true);
+    const blacklistHash = createHash('sha256').update(longLivedToken).digest('hex');
+    const blacklistTtl = mockRedis.ttl(`auth:blacklist:${blacklistHash}`);
+    assert.ok(blacklistTtl > 15 * 60, `Blacklist TTL (${blacklistTtl}s) must retain entry until full 30m JWT expiration`);
+    console.log('✓ Access-token blacklist TTL matches full JWT expiration');
 };
 
 runAuthUnitTests().catch((err) => {

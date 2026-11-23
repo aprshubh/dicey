@@ -146,12 +146,11 @@ const isBlockedByOpponentBlockade = (
     const cell = globalCell(player, progress);
     // Safe cells (start squares & star cells) are shared safe zones and never form blockades
     if (safeCells.includes(cell)) continue;
-    for (const opponent of players) {
-      if (opponent.id === player.id) continue;
-      const occupying = opponent.tokens.filter(
+    for (const participant of players) {
+      const occupying = participant.tokens.filter(
         (token) => token.progress >= 0 &&
           token.progress < OUTER_TRACK_STEPS &&
-          globalCell(opponent, token.progress) === cell,
+          globalCell(participant, token.progress) === cell,
       ).length;
       if (occupying >= 2) return true;
     }

@@ -234,8 +234,18 @@ export async function request<T>(
   };
   let response = await fetch(`${BASE_URL}${path}`, fetchOptions);
 
-  const publicAuthPaths = ['/auth/login', '/auth/register', '/auth/refresh-token', '/auth/logout', '/auth/forgot-password', '/auth/reset-password', '/auth/verify-email', '/auth/resend-verification'];
-  if (response.status === 401 && !publicAuthPaths.some((authPath) => path.startsWith(authPath))) {
+  const publicAuthPaths = new Set([
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh-token',
+    '/auth/logout',
+    '/auth/forgot-password',
+    '/auth/reset-password',
+    '/auth/verify-email',
+    '/auth/resend-verification',
+  ]);
+  const pathname = path.split('?')[0].replace(/\/+$/, '') || '/';
+  if (response.status === 401 && !publicAuthPaths.has(pathname)) {
     if (await refreshSession()) {
       response = await fetch(`${BASE_URL}${path}`, fetchOptions);
     }

@@ -26,6 +26,8 @@ import {
     assertOtpNotLocked,
     recordOtpFailure,
     clearOtpAttempts,
+    assertEmailSendNotOnCooldown,
+    clearEmailSendCooldown,
 } from './utils/redis-token.util.js';
 import type {
     RegisterInput,
@@ -37,6 +39,7 @@ import type {
 import type { ITokenPair, IUserResponse } from './auth.types.js';
 import config from '../config/config.js';
 import { sendEmail } from '../notifications/email.service.js';
+import { closeUserRealtimeConnections } from '../realtime/websocket.server.js';
 
 // Constant dummy bcrypt hash so unknown-email login takes the same time as a real password check
 const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6d2wF7j1lO/Q2P8V9r6z0kH2L3r4S5e';
@@ -118,7 +121,10 @@ export class AuthService {
     }
 
     public async resendVerification(email: string): Promise<{ message: string; verificationToken?: string }> {
-        const user = await User.findOne({ email: email.toLowerCase() });
+        const normalizedEmail = email.trim().toLowerCase();
+        await assertEmailSendNotOnCooldown('verification', normalizedEmail);
+
+        const user = await User.findOne({ email: normalizedEmail });
         if (!user || !user.isActive || user.isVerified) {
             return { message: RESEND_VERIFICATION_MESSAGE };
         }
@@ -133,6 +139,7 @@ export class AuthService {
                 });
                 if (sent) return { message: RESEND_VERIFICATION_MESSAGE };
             } catch (error) {
+                await clearEmailSendCooldown('verification', normalizedEmail);
                 console.error('Email verification resend failed:', error);
                 throw new AppError(
                     'Failed to send verification email. Please verify your email domain configuration or try again.',
@@ -203,10 +210,16 @@ export class AuthService {
         }
 
         if (!user.isActive) {
+            closeUserRealtimeConnections(user.id, 1008, 'Account deactivated');
             throw new UnauthorizedError('Your account has been deactivated.', 'ACCOUNT_DEACTIVATED');
         }
         if (!user.isVerified) {
             throw new UnauthorizedError('Please verify your email address before refreshing a session.', 'EMAIL_NOT_VERIFIED');
+        }
+        if ((decoded.authVersion ?? 0) !== (user.authVersion ?? 0)) {
+            await revokeRefreshToken(decoded.userId, decoded.jti);
+            closeUserRealtimeConnections(user.id, 1008, 'Session revoked');
+            throw new UnauthorizedError('Session has been revoked. Please sign in again.', 'SESSION_REVOKED');
         }
 
         const newTokenId = generateTokenId();
@@ -225,6 +238,7 @@ export class AuthService {
             if (error instanceof UnauthorizedError && error.code === 'TOKEN_REUSE_DETECTED') {
                 await User.updateOne({ _id: user.id }, { $inc: { authVersion: 1 } });
                 await invalidateUserAuthStatus(user.id);
+                closeUserRealtimeConnections(user.id, 1008, 'Security violation: session revoked');
             }
             throw error;
         }
@@ -243,28 +257,53 @@ export class AuthService {
     }
 
     public async logout(refreshToken?: string, accessToken?: string): Promise<void> {
+        const revokedUserIds = new Set<string>();
+
         if (refreshToken) {
+            let decodedUserId: string | undefined;
+            let decodedJti: string | undefined;
             try {
                 const decoded = verifyRefreshToken(refreshToken);
-                await revokeRefreshToken(decoded.userId, decoded.jti);
+                decodedUserId = decoded.userId;
+                decodedJti = decoded.jti;
             } catch {
-                // Ignore decoding errors on logout to allow idempotent logout
+                // Ignore invalid or expired JWT signature/format on logout to allow idempotent logout
+            }
+
+            if (decodedUserId && decodedJti) {
+                revokedUserIds.add(decodedUserId);
+                await revokeRefreshToken(decodedUserId, decodedJti);
             }
         }
 
         if (accessToken) {
+            let decodedUserId: string | undefined;
+            let decodedExp: number | undefined;
             try {
-                const decoded = verifyAccessToken(accessToken) as { exp?: number };
-                await blacklistAccessToken(accessToken, decoded.exp);
+                const decoded = verifyAccessToken(accessToken) as { userId?: string; exp?: number };
+                decodedUserId = decoded.userId;
+                decodedExp = decoded.exp;
             } catch {
                 // Ignore invalid or expired access tokens on logout so attacker-crafted JWTs cannot fill Redis
             }
+
+            if (decodedUserId) {
+                revokedUserIds.add(decodedUserId);
+            }
+            if (decodedUserId || typeof decodedExp === 'number') {
+                await blacklistAccessToken(accessToken, decodedExp);
+            }
+        }
+
+        for (const userId of revokedUserIds) {
+            closeUserRealtimeConnections(userId, 1008, 'User logged out');
         }
     }
 
     public async logoutAll(userId: string): Promise<void> {
         await User.updateOne({ _id: userId }, { $inc: { authVersion: 1 } });
         await revokeAllUserSessions(userId);
+        closeUserRealtimeConnections(userId, 1008, 'All sessions terminated');
     }
 
     public async changePassword(
@@ -286,8 +325,9 @@ export class AuthService {
         user.authVersion = (user.authVersion ?? 0) + 1;
         await user.save();
 
-        // Revoke all existing sessions across devices and invalidate cached user status
+        // Revoke all existing sessions across devices, invalidate cached user status, and terminate old WebSockets
         await revokeAllUserSessions(userId);
+        closeUserRealtimeConnections(userId, 1008, 'Password changed');
 
         // Issue new session for current device
         const tokenId = generateTokenId();
@@ -309,7 +349,10 @@ export class AuthService {
     public async forgotPassword(
         email: string
     ): Promise<{ message: string; resetToken?: string }> {
-        const user = await User.findOne({ email: email.toLowerCase() });
+        const normalizedEmail = email.trim().toLowerCase();
+        await assertEmailSendNotOnCooldown('password-reset', normalizedEmail);
+
+        const user = await User.findOne({ email: normalizedEmail });
         if (!user || !user.isActive) {
             return { message: FORGOT_PASSWORD_MESSAGE };
         }
@@ -324,6 +367,7 @@ export class AuthService {
                     html: `<p>We received a request to reset your Dicey password.</p><p>Your 6-digit reset code is:</p><h2 style="letter-spacing:6px;font-family:monospace;">${resetToken}</h2><p>This code expires in 15 minutes. If you did not request this, you can ignore this email.</p>`,
                 });
             } catch (error) {
+                await clearEmailSendCooldown('password-reset', normalizedEmail);
                 console.error('Password reset email delivery failed:', error);
                 throw new AppError(
                     'Failed to send reset code email. Please check email delivery configuration or try again.',
@@ -368,9 +412,11 @@ export class AuthService {
         user.authVersion = (user.authVersion ?? 0) + 1;
         await user.save();
 
-        // Terminate all sessions and invalidate cached status upon password reset
+        // Terminate all sessions, invalidate cached status, and close active WebSockets upon password reset
         await revokeAllUserSessions(user.id);
+        closeUserRealtimeConnections(user.id, 1008, 'Password reset');
         await clearOtpAttempts('password-reset', user.email);
+        await clearEmailSendCooldown('password-reset', normalizedEmail);
 
         return {
             message: 'Password has been successfully reset. Please sign in with your new password.',

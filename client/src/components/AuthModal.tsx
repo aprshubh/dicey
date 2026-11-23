@@ -41,14 +41,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!dialog) return;
     if (open) {
       setMode(initialMode);
-      if (initialToken) setCode(initialToken);
+      setCode(initialToken || '');
+      setPassword('');
+      setShowPassword(false);
+      setNeedsVerify(false);
       setError('');
       setInfo('');
       if (!dialog.open) {
         dialog.showModal();
       }
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      setPassword('');
+      setCode('');
+      setShowPassword(false);
+      setNeedsVerify(false);
+      if (dialog.open) {
+        dialog.close();
+      }
     }
   }, [open, initialMode, initialToken]);
 
@@ -57,6 +66,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const dialog = dialogRef.current;
     if (!dialog) return;
     const handleClose = () => {
+      setPassword('');
+      setCode('');
+      setShowPassword(false);
+      setNeedsVerify(false);
       onClose();
     };
     dialog.addEventListener('close', handleClose);
@@ -104,6 +117,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       if (mode === 'login') {
         const res = await authApi.login(email.trim(), password);
+        setPassword('');
+        setCode('');
+        setShowPassword(false);
         onSuccess(res.user);
       } else if (mode === 'register') {
         const res = await authApi.register(name.trim(), email.trim(), password);
@@ -119,14 +135,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       } else if (mode === 'verify') {
         await authApi.verifyEmail(code.trim(), email.trim());
+        setCode('');
         if (email && password) {
           const res = await authApi.login(email.trim(), password);
+          setPassword('');
+          setShowPassword(false);
           onSuccess(res.user);
         } else {
           try {
             const profile = await authApi.getProfile();
+            setPassword('');
+            setShowPassword(false);
             onSuccess(profile);
           } catch {
+            setPassword('');
             setMode('login');
             setInfo('Email verified! Sign in to play online.');
           }
@@ -144,6 +166,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else if (mode === 'reset') {
         await authApi.resetPassword(code.trim(), password, email.trim());
         setPassword('');
+        setCode('');
+        setShowPassword(false);
         setMode('login');
         setInfo('Password updated. Sign in with your new password.');
       }
@@ -364,7 +388,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               className="field-input"
               required
               minLength={mode === 'login' ? 1 : 8}
-              maxLength={100}
+              maxLength={72}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               aria-describedby={requiresStrongPw ? pwHelpId : undefined}
               enterKeyHint="done"
