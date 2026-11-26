@@ -36,6 +36,7 @@ interface GameTableScreenProps {
   secondsLeft: number | null;
   connectionStatus: RealtimeConnectionStatus;
   bannerText: string | null;
+  bannerLeaving?: boolean;
   soundOn: boolean;
   onToggleSound: () => void;
   onExit: () => void;
@@ -61,6 +62,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   secondsLeft,
   connectionStatus,
   bannerText,
+  bannerLeaving = false,
   soundOn,
   onToggleSound,
   onExit,
@@ -275,7 +277,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
 
           {bannerText && (
-            <div className="event-banner" role="status" aria-live="polite">
+            <div
+              key={bannerText}
+              className={`event-banner ${bannerLeaving ? 'is-leaving' : ''}`}
+              role="status"
+              aria-live="polite"
+            >
               {bannerText}
             </div>
           )}

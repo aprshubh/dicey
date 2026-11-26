@@ -2,6 +2,11 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
 import { ApiError } from '../api/client.js';
 import type { IUser } from '../types.js';
+import {
+  attachDialogDismissHandlers,
+  closeTopLayer,
+  openTopLayer,
+} from '../utils/dialogMotion.js';
 
 type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
 
@@ -47,57 +52,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setNeedsVerify(false);
       setError('');
       setInfo('');
-      if (!dialog.open) {
-        dialog.showModal();
-      }
+      openTopLayer(dialog);
     } else {
       setPassword('');
       setCode('');
       setShowPassword(false);
       setNeedsVerify(false);
-      if (dialog.open) {
-        dialog.close();
-      }
+      void closeTopLayer(dialog);
     }
   }, [open, initialMode, initialToken]);
 
-  // Light-dismiss fallback for browsers without native dialog.closedBy
+  // Smooth dismiss & light-dismiss fallback for browsers without native dialog.closedBy
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const handleClose = () => {
+    return attachDialogDismissHandlers(dialog, () => {
       setPassword('');
       setCode('');
       setShowPassword(false);
       setNeedsVerify(false);
       onClose();
-    };
-    dialog.addEventListener('close', handleClose);
-
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      let pressedOutside = false;
-      const isOutside = (e: PointerEvent) => {
-        const r = dialog.getBoundingClientRect();
-        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-      };
-      const onDown = (e: PointerEvent) => {
-        pressedOutside = isOutside(e);
-      };
-      const onUp = (e: PointerEvent) => {
-        if (pressedOutside && isOutside(e)) dialog.close();
-      };
-      dialog.addEventListener('pointerdown', onDown);
-      dialog.addEventListener('pointerup', onUp);
-      return () => {
-        dialog.removeEventListener('close', handleClose);
-        dialog.removeEventListener('pointerdown', onDown);
-        dialog.removeEventListener('pointerup', onUp);
-      };
-    }
-
-    return () => {
-      dialog.removeEventListener('close', handleClose);
-    };
+    });
   }, [onClose]);
 
   const switchMode = (next: AuthMode) => {
@@ -227,7 +202,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <button
           type="button"
           className="icon-close-btn"
-          onClick={() => dialogRef.current?.close()}
+          onClick={() => dialogRef.current && void closeTopLayer(dialogRef.current)}
           aria-label="Close"
         >
           ✕

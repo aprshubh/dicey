@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { PlayerColor } from '../types.js';
 
 const PIP_COORDS: Record<number, Array<[number, number]>> = {
@@ -60,17 +60,27 @@ export const Dice3D: React.FC<Dice3DProps> = ({
   onRoll,
 }) => {
   const [displayFace, setDisplayFace] = useState<number>(value ?? 6);
+  const [justLanded, setJustLanded] = useState<boolean>(false);
+  const wasRollingRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!rolling) {
       if (value !== null) {
         setDisplayFace(value);
       }
+      if (wasRollingRef.current) {
+        wasRollingRef.current = false;
+        setJustLanded(true);
+        const settleTimer = window.setTimeout(() => setJustLanded(false), 340);
+        return () => window.clearTimeout(settleTimer);
+      }
       return;
     }
+    wasRollingRef.current = true;
+    setJustLanded(false);
     const timer = window.setInterval(() => {
       setDisplayFace((prev) => ((prev + Math.floor(Math.random() * 5)) % 6) + 1);
-    }, 95);
+    }, 85);
     return () => window.clearInterval(timer);
   }, [rolling, value]);
 
@@ -86,7 +96,8 @@ export const Dice3D: React.FC<Dice3DProps> = ({
         active ? 'is-active' : '',
         canRoll ? 'can-roll' : '',
         rolling ? 'is-rolling' : '',
-        value === 6 && !rolling ? 'is-six' : '',
+        justLanded && value === 6 ? 'is-six' : '',
+        justLanded && value !== 6 ? 'is-settled' : '',
       ]
         .filter(Boolean)
         .join(' ')}

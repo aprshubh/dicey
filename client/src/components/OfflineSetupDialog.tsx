@@ -1,6 +1,11 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { OfflineSetupConfig } from '../engine/offlineLudo.js';
 import type { OfflineMode, PlayerColor, TokensToWin } from '../types.js';
+import {
+  attachDialogDismissHandlers,
+  closeTopLayer,
+  openTopLayer,
+} from '../utils/dialogMotion.js';
 import { soundFx } from '../utils/sound.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
@@ -41,45 +46,17 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
       setSetupCount(2);
       setSetupTeamMode(false);
       setSetupTokensToWin(4);
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      dialog.close();
+      openTopLayer(dialog);
+    } else {
+      void closeTopLayer(dialog);
     }
   }, [open, initialMode]);
 
-  // Light-dismiss fallback & close listener
+  // Smooth dismiss & light-dismiss fallback
   useEffect(() => {
     const dialog = setupDialogRef.current;
     if (!dialog) return;
-    const handleClose = () => onClose();
-    dialog.addEventListener('close', handleClose);
-
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      let pressedOutside = false;
-      const isOutside = (e: PointerEvent) => {
-        const r = dialog.getBoundingClientRect();
-        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-      };
-      const onDown = (e: PointerEvent) => {
-        pressedOutside = isOutside(e);
-      };
-      const onUp = (e: PointerEvent) => {
-        if (pressedOutside && isOutside(e)) dialog.close();
-      };
-      dialog.addEventListener('pointerdown', onDown);
-      dialog.addEventListener('pointerup', onUp);
-      return () => {
-        dialog.removeEventListener('close', handleClose);
-        dialog.removeEventListener('pointerdown', onDown);
-        dialog.removeEventListener('pointerup', onUp);
-      };
-    }
-
-    return () => {
-      dialog.removeEventListener('close', handleClose);
-    };
+    return attachDialogDismissHandlers(dialog, onClose);
   }, [onClose]);
 
   return (
@@ -96,7 +73,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
         <button
           type="button"
           className="icon-close-btn"
-          onClick={() => setupDialogRef.current?.close()}
+          onClick={() => setupDialogRef.current && void closeTopLayer(setupDialogRef.current)}
           aria-label="Close"
         >
           ✕

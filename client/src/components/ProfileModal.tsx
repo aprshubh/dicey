@@ -2,6 +2,11 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
 import { roomsApi } from '../api/rooms.js';
 import type { IUser, UserMatchStats } from '../types.js';
+import {
+  attachDialogDismissHandlers,
+  closeTopLayer,
+  openTopLayer,
+} from '../utils/dialogMotion.js';
 
 interface ProfileModalProps {
   open: boolean;
@@ -45,7 +50,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         setNewPassword('');
         setError('');
         setInfo('');
-        if (!dialog.open) dialog.showModal();
+        openTopLayer(dialog);
 
         void roomsApi
           .getUserStats()
@@ -54,9 +59,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       }
     } else {
       initializedForUserIdRef.current = null;
-      if (dialog.open) {
-        dialog.close();
-      }
+      void closeTopLayer(dialog);
     }
   }, [open, userId]);
 
@@ -69,33 +72,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const handleClose = () => onClose();
-    dialog.addEventListener('close', handleClose);
-
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      let pressedOutside = false;
-      const isOutside = (e: PointerEvent) => {
-        const r = dialog.getBoundingClientRect();
-        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-      };
-      const onDown = (e: PointerEvent) => {
-        pressedOutside = isOutside(e);
-      };
-      const onUp = (e: PointerEvent) => {
-        if (pressedOutside && isOutside(e)) dialog.close();
-      };
-      dialog.addEventListener('pointerdown', onDown);
-      dialog.addEventListener('pointerup', onUp);
-      return () => {
-        dialog.removeEventListener('close', handleClose);
-        dialog.removeEventListener('pointerdown', onDown);
-        dialog.removeEventListener('pointerup', onUp);
-      };
-    }
-
-    return () => {
-      dialog.removeEventListener('close', handleClose);
-    };
+    return attachDialogDismissHandlers(dialog, onClose);
   }, [onClose]);
 
   const handleSaveName = async (e: React.FormEvent) => {
@@ -148,7 +125,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <button
           type="button"
           className="icon-close-btn"
-          onClick={() => dialogRef.current?.close()}
+          onClick={() => dialogRef.current && void closeTopLayer(dialogRef.current)}
           aria-label="Close"
         >
           ✕

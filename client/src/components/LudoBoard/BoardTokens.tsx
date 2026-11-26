@@ -20,6 +20,8 @@ interface BoardTokensProps {
   finishProgress: number;
   disabled: boolean;
   hoppingTokenId: string | null;
+  hoppingStep: number;
+  capturedTokenIds: Set<string>;
   rotation: number;
   onMove: (tokenId: string) => void;
 }
@@ -29,6 +31,8 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
   finishProgress,
   disabled,
   hoppingTokenId,
+  hoppingStep,
+  capturedTokenIds,
   rotation,
   onMove,
 }) => {
@@ -44,6 +48,7 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
         const y = baseY + dy;
         const isInteractive = selectable && !disabled;
         const isHopping = hoppingTokenId === token.id;
+        const isCaptured = capturedTokenIds.has(token.id);
         const pal = COLOR_PALETTE[player.color];
         const scale = isFinished ? 0.72 : groupSize > 1 && !isInteractive ? 0.8 : isInteractive ? 1.08 : 0.96;
 
@@ -57,6 +62,7 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
               'pawn-group',
               isInteractive ? 'pawn-selectable' : '',
               isHopping ? 'pawn-hopping' : '',
+              isCaptured ? 'pawn-captured' : '',
             ]
               .filter(Boolean)
               .join(' ')}
@@ -88,17 +94,31 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
 
             {/* Crisp Neo-Brutalist Ludo Pawn Pin (counter-rotated to stay upright) */}
             <g transform={`rotate(${-rotation}) scale(${scale})`}>
-              {/* Hard offset ink drop shadow */}
-              <circle cx="2" cy="2.5" r="14.2" fill="#111114" opacity="0.28" />
-              {/* Outer ink rim */}
-              <circle cx="0" cy="0" r="14.5" fill="#111114" />
-              {/* Crisp white ring */}
-              <circle cx="0" cy="0" r="12.2" fill="#ffffff" />
-              {/* Bold sticker body */}
-              <circle cx="0" cy="0" r="10.2" fill={pal.main} />
-              {/* Inner jewel dot */}
-              <circle cx="0" cy="0" r="4.8" fill="#ffffff" />
-              <circle cx="0" cy="0" r="2.6" fill="#111114" />
+              {/* Ground shadow shrinks & softens while pawn hops through the air */}
+              <circle
+                key={isHopping ? `sh-${hoppingStep}` : 'sh-idle'}
+                cx="2"
+                cy="2.5"
+                r="14.2"
+                fill="#111114"
+                opacity="0.28"
+                className={isHopping ? 'pawn-shadow-hop' : undefined}
+              />
+              {/* Arc hop + squash-and-stretch body */}
+              <g
+                key={isHopping ? `hop-${hoppingStep}` : 'body-idle'}
+                className={isHopping ? 'pawn-body-hop' : 'pawn-body'}
+              >
+                {/* Outer ink rim */}
+                <circle cx="0" cy="0" r="14.5" fill="#111114" />
+                {/* Crisp white ring */}
+                <circle cx="0" cy="0" r="12.2" fill="#ffffff" />
+                {/* Bold sticker body */}
+                <circle cx="0" cy="0" r="10.2" fill={pal.main} />
+                {/* Inner jewel dot */}
+                <circle cx="0" cy="0" r="4.8" fill="#ffffff" />
+                <circle cx="0" cy="0" r="2.6" fill="#111114" />
+              </g>
             </g>
           </g>
         );

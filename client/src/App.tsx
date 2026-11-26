@@ -38,25 +38,43 @@ function App() {
   const [isAnimatingMove, setIsAnimatingMove] = useState(false);
   const [lastDiceByColor, setLastDiceByColor] = useState<Partial<Record<PlayerColor, number>>>({});
   const [bannerText, setBannerText] = useState<string | null>(null);
+  const [bannerLeaving, setBannerLeaving] = useState(false);
   const bannerTimerRef = useRef<number | null>(null);
+  const bannerExitTimerRef = useRef<number | null>(null);
 
   const clearBanner = useCallback(() => {
     if (bannerTimerRef.current !== null) {
       window.clearTimeout(bannerTimerRef.current);
       bannerTimerRef.current = null;
     }
+    if (bannerExitTimerRef.current !== null) {
+      window.clearTimeout(bannerExitTimerRef.current);
+      bannerExitTimerRef.current = null;
+    }
+    setBannerLeaving(false);
     setBannerText(null);
   }, []);
 
   const flashBanner = useCallback((msg: string) => {
-    setBannerText(msg);
     if (bannerTimerRef.current !== null) window.clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => setBannerText(null), 1600);
+    if (bannerExitTimerRef.current !== null) window.clearTimeout(bannerExitTimerRef.current);
+    setBannerLeaving(false);
+    setBannerText(msg);
+    bannerTimerRef.current = window.setTimeout(() => {
+      bannerTimerRef.current = null;
+      setBannerLeaving(true);
+      bannerExitTimerRef.current = window.setTimeout(() => {
+        bannerExitTimerRef.current = null;
+        setBannerLeaving(false);
+        setBannerText(null);
+      }, 210);
+    }, 1450);
   }, []);
 
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current !== null) window.clearTimeout(bannerTimerRef.current);
+      if (bannerExitTimerRef.current !== null) window.clearTimeout(bannerExitTimerRef.current);
     };
   }, []);
 
@@ -299,6 +317,7 @@ function App() {
       secondsLeft={secondsLeft}
       connectionStatus={connectionStatus}
       bannerText={bannerText}
+      bannerLeaving={bannerLeaving}
       soundOn={soundOn}
       onToggleSound={toggleSound}
       onExit={() => (isOfflineScreen ? handleExitOfflineMatch() : void handleOnlineLeave())}

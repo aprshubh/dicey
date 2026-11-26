@@ -58,6 +58,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     return init;
   });
   const [hoppingTokenId, setHoppingTokenId] = useState<string | null>(null);
+  const [hoppingStep, setHoppingStep] = useState<number>(0);
+  const [capturedTokenIds, setCapturedTokenIds] = useState<Set<string>>(() => new Set());
   const visualRef = useRef<Record<string, number>>(visualProgress);
   const gameRef = useRef<GameState>(game);
   const gameIdRef = useRef<string>(game.id);
@@ -96,6 +98,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       visualRef.current = fresh;
       setVisualProgress(fresh);
       setHoppingTokenId(null);
+      setCapturedTokenIds(new Set());
       onAnimatingChange?.(false);
       return;
     }
@@ -140,11 +143,12 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         }
       }
 
-      const STEP_MS = 220;
+      const STEP_MS = 195;
       steps.forEach((stepProgress, idx) => {
         const delay = idx * STEP_MS;
         const tid = window.setTimeout(() => {
           setHoppingTokenId(adv.id);
+          setHoppingStep((n) => n + 1);
           soundFx.step(idx);
           setVisualProgress((prev) => ({ ...prev, [adv.id]: stepProgress }));
         }, delay);
@@ -157,19 +161,21 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     if (captures.length > 0) {
       const capTid = window.setTimeout(() => {
         soundFx.capture();
+        setCapturedTokenIds(new Set(captures.map((c) => c.id)));
         setVisualProgress((prev) => {
           const next = { ...prev };
           for (const cap of captures) next[cap.id] = -1;
           return next;
         });
-      }, Math.max(0, totalDuration - 30));
+      }, Math.max(0, totalDuration - 25));
       timersRef.current.push(capTid);
     }
 
     const doneTid = window.setTimeout(() => {
       setHoppingTokenId(null);
+      setCapturedTokenIds(new Set());
       onAnimatingChange?.(false);
-    }, totalDuration + 140);
+    }, totalDuration + (captures.length > 0 ? 320 : 120));
     timersRef.current.push(doneTid);
 
     return () => {
@@ -266,6 +272,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             finishProgress={finishProgress}
             disabled={disabled}
             hoppingTokenId={hoppingTokenId}
+            hoppingStep={hoppingStep}
+            capturedTokenIds={capturedTokenIds}
             rotation={rotation}
             onMove={onMove}
           />
