@@ -130,6 +130,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     const isTurn = Boolean(
       player && currentPlayer?.id === player.id && activeGame?.phase !== 'finished',
     );
+    const isAssisting = Boolean(
+      activeGame?.teamMode && player && player.finishRank === 1 && activeGame.phase !== 'finished',
+    );
     const diceValue =
       isTurn && activeGame && activeGame.diceValue !== null
         ? activeGame.diceValue
@@ -146,6 +149,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         rolling={rolling}
         diceValue={diceValue}
         finishProgress={finishProgress}
+        tokensToWin={activeGame?.tokensToWin ?? 4}
+        teamMode={Boolean(activeGame?.teamMode)}
+        isAssisting={isAssisting}
         secondsLeft={secondsLeft}
         showTimer={!isOfflineScreen}
         onRoll={onRoll}
@@ -157,6 +163,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     activeGame?.phase === 'finished' && activeGame.winnerId
       ? activeGame.players.find((p) => p.id === activeGame.winnerId) ?? null
       : null;
+
+  const winningTeamPlayers =
+    activeGame?.phase === 'finished' && activeGame.teamMode && activeGame.winnerTeamId
+      ? activeGame.players.filter((p) => p.teamId === activeGame.winnerTeamId)
+      : [];
+
+  const modeSummary = [
+    activeGame?.teamMode ? '2v2' : null,
+    activeGame?.tokensToWin === 1 ? '1 GOTI' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <main className="screen-shell game-shell">
@@ -176,6 +194,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         {isOfflineScreen ? (
           <span className="topbar-title">
             {lastOfflineConfig?.mode === 'vs-computer' ? 'VS COMPUTER' : 'PASS & PLAY'}
+            {modeSummary ? ` · ${modeSummary}` : ''}
           </span>
         ) : (
           room && (
@@ -206,7 +225,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 ? 'Reconnecting… (Tap to retry)'
                 : copiedCode
                   ? 'Copied!'
-                  : `Room ${room.code}`}
+                  : `Room ${room.code}${modeSummary ? ` · ${modeSummary}` : ''}`}
             </button>
           )
         )}
@@ -278,13 +297,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14" />
               </svg>
             </div>
-            <p className="winner-kicker">VICTORY</p>
+            <p className="winner-kicker">
+              {activeGame?.teamMode && activeGame.winnerTeamId ? 'TEAM VICTORY' : 'VICTORY'}
+            </p>
             <h2
               className="winner-name"
               style={{ '--win-accent': COLOR_PALETTE[winnerPlayer.color].main } as React.CSSProperties}
             >
-              {winnerPlayer.name} Wins!
+              {activeGame?.teamMode && activeGame.winnerTeamId
+                ? `${activeGame.winnerTeamId === 1 ? 'Team A' : 'Team B'} Wins!`
+                : `${winnerPlayer.name} Wins!`}
             </h2>
+            {winningTeamPlayers.length > 0 && (
+              <p className="winner-subtitle">
+                {winningTeamPlayers.map((p) => p.name).join(' & ')}
+              </p>
+            )}
             <div className="winner-actions">
               {isOfflineScreen && lastOfflineConfig && (
                 <button

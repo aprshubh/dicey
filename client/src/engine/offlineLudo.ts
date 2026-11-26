@@ -1,4 +1,4 @@
-import type { GamePlayer, GameState, OfflineMode, PlayerColor } from '../types.ts';
+import type { GamePlayer, GameState, OfflineMode, PlayerColor, TeamId, TokensToWin } from '../types.ts';
 
 export const BOARD_TRACK_CELLS = 52;
 export const OFFLINE_TRACK_LENGTH = 51; // 0..50 = 51 outer steps, turning directly into colored home lane
@@ -26,7 +26,33 @@ export interface OfflineSetupConfig {
   playerCount: 2 | 3 | 4;
   humanColor: PlayerColor;
   playerNames: string[];
+  teamMode?: boolean;
+  tokensToWin?: TokensToWin;
 }
+
+export const teamForColor = (color: PlayerColor): TeamId =>
+  color === 'red' || color === 'yellow' ? 1 : 2;
+
+export const areTeammates = (a: GamePlayer, b: GamePlayer, teamMode: boolean): boolean => {
+  if (a.id === b.id) return true;
+  if (!teamMode) return false;
+  return a.teamId !== undefined && a.teamId === b.teamId;
+};
+
+export const getControllablePlayer = (state: GameState, player: GamePlayer): GamePlayer | null => {
+  if (player.finishRank === 99) return null;
+  if (player.finishRank === null) return player;
+  if (state.teamMode && player.finishRank === 1 && player.teamId !== undefined) {
+    const teammate = state.players.find((p) => p.id !== player.id && p.teamId === player.teamId);
+    if (teammate && teammate.finishRank === null) {
+      return teammate;
+    }
+  }
+  return null;
+};
+
+const getTokensToWin = (state: GameState): TokensToWin =>
+  state.tokensToWin === 1 ? 1 : 4;
 
 export interface OfflineMoveOutcome {
   state: GameState;
@@ -66,6 +92,7 @@ export const isBlockedByOpponentBlockade = (
   from: number,
   to: number,
   players: GamePlayer[],
+  teamMode = false,
 ): boolean => {
   const pathStart = from < 0 ? 0 : from + 1;
   for (let progress = pathStart; progress <= to && progress < OFFLINE_TRACK_LENGTH; progress += 1) {
@@ -73,6 +100,9 @@ export const isBlockedByOpponentBlockade = (
     // Safe cells (start squares & star cells) are shared safe zones and never form blockades
     if (SAFE_GLOBAL_CELLS.has(cell)) continue;
     for (const participant of players) {
+      if (teamMode && participant.id !== player.id && areTeammates(player, participant, true)) {
+        continue;
+      }
       const occupying = participant.tokens.filter(
         (token) =>
           token.progress >= 0 &&
@@ -94,7 +124,10 @@ const cloneGame = (state: GameState): GameState => ({
 });
 
 export const createOfflineGame = (config: OfflineSetupConfig): GameState => {
-  const seatColors = getColorsForSetup(config.playerCount, config.humanColor);
+  const teamMode = Boolean(config.teamMode);
+  const effectiveCount: 2 | 3 | 4 = teamMode ? 4 : config.playerCount;
+  const tokensToWin: TokensToWin = config.tokensToWin === 1 ? 1 : 4;
+  const seatColors = getColorsForSetup(effectiveCount, config.humanColor);
   const players: GamePlayer[] = seatColors.map((color, idx) => {
     const isBot = config.mode === 'vs-computer' && idx > 0;
     const defaultName = isBot
@@ -109,6 +142,7 @@ export const createOfflineGame = (config: OfflineSetupConfig): GameState => {
       id,
       name: customName || defaultName,
       color,
+      ...(teamMode ? { teamId: teamForColor(color) } : {}),
       isBot,
       finishRank: null,
       tokens: Array.from({ length: 4 }, (_, tIdx) => ({
@@ -126,6 +160,9 @@ export const createOfflineGame = (config: OfflineSetupConfig): GameState => {
     diceValue: null,
     consecutiveSixes: 0,
     winnerId: null,
+    winnerTeamId: null,
+    teamMode,
+    tokensToWin,
     revision: 0,
     turnExpiresAt: null,
   };
@@ -138,18 +175,21 @@ export const getLegalTokenIdsForGame = (
 ): string[] => {
   if (state.phase !== 'awaiting_move' || state.winnerId) return [];
   const player = state.players[state.currentPlayerIndex];
-  if (!player || player.id !== playerId || player.finishRank !== null) return [];
+  if (!player || player.id !== playerId) return [];
+  const controllable = getControllablePlayer(state, player);
+  if (!controllable) return [];
+  const teamMode = Boolean(state.teamMode);
 
-  return player.tokens
+  return controllable.tokens
     .filter((token) => {
       if (token.progress === -1) {
         if (diceValue !== 6) return false;
-        return !isBlockedByOpponentBlockade(player, -1, 0, state.players);
+        return !isBlockedByOpponentBlockade(controllable, -1, 0, state.players, teamMode);
       }
       if (token.progress >= OFFLINE_FINISH_PROGRESS) return false;
       const target = token.progress + diceValue;
       if (target > OFFLINE_FINISH_PROGRESS) return false;
-      if (isBlockedByOpponentBlockade(player, token.progress, target, state.players)) {
+      if (isBlockedByOpponentBlockade(controllable, token.progress, target, state.players, teamMode)) {
         return false;
       }
       return true;
@@ -166,7 +206,7 @@ export const getOfflineLegalTokenIds = (state: GameState, diceValue: number): st
 const nextActiveIndex = (state: GameState): number => {
   for (let offset = 1; offset <= state.players.length; offset += 1) {
     const idx = (state.currentPlayerIndex + offset) % state.players.length;
-    if (state.players[idx].finishRank === null) return idx;
+    if (getControllablePlayer(state, state.players[idx]) !== null) return idx;
   }
   return state.currentPlayerIndex;
 };
@@ -186,7 +226,7 @@ export const rollOfflineDice = (
     state.phase !== 'awaiting_roll' ||
     state.winnerId !== null ||
     !activePlayer ||
-    activePlayer.finishRank !== null
+    getControllablePlayer(state, activePlayer) === null
   ) {
     return {
       state,
@@ -291,9 +331,10 @@ export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMove
   }
 
   const next = cloneGame(state);
-  const player = next.players[next.currentPlayerIndex];
-  const token = player.tokens.find((t) => t.id === tokenId);
-  if (!token) {
+  const mover = next.players[next.currentPlayerIndex];
+  const owner = getControllablePlayer(next, mover);
+  const token = owner?.tokens.find((t) => t.id === tokenId);
+  if (!owner || !token) {
     return {
       state,
       captured: false,
@@ -308,16 +349,17 @@ export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMove
   const to = from === -1 ? 0 : from + diceValue;
   token.progress = to;
 
+  const teamMode = Boolean(next.teamMode);
   let captured = false;
   let landedSafe = false;
 
   if (to < OFFLINE_TRACK_LENGTH) {
-    const targetCell = globalCellFor(player.color, to);
+    const targetCell = globalCellFor(owner.color, to);
     landedSafe = SAFE_GLOBAL_CELLS.has(targetCell);
 
     if (!landedSafe) {
       for (const opp of next.players) {
-        if (opp.id === player.id) continue;
+        if (areTeammates(owner, opp, teamMode)) continue;
         const oppTokensHere = opp.tokens.filter(
           (t) =>
             t.progress >= 0 &&
@@ -336,19 +378,40 @@ export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMove
   const finishedToken = to === OFFLINE_FINISH_PROGRESS;
   next.revision += 1;
 
-  if (player.tokens.every((t) => t.progress === OFFLINE_FINISH_PROGRESS)) {
-    player.finishRank = 1;
-    next.winnerId = player.id;
-    next.phase = 'finished';
-    next.diceValue = null;
-    return {
-      state: next,
-      captured,
-      finishedToken,
-      landedSafe,
-      extraTurn: false,
-      winner: player,
-    };
+  const finishedCount = owner.tokens.filter((t) => t.progress === OFFLINE_FINISH_PROGRESS).length;
+  if (finishedCount >= getTokensToWin(next)) {
+    owner.finishRank = 1;
+    if (!teamMode) {
+      next.winnerId = owner.id;
+      next.phase = 'finished';
+      next.diceValue = null;
+      return {
+        state: next,
+        captured,
+        finishedToken,
+        landedSafe,
+        extraTurn: false,
+        winner: owner,
+      };
+    }
+
+    const teamMembers = next.players.filter(
+      (p) => p.teamId === owner.teamId && p.finishRank !== 99,
+    );
+    if (teamMembers.length > 0 && teamMembers.every((p) => p.finishRank === 1)) {
+      next.winnerId = mover.id;
+      next.winnerTeamId = owner.teamId ?? null;
+      next.phase = 'finished';
+      next.diceValue = null;
+      return {
+        state: next,
+        captured,
+        finishedToken,
+        landedSafe,
+        extraTurn: false,
+        winner: mover,
+      };
+    }
   }
 
   const extraTurn =
@@ -383,12 +446,15 @@ export const chooseBotMove = (state: GameState): string | null => {
   if (legal.length === 0) return null;
   if (legal.length === 1) return legal[0];
 
-  const player = state.players[state.currentPlayerIndex];
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  const player = currentPlayer ? getControllablePlayer(state, currentPlayer) : null;
+  if (!player) return legal[0];
+  const teamMode = Boolean(state.teamMode);
 
   const isThreatenedAt = (globalCell: number): boolean => {
     if (SAFE_GLOBAL_CELLS.has(globalCell)) return false;
     for (const opp of state.players) {
-      if (opp.id === player.id) continue;
+      if (areTeammates(player, opp, teamMode)) continue;
       for (const ot of opp.tokens) {
         if (ot.progress < 0 || ot.progress >= OFFLINE_TRACK_LENGTH) continue;
         const oppCell = globalCellFor(opp.color, ot.progress);
@@ -430,7 +496,7 @@ export const chooseBotMove = (state: GameState): string | null => {
         score += 42;
       } else {
         for (const opp of state.players) {
-          if (opp.id === player.id) continue;
+          if (areTeammates(player, opp, teamMode)) continue;
           const oppCount = opp.tokens.filter(
             (ot) =>
               ot.progress >= 0 &&

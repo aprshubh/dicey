@@ -1,10 +1,13 @@
 export type PlayerColor = "red" | "green" | "yellow" | "blue";
 export type GamePhase = "awaiting_roll" | "awaiting_move" | "finished";
+export type TeamId = 1 | 2;
+export type TokensToWin = 1 | 4;
 
 export interface GamePlayer {
   id: string;
   name: string;
   color: PlayerColor;
+  teamId?: TeamId;
   tokens: GameToken[];
   finishRank: number | null;
   consecutiveTimeouts?: number;
@@ -32,8 +35,16 @@ export interface GameState {
   lastRoll?: LastDiceRoll | null;
   consecutiveSixes: number;
   winnerId: string | null;
+  winnerTeamId?: TeamId | null;
+  teamMode?: boolean;
+  tokensToWin?: TokensToWin;
   revision: number;
   turnExpiresAt?: string | null;
+}
+
+export interface CreateGameOptions {
+  teamMode?: boolean;
+  tokensToWin?: TokensToWin;
 }
 
 export interface GameConfig {
@@ -65,7 +76,7 @@ export type GameEvent =
   | { type: "token_captured"; playerId: string; tokenId: string; byPlayerId: string }
   | { type: "token_finished"; playerId: string; tokenId: string }
   | { type: "player_forfeited"; playerId: string }
-  | { type: "game_finished"; winnerId: string };
+  | { type: "game_finished"; winnerId: string; winnerTeamId?: TeamId };
 
 export interface EngineResult {
   state: GameState;

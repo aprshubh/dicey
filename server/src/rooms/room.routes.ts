@@ -11,6 +11,8 @@ const createRoomSchema = z.object({
     body: z.object({
         maxPlayers: z.number().int().min(2).max(4).optional(),
         isPrivate: z.boolean().optional(),
+        teamMode: z.boolean().optional(),
+        tokensToWin: z.union([z.literal(1), z.literal(4)]).optional(),
     }),
 });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { GamePlayer, PlayerColor } from '../types.js';
+import type { GamePlayer, PlayerColor, TokensToWin } from '../types.js';
 import { Dice3D } from './Dice3D.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
@@ -12,6 +12,9 @@ interface PlayerTrayProps {
   rolling: boolean;
   diceValue: number | null;
   finishProgress: number;
+  tokensToWin?: TokensToWin;
+  teamMode?: boolean;
+  isAssisting?: boolean;
   secondsLeft: number | null;
   showTimer: boolean;
   onRoll: () => void;
@@ -26,6 +29,9 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
   rolling,
   diceValue,
   finishProgress,
+  tokensToWin = 4,
+  teamMode = false,
+  isAssisting = false,
   secondsLeft,
   showTimer,
   onRoll,
@@ -36,6 +42,7 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
 
   const pal = COLOR_PALETTE[color];
   const homeCount = player.tokens.filter((t) => t.progress >= finishProgress).length;
+  const dotIndices = Array.from({ length: tokensToWin }, (_, i) => i);
 
   const diceNode = (
     <Dice3D
@@ -52,12 +59,18 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
     <div className="tray-info">
       <div className="tray-name-row">
         <span className="tray-name">{player.name}</span>
+        {teamMode && player.teamId && (
+          <span className={`team-badge team-badge-${player.teamId}`}>
+            {player.teamId === 1 ? 'T1' : 'T2'}
+          </span>
+        )}
+        {isAssisting && <span className="assist-badge">ASSIST</span>}
         {isTurn && showTimer && secondsLeft !== null && (
           <span className={`tray-timer ${secondsLeft <= 8 ? 'low' : ''}`}>{secondsLeft}s</span>
         )}
       </div>
-      <div className="tray-home-dots" aria-label={`${homeCount} of 4 home`}>
-        {[0, 1, 2, 3].map((i) => (
+      <div className="tray-home-dots" aria-label={`${homeCount} of ${tokensToWin} home`}>
+        {dotIndices.map((i) => (
           <span
             key={i}
             className={`home-dot ${i < homeCount ? 'filled' : ''}`}

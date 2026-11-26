@@ -1,22 +1,57 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   DEFAULT_GAME_CONFIG,
+  type CreateGameOptions,
   type EngineResult,
   type GameConfig,
   type GameEvent,
   type GamePlayer,
   type GameState,
+  type PlayerColor,
   type PlayerInput,
+  type TeamId,
+  type TokensToWin,
 } from './game.types.js';
 
 const BOARD_TRACK_CELLS = 52;
 const OUTER_TRACK_STEPS = 51; // 0..50 = 51 outer steps before turning into colored home lane
 const TOKENS_PER_PLAYER = 4;
-const START_OFFSETS: Record<GamePlayer['color'], number> = {
+const START_OFFSETS: Record<PlayerColor, number> = {
   red: 0,
   green: 13,
   yellow: 26,
   blue: 39,
+};
+
+export const teamForColor = (color: PlayerColor): TeamId =>
+  color === 'red' || color === 'yellow' ? 1 : 2;
+
+const isTeamMode = (state: GameState): boolean => Boolean(state.teamMode);
+
+const getTokensToWin = (state: GameState): TokensToWin =>
+  state.tokensToWin === 1 ? 1 : 4;
+
+const areTeammates = (a: GamePlayer, b: GamePlayer, teamMode: boolean): boolean => {
+  if (a.id === b.id) return true;
+  if (!teamMode) return false;
+  return a.teamId !== undefined && a.teamId === b.teamId;
+};
+
+const findTeammate = (state: GameState, player: GamePlayer): GamePlayer | undefined => {
+  if (!isTeamMode(state) || player.teamId === undefined) return undefined;
+  return state.players.find((p) => p.id !== player.id && p.teamId === player.teamId);
+};
+
+export const getControllablePlayer = (state: GameState, player: GamePlayer): GamePlayer | null => {
+  if (player.finishRank === 99) return null;
+  if (player.finishRank === null) return player;
+  if (isTeamMode(state) && player.finishRank === 1) {
+    const teammate = findTeammate(state, player);
+    if (teammate && teammate.finishRank === null) {
+      return teammate;
+    }
+  }
+  return null;
 };
 
 export class GameRuleError extends Error {
@@ -73,6 +108,13 @@ const assertState = (state: GameState, config: GameConfig): void => {
     throw new GameRuleError('Game state is malformed.', 'INVALID_STATE');
   }
 
+  if (state.tokensToWin !== undefined && state.tokensToWin !== 1 && state.tokensToWin !== 4) {
+    throw new GameRuleError('tokensToWin must be 1 or 4.', 'INVALID_STATE');
+  }
+  if (state.teamMode && state.players.length !== 4) {
+    throw new GameRuleError('Team mode requires exactly 4 players.', 'INVALID_STATE');
+  }
+
   const ids = new Set<string>();
   const colors = new Set<string>();
   const tokenIds = new Set<string>();
@@ -80,6 +122,7 @@ const assertState = (state: GameState, config: GameConfig): void => {
     if (!player.id || !player.name || ids.has(player.id) || colors.has(player.color) ||
         !Array.isArray(player.tokens) || player.tokens.length !== TOKENS_PER_PLAYER ||
         (player.finishRank !== null && (!Number.isInteger(player.finishRank) || player.finishRank < 1)) ||
+        (state.teamMode && player.teamId !== 1 && player.teamId !== 2) ||
         !['red', 'green', 'yellow', 'blue'].includes(player.color)) {
       throw new GameRuleError('Game player data is malformed.', 'INVALID_STATE');
     }
@@ -114,7 +157,7 @@ const assertState = (state: GameState, config: GameConfig): void => {
 const nextActivePlayerIndex = (state: GameState): number => {
   for (let offset = 1; offset <= state.players.length; offset += 1) {
     const index = (state.currentPlayerIndex + offset) % state.players.length;
-    if (state.players[index].finishRank === null) return index;
+    if (getControllablePlayer(state, state.players[index]) !== null) return index;
   }
   return state.currentPlayerIndex;
 };
@@ -140,6 +183,7 @@ const isBlockedByOpponentBlockade = (
   to: number,
   players: GamePlayer[],
   safeCells: readonly number[],
+  teamMode: boolean,
 ): boolean => {
   const pathStart = from < 0 ? 0 : from + 1;
   for (let progress = pathStart; progress <= to && progress < OUTER_TRACK_STEPS; progress += 1) {
@@ -147,6 +191,9 @@ const isBlockedByOpponentBlockade = (
     // Safe cells (start squares & star cells) are shared safe zones and never form blockades
     if (safeCells.includes(cell)) continue;
     for (const participant of players) {
+      if (teamMode && participant.id !== player.id && areTeammates(player, participant, true)) {
+        continue;
+      }
       const occupying = participant.tokens.filter(
         (token) => token.progress >= 0 &&
           token.progress < OUTER_TRACK_STEPS &&
@@ -162,10 +209,19 @@ export const createGame = (
   players: PlayerInput[],
   id = randomUUID(),
   config: GameConfig = DEFAULT_GAME_CONFIG,
+  options: CreateGameOptions = {},
 ): GameState => {
   assertConfig(config);
+  const teamMode = Boolean(options.teamMode);
+  const tokensToWin: TokensToWin = options.tokensToWin ?? 4;
+  if (tokensToWin !== 1 && tokensToWin !== 4) {
+    throw new GameRuleError('tokensToWin must be 1 or 4.', 'INVALID_CONFIG');
+  }
   if (!Array.isArray(players) || players.length < 2 || players.length > 4) {
     throw new GameRuleError('A Ludo game requires 2 to 4 players.', 'INVALID_PLAYER_COUNT');
+  }
+  if (teamMode && players.length !== 4) {
+    throw new GameRuleError('Team mode requires exactly 4 players.', 'INVALID_TEAM_MODE');
   }
   if (players.some((player) =>
     !player || typeof player.id !== 'string' || !player.id.trim() ||
@@ -185,6 +241,7 @@ export const createGame = (
     players: players.map((player) => ({
       ...player,
       name: player.name.trim(),
+      ...(teamMode ? { teamId: teamForColor(player.color) } : {}),
       tokens: Array.from({ length: TOKENS_PER_PLAYER }, (_, index) => ({
         id: `${player.id}:token:${index + 1}`,
         progress: -1,
@@ -196,6 +253,9 @@ export const createGame = (
     diceValue: null,
     consecutiveSixes: 0,
     winnerId: null,
+    winnerTeamId: null,
+    teamMode,
+    tokensToWin,
     revision: 0,
     turnExpiresAt: calculateTurnExpiry(config),
   };
@@ -210,19 +270,22 @@ export const getLegalTokenIds = (
   assertState(state, config);
   if (state.phase !== 'awaiting_move' || state.diceValue !== diceValue) return [];
   const player = state.players.find((item) => item.id === playerId);
-  if (!player || player.id !== currentPlayer(state).id || player.finishRank !== null) return [];
+  if (!player || player.id !== currentPlayer(state).id) return [];
+  const controllable = getControllablePlayer(state, player);
+  if (!controllable) return [];
 
   const finish = finishProgress(config);
-  return player.tokens
+  const teamMode = isTeamMode(state);
+  return controllable.tokens
     .filter((token) => {
       if (token.progress === -1) {
         if (diceValue !== 6) return false;
-        return !isBlockedByOpponentBlockade(player, -1, 0, state.players, config.safeCells);
+        return !isBlockedByOpponentBlockade(controllable, -1, 0, state.players, config.safeCells, teamMode);
       }
       if (token.progress >= finish) return false;
       const target = token.progress + diceValue;
       if (target > finish) return false;
-      if (isBlockedByOpponentBlockade(player, token.progress, target, state.players, config.safeCells)) {
+      if (isBlockedByOpponentBlockade(controllable, token.progress, target, state.players, config.safeCells, teamMode)) {
         return false;
       }
       return true;
@@ -301,22 +364,25 @@ export const moveToken = (
 
   const next = cloneState(state);
   const events: GameEvent[] = [];
-  const player = currentPlayer(next);
-  player.consecutiveTimeouts = 0;
-  const token = player.tokens.find((item) => item.id === tokenId);
+  const mover = currentPlayer(next);
+  mover.consecutiveTimeouts = 0;
+  const owner = getControllablePlayer(next, mover);
+  if (!owner) throw new GameRuleError('Player has no controllable tokens.', 'ILLEGAL_MOVE');
+  const token = owner.tokens.find((item) => item.id === tokenId);
   if (!token) throw new GameRuleError('Token does not exist.', 'TOKEN_NOT_FOUND');
 
   const from = token.progress;
   const to = from === -1 ? 0 : from + diceValue;
   token.progress = to;
-  events.push({ type: 'token_moved', playerId, tokenId, from, to });
+  events.push({ type: 'token_moved', playerId: owner.id, tokenId, from, to });
 
+  const teamMode = isTeamMode(next);
   let captured = false;
   if (to < OUTER_TRACK_STEPS) {
-    const cell = globalCell(player, to);
+    const cell = globalCell(owner, to);
     if (!config.safeCells.includes(cell)) {
       for (const opponent of next.players) {
-        if (opponent.id === playerId) continue;
+        if (areTeammates(owner, opponent, teamMode)) continue;
         const occupants = opponent.tokens.filter(
           (item) => item.progress >= 0 &&
             item.progress < OUTER_TRACK_STEPS &&
@@ -329,27 +395,49 @@ export const moveToken = (
             type: 'token_captured',
             playerId: opponent.id,
             tokenId: occupants[0].id,
-            byPlayerId: playerId,
+            byPlayerId: mover.id,
           });
         }
       }
     }
   }
 
-  const finishedToken = to === finishProgress(config);
+  const finish = finishProgress(config);
+  const finishedToken = to === finish;
   if (finishedToken) {
-    events.push({ type: 'token_finished', playerId, tokenId });
+    events.push({ type: 'token_finished', playerId: owner.id, tokenId });
   }
 
-  if (player.tokens.every((item) => item.progress === finishProgress(config))) {
-    player.finishRank = 1;
-    next.winnerId = player.id;
-    next.phase = 'finished';
-    next.diceValue = null;
-    next.turnExpiresAt = null;
-    events.push({ type: 'game_finished', winnerId: player.id });
-    next.revision += 1;
-    return { state: next, events };
+  const finishedCount = owner.tokens.filter((item) => item.progress === finish).length;
+  if (finishedCount >= getTokensToWin(next)) {
+    owner.finishRank = 1;
+    if (!teamMode) {
+      next.winnerId = owner.id;
+      next.phase = 'finished';
+      next.diceValue = null;
+      next.turnExpiresAt = null;
+      events.push({ type: 'game_finished', winnerId: owner.id });
+      next.revision += 1;
+      return { state: next, events };
+    }
+
+    const teamMembers = next.players.filter(
+      (p) => p.teamId === owner.teamId && p.finishRank !== 99,
+    );
+    if (teamMembers.length > 0 && teamMembers.every((p) => p.finishRank === 1)) {
+      next.winnerId = mover.id;
+      next.winnerTeamId = owner.teamId ?? null;
+      next.phase = 'finished';
+      next.diceValue = null;
+      next.turnExpiresAt = null;
+      events.push({
+        type: 'game_finished',
+        winnerId: mover.id,
+        winnerTeamId: owner.teamId,
+      });
+      next.revision += 1;
+      return { state: next, events };
+    }
   }
 
   const extraTurn = (config.extraTurnOnSix && diceValue === 6) ||
@@ -425,32 +513,59 @@ export const forfeitPlayer = (
   if (!player) {
     throw new GameRuleError('Player is not in this game.', 'PLAYER_NOT_FOUND');
   }
-  if (player.finishRank !== null) {
+  const teamMode = isTeamMode(next);
+  if (player.finishRank === 99 || (!teamMode && player.finishRank !== null)) {
     throw new GameRuleError('Player has already finished or forfeited.', 'ALREADY_FINISHED');
   }
 
-  // Mark player as forfeited and clear tokens from board back to yard
+  const wasUnfinished = player.finishRank === null;
+  // Mark player as forfeited; only clear tokens if they had not already finished
   player.finishRank = 99;
-  for (const token of player.tokens) {
-    token.progress = -1;
+  if (wasUnfinished) {
+    for (const token of player.tokens) {
+      token.progress = -1;
+    }
   }
   events.push({ type: 'player_forfeited', playerId });
 
-  const activeRemaining = next.players.filter((p) => p.finishRank === null);
-  if (activeRemaining.length <= 1) {
-    const winner = activeRemaining[0];
-    if (!winner) {
-      throw new GameRuleError('No active player remaining to win.', 'INVALID_STATE');
+  if (teamMode) {
+    const playablePlayers = next.players.filter((p) => p.finishRank === null);
+    const playableTeams = new Set(playablePlayers.map((p) => p.teamId).filter((t): t is TeamId => t !== undefined));
+    if (playableTeams.size <= 1) {
+      const survivingTeamId = [...playableTeams][0];
+      const winner = playablePlayers.find((p) => p.teamId === survivingTeamId)
+        ?? next.players.find((p) => p.finishRank !== 99);
+      if (!winner) {
+        throw new GameRuleError('No active player remaining to win.', 'INVALID_STATE');
+      }
+      winner.finishRank = 1;
+      next.winnerId = winner.id;
+      next.winnerTeamId = winner.teamId ?? null;
+      next.phase = 'finished';
+      next.diceValue = null;
+      next.turnExpiresAt = null;
+      events.push({
+        type: 'game_finished',
+        winnerId: winner.id,
+        winnerTeamId: winner.teamId,
+      });
+    } else if (next.players[next.currentPlayerIndex].id === playerId) {
+      advanceTurn(next, events, config);
     }
-    winner.finishRank = 1;
-    next.winnerId = winner.id;
-    next.phase = 'finished';
-    next.diceValue = null;
-    next.turnExpiresAt = null;
-    events.push({ type: 'game_finished', winnerId: winner.id });
   } else {
-    // If it was the forfeiting player's turn, advance to next active player
-    if (next.players[next.currentPlayerIndex].id === playerId) {
+    const activeRemaining = next.players.filter((p) => p.finishRank === null);
+    if (activeRemaining.length <= 1) {
+      const winner = activeRemaining[0];
+      if (!winner) {
+        throw new GameRuleError('No active player remaining to win.', 'INVALID_STATE');
+      }
+      winner.finishRank = 1;
+      next.winnerId = winner.id;
+      next.phase = 'finished';
+      next.diceValue = null;
+      next.turnExpiresAt = null;
+      events.push({ type: 'game_finished', winnerId: winner.id });
+    } else if (next.players[next.currentPlayerIndex].id === playerId) {
       advanceTurn(next, events, config);
     }
   }

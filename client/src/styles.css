@@ -1645,3 +1645,77 @@ dialog::backdrop {
   transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 var(--ink);
 }
+
+/* =========================================
+   TEAM MODE & WIN RULE CONTROLS / BADGES
+   ========================================= */
+.count-pills-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.team-hint {
+  margin-block-start: 0.4rem;
+  font-size: 0.76rem;
+  color: var(--ink-muted, rgba(17, 17, 20, 0.7));
+  font-weight: 600;
+}
+
+.mode-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-block: 0.25rem 0.65rem;
+}
+
+.mode-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.team-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.1rem 0.38rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.team-badge-1 {
+  background: #ffe08a;
+}
+
+.team-badge-2 {
+  background: #a5e6ff;
+}
+
+.assist-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.08rem 0.34rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: var(--lime);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.winner-subtitle {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink-muted, rgba(17, 17, 20, 0.75));
+  margin-block-end: 0.8rem;
+}

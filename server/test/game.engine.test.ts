@@ -243,6 +243,81 @@ const players = [
 }
 
 {
+  // Quick mode (1 goti win): finishing a single token immediately wins in solo mode
+  const twoPlayers = [
+    { id: 'p-red', name: 'Red', color: 'red' as const },
+    { id: 'p-yellow', name: 'Yellow', color: 'yellow' as const },
+  ];
+  const state = createGame(twoPlayers, 'quick-1-goti-test', undefined, { tokensToWin: 1 });
+  assert.equal(state.tokensToWin, 1);
+  state.players[0].tokens[0].progress = 54;
+
+  const rolled = rollDice(state, 'p-red', 2);
+  const moved = moveToken(rolled.state, 'p-red', state.players[0].tokens[0].id);
+  assert.equal(moved.state.phase, 'finished', '1-goti mode finishes when 1 token reaches home');
+  assert.equal(moved.state.winnerId, 'p-red');
+  assert.equal(moved.state.players[0].finishRank, 1);
+}
+
+{
+  // Team mode (2v2) validation, teammate protection, partner assist, and team win
+  const fourPlayers = [
+    { id: 'p-red', name: 'Red', color: 'red' as const },
+    { id: 'p-green', name: 'Green', color: 'green' as const },
+    { id: 'p-yellow', name: 'Yellow', color: 'yellow' as const },
+    { id: 'p-blue', name: 'Blue', color: 'blue' as const },
+  ];
+  assert.throws(
+    () => createGame(fourPlayers.slice(0, 2), 'invalid-team-test', undefined, { teamMode: true }),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'INVALID_TEAM_MODE',
+  );
+
+  const state = createGame(fourPlayers, 'team-2v2-test', undefined, {
+    teamMode: true,
+    tokensToWin: 1,
+  });
+  assert.equal(state.teamMode, true);
+  assert.equal(state.players[0].teamId, 1); // Red
+  assert.equal(state.players[1].teamId, 2); // Green
+  assert.equal(state.players[2].teamId, 1); // Yellow
+  assert.equal(state.players[3].teamId, 2); // Blue
+
+  // Teammates cannot capture each other on a non-safe cell (cell 27: Red=27, Yellow=1)
+  state.players[0].tokens[0].progress = 26;
+  state.players[2].tokens[0].progress = 1;
+  const rNoCap = rollDice(state, 'p-red', 1);
+  const mNoCap = moveToken(rNoCap.state, 'p-red', state.players[0].tokens[0].id);
+  assert.equal(mNoCap.state.players[2].tokens[0].progress, 1, 'teammate token must not be captured');
+  assert.equal(mNoCap.state.currentPlayerIndex, 1, 'landing on teammate does not grant capture bonus roll');
+
+  // Red finishes its 1 required token -> game continues because Yellow has not finished yet
+  const assistState = createGame(fourPlayers, 'team-assist-test', undefined, {
+    teamMode: true,
+    tokensToWin: 1,
+  });
+  assistState.players[0].tokens[0].progress = 55; // Red 1 step from home
+  assistState.players[2].tokens[0].progress = 54; // Yellow 2 steps from home
+
+  const rRedFinish = rollDice(assistState, 'p-red', 1);
+  const mRedFinish = moveToken(rRedFinish.state, 'p-red', assistState.players[0].tokens[0].id);
+  assert.equal(mRedFinish.state.phase, 'awaiting_roll', 'game continues until both teammates finish');
+  assert.equal(mRedFinish.state.players[0].finishRank, 1, 'Red is marked finished');
+  assert.equal(mRedFinish.state.currentPlayerIndex, 0, 'Red gets bonus roll on finish and now assists Yellow');
+
+  // Red rolls 2 on bonus turn -> legal moves are Yellow's tokens!
+  const rAssist = rollDice(mRedFinish.state, 'p-red', 2);
+  const assistLegal = getLegalTokenIds(rAssist.state, 'p-red', 2);
+  assert.deepEqual(assistLegal, [assistState.players[2].tokens[0].id], 'finished player controls partner tokens');
+
+  // Red moves Yellow's token to finish -> Team 1 wins!
+  const mTeamWin = moveToken(rAssist.state, 'p-red', assistState.players[2].tokens[0].id);
+  assert.equal(mTeamWin.state.phase, 'finished', 'team wins when both teammates finish');
+  assert.equal(mTeamWin.state.winnerTeamId, 1);
+  assert.equal(mTeamWin.state.winnerId, 'p-red');
+  assert.equal(mTeamWin.state.players[2].finishRank, 1);
+}
+
+{
   for (let index = 0; index < 100; index += 1) {
     const value = rollSecureDice();
     assert.ok(Number.isInteger(value) && value >= 1 && value <= 6);

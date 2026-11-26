@@ -12,15 +12,27 @@ export const toHistoryRecord = (room: RoomDocument) => {
     }
     const completedAt = new Date(room.updatedAt);
     const startedAt = new Date(room.startedAt);
+    const teamMode = Boolean(room.game.teamMode);
+    const winnerTeamId = room.game.winnerTeamId ?? null;
+    const winnerIds = teamMode && winnerTeamId
+        ? room.game.players
+            .filter((p) => p.teamId === winnerTeamId && p.finishRank !== 99)
+            .map((p) => p.id)
+        : [room.game.winnerId];
     return {
         roomId: room.id,
         ownerId: room.ownerId,
-        players: room.players.map(({ id, name, color }) => ({
+        players: room.game.players.map(({ id, name, color, teamId }) => ({
             userId: id,
             name,
             color,
+            ...(teamId !== undefined ? { teamId } : {}),
         })),
         winnerId: room.game.winnerId,
+        winnerIds,
+        winnerTeamId,
+        teamMode,
+        tokensToWin: room.game.tokensToWin ?? 4,
         startedAt,
         completedAt,
         durationMs: Math.max(0, completedAt.getTime() - startedAt.getTime()),
@@ -58,14 +70,22 @@ export const flushPendingMatchHistory = async (): Promise<void> => {
             const record = JSON.parse(raw) as {
                 roomId: string;
                 ownerId: string;
-                players: Array<{ userId: string; name: string; color: PlayerColor }>;
+                players: Array<{ userId: string; name: string; color: PlayerColor; teamId?: 1 | 2 }>;
                 winnerId: string;
+                winnerIds?: string[];
+                winnerTeamId?: 1 | 2 | null;
+                teamMode?: boolean;
+                tokensToWin?: 1 | 4;
                 startedAt: string;
                 completedAt: string;
                 durationMs: number;
             };
             await writeHistory({
                 ...record,
+                winnerIds: record.winnerIds ?? [record.winnerId],
+                winnerTeamId: record.winnerTeamId ?? null,
+                teamMode: Boolean(record.teamMode),
+                tokensToWin: record.tokensToWin ?? 4,
                 startedAt: new Date(record.startedAt),
                 completedAt: new Date(record.completedAt),
             });
@@ -109,7 +129,7 @@ export const getUserMatchHistory = async (userId: string, page: number, limit: n
 export const getUserMatchStats = async (userId: string) => {
     const [games, wins] = await Promise.all([
         MatchHistory.countDocuments({ 'players.userId': userId }),
-        MatchHistory.countDocuments({ winnerId: userId }),
+        MatchHistory.countDocuments({ $or: [{ winnerId: userId }, { winnerIds: userId }] }),
     ]);
     return {
         gamesPlayed: games,

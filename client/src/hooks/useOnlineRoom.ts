@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { realtimeClient } from '../api/realtime.js';
-import { getServerNowMs, roomsApi } from '../api/rooms.js';
+import { getServerNowMs, roomsApi, type CreateRoomOptions } from '../api/rooms.js';
 import type {
   IUser,
   PlayerColor,
@@ -215,12 +215,12 @@ export function useOnlineRoom({
     return () => window.clearInterval(id);
   }, [screen, room?.game?.turnExpiresAt]);
 
-  const handleOnlineCreate = useCallback(async (maxPlayers: number) => {
+  const handleOnlineCreate = useCallback(async (options: CreateRoomOptions) => {
     const gen = onlineSessionGenRef.current;
     setOnlineBusy(true);
     setOnlineError('');
     try {
-      const created = await roomsApi.createRoom({ maxPlayers, isPrivate: true });
+      const created = await roomsApi.createRoom({ ...options, isPrivate: true });
       if (onlineSessionGenRef.current !== gen) return;
       activeRoomIdRef.current = created.id;
       saveActiveRoomId(created.id);

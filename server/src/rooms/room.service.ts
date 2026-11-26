@@ -12,7 +12,7 @@ import {
 } from '../game/game.engine.js';
 import { persistCompletedMatch, toHistoryRecord } from '../matches/match-history.service.js';
 import User from '../auth/auth.model.js';
-import type { GameState, PlayerColor, PlayerInput } from '../game/game.types.js';
+import type { GameState, PlayerColor, PlayerInput, TokensToWin } from '../game/game.types.js';
 
 const ROOM_PREFIX = 'dicey:room:';
 const ROOM_CODE_PREFIX = 'dicey:room-code:';
@@ -31,6 +31,8 @@ export interface RoomDocument {
     status: 'waiting' | 'playing' | 'finished';
     maxPlayers: number;
     isPrivate: boolean;
+    teamMode?: boolean;
+    tokensToWin?: TokensToWin;
     players: RoomPlayer[];
     game: GameState | null;
     startedAt?: string;
@@ -140,11 +142,19 @@ const assertMember = (room: RoomDocument, userId: string): void => {
 export class RoomService {
     public async createRoom(
         user: { userId: string; email: string },
-        options: { maxPlayers?: number; isPrivate?: boolean } = {},
+        options: { maxPlayers?: number; isPrivate?: boolean; teamMode?: boolean; tokensToWin?: TokensToWin } = {},
     ): Promise<RoomDocument> {
+        const teamMode = Boolean(options.teamMode);
+        const tokensToWin: TokensToWin = options.tokensToWin ?? 4;
         const maxPlayers = options.maxPlayers ?? 4;
         if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 4) {
             throw new AppError('maxPlayers must be between 2 and 4.', 400, 'INVALID_ROOM_SIZE');
+        }
+        if (teamMode && maxPlayers !== 4) {
+            throw new AppError('Team mode requires 4 players.', 400, 'INVALID_TEAM_MODE');
+        }
+        if (tokensToWin !== 1 && tokensToWin !== 4) {
+            throw new AppError('tokensToWin must be 1 or 4.', 400, 'INVALID_WIN_MODE');
         }
 
         const playerName = await resolvePlayerName(user.userId);
@@ -159,6 +169,8 @@ export class RoomService {
                 status: 'waiting',
                 maxPlayers,
                 isPrivate: options.isPrivate ?? true,
+                teamMode,
+                tokensToWin,
                 players: [makePlayer(user.userId, playerName, ROOM_COLORS[0])],
                 game: null,
                 revision: 1,
@@ -228,10 +240,21 @@ export class RoomService {
         const room = await getRoom(roomId);
         if (room.ownerId !== userId) throw new ForbiddenError('Only the room owner can start the game.');
         if (room.status !== 'waiting') throw new ConflictError('Room has already started.');
+        if (room.teamMode && room.players.length !== 4) {
+            throw new ConflictError('Team mode requires exactly 4 players.');
+        }
         if (room.players.length < 2) throw new ConflictError('At least two players are required.');
 
         const expectedRevision = room.revision;
-        room.game = createGame(room.players.map(({ id, name, color }) => ({ id, name, color })));
+        room.game = createGame(
+            room.players.map(({ id, name, color }) => ({ id, name, color })),
+            undefined,
+            undefined,
+            {
+                teamMode: Boolean(room.teamMode),
+                tokensToWin: room.tokensToWin ?? 4,
+            },
+        );
         room.status = 'playing';
         room.startedAt = new Date().toISOString();
         room.revision += 1;
@@ -351,8 +374,8 @@ export class RoomService {
 
         if (room.status === 'playing' && room.game) {
             const gamePlayer = room.game.players.find((p) => p.id === userId);
-            // Already-finished or already-forfeited players can leave cleanly without re-forfeiting
-            if (!gamePlayer || gamePlayer.finishRank !== null) {
+            // Already-forfeited (or solo-finished) players can leave cleanly without re-forfeiting
+            if (!gamePlayer || gamePlayer.finishRank === 99 || (!room.game.teamMode && gamePlayer.finishRank !== null)) {
                 return room;
             }
             const expectedRevision = room.revision;

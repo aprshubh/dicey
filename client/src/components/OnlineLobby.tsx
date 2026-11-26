@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import type { IUser, RealtimeConnectionStatus, RoomDocument } from '../types.js';
+import type { CreateRoomOptions } from '../api/rooms.js';
+import { teamForColor } from '../engine/offlineLudo.js';
+import type { IUser, RealtimeConnectionStatus, RoomDocument, TokensToWin } from '../types.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
 interface OnlineLobbyProps {
@@ -9,7 +11,7 @@ interface OnlineLobbyProps {
   error: string;
   connectionStatus?: RealtimeConnectionStatus;
   onReconnect?: () => void;
-  onCreateRoom: (maxPlayers: number) => void;
+  onCreateRoom: (options: CreateRoomOptions) => void;
   onJoinRoom: (code: string) => void;
   onStartRoom: () => void;
   onLeaveRoom: () => void;
@@ -35,6 +37,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 }) => {
   const [tab, setTab] = useState<'create' | 'join'>('create');
   const [seats, setSeats] = useState<2 | 3 | 4>(4);
+  const [teamMode, setTeamMode] = useState<boolean>(false);
+  const [tokensToWin, setTokensToWin] = useState<TokensToWin>(4);
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -104,24 +108,85 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
             {tab === 'create' ? (
               <div className="online-panel-body">
-                <p className="setup-label">Select Players</p>
-                <div className="count-pills">
-                  {([2, 3, 4] as const).map((n) => (
+                <div>
+                  <p className="setup-label">Match Format</p>
+                  <div className="count-pills count-pills-2">
                     <button
-                      key={n}
                       type="button"
-                      className={`count-pill ${seats === n ? 'selected' : ''}`}
-                      onClick={() => setSeats(n)}
+                      className={`count-pill ${!teamMode ? 'selected' : ''}`}
+                      aria-pressed={!teamMode}
+                      onClick={() => setTeamMode(false)}
                     >
-                      {n}P
+                      Solo
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      className={`count-pill ${teamMode ? 'selected' : ''}`}
+                      aria-pressed={teamMode}
+                      onClick={() => {
+                        setTeamMode(true);
+                        setSeats(4);
+                      }}
+                    >
+                      2v2 Teams
+                    </button>
+                  </div>
+                  {teamMode && (
+                    <p className="team-hint">Red+Yellow vs Green+Blue (4 players)</p>
+                  )}
                 </div>
+
+                <div>
+                  <p className="setup-label">Win Rule</p>
+                  <div className="count-pills count-pills-2">
+                    <button
+                      type="button"
+                      className={`count-pill ${tokensToWin === 4 ? 'selected' : ''}`}
+                      aria-pressed={tokensToWin === 4}
+                      onClick={() => setTokensToWin(4)}
+                    >
+                      4 Gotis (Classic)
+                    </button>
+                    <button
+                      type="button"
+                      className={`count-pill ${tokensToWin === 1 ? 'selected' : ''}`}
+                      aria-pressed={tokensToWin === 1}
+                      onClick={() => setTokensToWin(1)}
+                    >
+                      1 Goti (Quick)
+                    </button>
+                  </div>
+                </div>
+
+                {!teamMode && (
+                  <div>
+                    <p className="setup-label">Select Players</p>
+                    <div className="count-pills">
+                      {([2, 3, 4] as const).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`count-pill ${seats === n ? 'selected' : ''}`}
+                          onClick={() => setSeats(n)}
+                        >
+                          {n}P
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className="btn-gold btn-full"
                   disabled={busy}
-                  onClick={() => onCreateRoom(seats)}
+                  onClick={() =>
+                    onCreateRoom({
+                      maxPlayers: teamMode ? 4 : seats,
+                      teamMode,
+                      tokensToWin,
+                    })
+                  }
                 >
                   {busy ? 'Creating…' : 'Create Private Room'}
                 </button>
@@ -191,9 +256,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               <span className="copy-hint">{copied ? 'Copied!' : 'Tap to copy'}</span>
             </button>
 
+            <div className="mode-badges">
+              <span className="mode-badge">
+                {room.teamMode ? '2v2 TEAMS' : `SOLO · ${room.maxPlayers}P`}
+              </span>
+              <span className="mode-badge">
+                {room.tokensToWin === 1 ? '1 GOTI QUICK' : '4 GOTIS CLASSIC'}
+              </span>
+            </div>
+
             <div className="waiting-seats">
               {Array.from({ length: room.maxPlayers }, (_, idx) => {
                 const p = room.players[idx];
+                const slotColors: Array<'red' | 'green' | 'yellow' | 'blue'> = ['red', 'green', 'yellow', 'blue'];
+                const seatColor = p?.color ?? slotColors[idx];
+                const teamId = room.teamMode && seatColor ? teamForColor(seatColor) : null;
                 return (
                   <div key={idx} className={`waiting-seat ${p ? 'filled' : ''}`}>
                     <span
@@ -203,6 +280,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       }}
                     />
                     <span className="seat-name">{p ? p.name : 'Waiting…'}</span>
+                    {teamId && (
+                      <span className={`team-badge team-badge-${teamId}`}>
+                        {teamId === 1 ? 'TEAM A' : 'TEAM B'}
+                      </span>
+                    )}
                     {p && p.id === room.ownerId && <span className="host-tag">HOST</span>}
                   </div>
                 );
@@ -213,14 +295,16 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               <button
                 type="button"
                 className="btn-gold btn-full"
-                disabled={busy || room.players.length < 2}
+                disabled={busy || (room.teamMode ? room.players.length !== 4 : room.players.length < 2)}
                 onClick={onStartRoom}
               >
-                {room.players.length < 2
-                  ? 'Waiting for 1+ player…'
-                  : busy
-                    ? 'Starting…'
-                    : 'Start Match'}
+                {room.teamMode && room.players.length < 4
+                  ? `Waiting for ${4 - room.players.length} more…`
+                  : room.players.length < 2
+                    ? 'Waiting for 1+ player…'
+                    : busy
+                      ? 'Starting…'
+                      : 'Start Match'}
               </button>
             ) : (
               <p className="waiting-host-note">Waiting for host to start…</p>

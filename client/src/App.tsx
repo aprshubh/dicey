@@ -262,7 +262,7 @@ function App() {
           error={onlineError}
           connectionStatus={connectionStatus}
           onReconnect={() => realtimeClient.reconnectNow()}
-          onCreateRoom={(seats) => void handleOnlineCreate(seats)}
+          onCreateRoom={(options) => void handleOnlineCreate(options)}
           onJoinRoom={(code) => void handleOnlineJoin(code)}
           onStartRoom={() => void handleOnlineStart()}
           onLeaveRoom={() => void handleOnlineLeave()}

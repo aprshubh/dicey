@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { OfflineSetupConfig } from '../engine/offlineLudo.js';
-import type { OfflineMode, PlayerColor } from '../types.js';
+import type { OfflineMode, PlayerColor, TokensToWin } from '../types.js';
 import { soundFx } from '../utils/sound.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
@@ -23,6 +23,8 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
   const setupHeadingId = useId();
   const [setupMode, setSetupMode] = useState<OfflineMode>(initialMode);
   const [setupCount, setSetupCount] = useState<2 | 3 | 4>(2);
+  const [setupTeamMode, setSetupTeamMode] = useState<boolean>(false);
+  const [setupTokensToWin, setSetupTokensToWin] = useState<TokensToWin>(4);
   const [setupColor, setSetupColor] = useState<PlayerColor>('red');
   const [setupNames, setSetupNames] = useState<string[]>([
     'Player 1',
@@ -37,6 +39,8 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
     if (open) {
       setSetupMode(initialMode);
       setSetupCount(2);
+      setSetupTeamMode(false);
+      setSetupTokensToWin(4);
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -106,30 +110,96 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
           setupDialogRef.current?.close();
           onStartMatch({
             mode: setupMode,
-            playerCount: setupCount,
+            playerCount: setupTeamMode ? 4 : setupCount,
             humanColor: setupColor,
             playerNames: setupNames,
+            teamMode: setupTeamMode,
+            tokensToWin: setupTokensToWin,
           });
         }}
       >
         <div>
-          <p className="setup-label">Players</p>
-          <div className="count-pills">
-            {([2, 3, 4] as const).map((n) => (
-              <button
-                key={n}
-                type="button"
-                className={`count-pill ${setupCount === n ? 'selected' : ''}`}
-                onClick={() => {
-                  soundFx.click();
-                  setSetupCount(n);
-                }}
-              >
-                {n} Players
-              </button>
-            ))}
+          <p className="setup-label">Match Format</p>
+          <div className="count-pills count-pills-2">
+            <button
+              type="button"
+              className={`count-pill ${!setupTeamMode ? 'selected' : ''}`}
+              aria-pressed={!setupTeamMode}
+              onClick={() => {
+                soundFx.click();
+                setSetupTeamMode(false);
+              }}
+            >
+              Solo
+            </button>
+            <button
+              type="button"
+              className={`count-pill ${setupTeamMode ? 'selected' : ''}`}
+              aria-pressed={setupTeamMode}
+              onClick={() => {
+                soundFx.click();
+                setSetupTeamMode(true);
+                setSetupCount(4);
+              }}
+            >
+              2v2 Teams
+            </button>
+          </div>
+          {setupTeamMode && (
+            <p className="team-hint">
+              Opposite corners team up (Red+Yellow vs Green+Blue)
+            </p>
+          )}
+        </div>
+
+        <div>
+          <p className="setup-label">Win Rule</p>
+          <div className="count-pills count-pills-2">
+            <button
+              type="button"
+              className={`count-pill ${setupTokensToWin === 4 ? 'selected' : ''}`}
+              aria-pressed={setupTokensToWin === 4}
+              onClick={() => {
+                soundFx.click();
+                setSetupTokensToWin(4);
+              }}
+            >
+              4 Gotis (Classic)
+            </button>
+            <button
+              type="button"
+              className={`count-pill ${setupTokensToWin === 1 ? 'selected' : ''}`}
+              aria-pressed={setupTokensToWin === 1}
+              onClick={() => {
+                soundFx.click();
+                setSetupTokensToWin(1);
+              }}
+            >
+              1 Goti (Quick)
+            </button>
           </div>
         </div>
+
+        {!setupTeamMode && (
+          <div>
+            <p className="setup-label">Players</p>
+            <div className="count-pills">
+              {([2, 3, 4] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={`count-pill ${setupCount === n ? 'selected' : ''}`}
+                  onClick={() => {
+                    soundFx.click();
+                    setSetupCount(n);
+                  }}
+                >
+                  {n} Players
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {setupMode === 'vs-computer' ? (
           <div>

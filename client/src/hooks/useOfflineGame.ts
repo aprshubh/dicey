@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   chooseBotMove,
   createOfflineGame,
+  getControllablePlayer,
   getOfflineLegalTokenIds,
   moveOfflineToken,
   rollOfflineDice,
@@ -165,7 +166,8 @@ export function useOfflineGame({
     // For human players: if only 1 legal move (or all legal tokens are in the yard on a 6), auto-move smoothly
     if (offlineGame.phase === 'awaiting_move' && offlineGame.diceValue !== null) {
       const legalIds = getOfflineLegalTokenIds(offlineGame, offlineGame.diceValue);
-      const legalTokens = current.tokens.filter((t) => legalIds.includes(t.id));
+      const controllable = getControllablePlayer(offlineGame, current);
+      const legalTokens = (controllable?.tokens ?? []).filter((t) => legalIds.includes(t.id));
       const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
       if (legalIds.length === 1 || allInYard) {
         const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 520);

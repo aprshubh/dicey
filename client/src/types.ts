@@ -2,6 +2,9 @@ export type PlayerColor = 'red' | 'green' | 'yellow' | 'blue';
 
 export type OfflineMode = 'vs-computer' | 'pass-and-play';
 
+export type TeamId = 1 | 2;
+export type TokensToWin = 1 | 4;
+
 export interface IUser {
   id: string;
   name: string;
@@ -23,6 +26,7 @@ export interface GamePlayer {
   id: string;
   name: string;
   color: PlayerColor;
+  teamId?: TeamId;
   tokens: GameToken[];
   finishRank: number | null;
   isBot?: boolean;
@@ -44,6 +48,9 @@ export interface GameState {
   lastRoll?: LastDiceRoll | null;
   consecutiveSixes: number;
   winnerId: string | null;
+  winnerTeamId?: TeamId | null;
+  teamMode?: boolean;
+  tokensToWin?: TokensToWin;
   revision: number;
   turnExpiresAt?: string | null;
 }
@@ -62,6 +69,8 @@ export interface RoomDocument {
   status: 'waiting' | 'playing' | 'finished';
   maxPlayers: number;
   isPrivate: boolean;
+  teamMode?: boolean;
+  tokensToWin?: TokensToWin;
   players: RoomPlayer[];
   game: GameState | null;
   startedAt?: string;

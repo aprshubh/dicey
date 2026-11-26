@@ -210,3 +210,73 @@ test('Finding 5: rollOfflineDice ignores invalid phase, finished games, and out-
   assert.equal(duplicateRoll.rolledValue, 0);
   assert.equal(duplicateRoll.state.revision, rolled.state.revision);
 });
+
+test('Quick mode (1 goti win) finishes immediately on first token home', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+    tokensToWin: 1,
+  });
+  assert.equal(game.tokensToWin, 1);
+  game.players[0].tokens[0].progress = OFFLINE_FINISH_PROGRESS - 2;
+
+  const rolled = rollOfflineDice(game, 2);
+  const moved = moveOfflineToken(rolled.state, game.players[0].tokens[0].id);
+  assert.equal(moved.state.phase, 'finished');
+  assert.equal(moved.state.winnerId, game.players[0].id);
+  assert.equal(moved.winner?.id, game.players[0].id);
+});
+
+test('2v2 Team mode protects teammates, supports partner assist, and awards team victory', () => {
+  const game = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 4,
+    humanColor: 'red',
+    playerNames: ['Red', 'Green', 'Yellow', 'Blue'],
+    teamMode: true,
+    tokensToWin: 1,
+  });
+  assert.equal(game.teamMode, true);
+  assert.equal(game.players.length, 4);
+  assert.equal(game.players[0].teamId, 1); // Red
+  assert.equal(game.players[1].teamId, 2); // Green
+  assert.equal(game.players[2].teamId, 1); // Yellow
+  assert.equal(game.players[3].teamId, 2); // Blue
+
+  // Red lands on Yellow at non-safe cell 27 (Red=27, Yellow=1) -> no capture
+  game.players[0].tokens[0].progress = 26;
+  game.players[2].tokens[0].progress = 1;
+  const r1 = rollOfflineDice(game, 1);
+  const m1 = moveOfflineToken(r1.state, game.players[0].tokens[0].id);
+  assert.equal(m1.captured, false);
+  assert.equal(m1.state.players[2].tokens[0].progress, 1);
+
+  // Red finishes its 1 token -> partner assist kicks in on Red's bonus roll
+  const assistGame = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 4,
+    humanColor: 'red',
+    playerNames: ['Red', 'Green', 'Yellow', 'Blue'],
+    teamMode: true,
+    tokensToWin: 1,
+  });
+  assistGame.players[0].tokens[0].progress = OFFLINE_FINISH_PROGRESS - 1;
+  assistGame.players[2].tokens[0].progress = OFFLINE_FINISH_PROGRESS - 2;
+
+  const rFinish = rollOfflineDice(assistGame, 1);
+  const mFinish = moveOfflineToken(rFinish.state, assistGame.players[0].tokens[0].id);
+  assert.equal(mFinish.state.phase, 'awaiting_roll');
+  assert.equal(mFinish.state.players[0].finishRank, 1);
+  assert.equal(mFinish.state.currentPlayerIndex, 0);
+
+  const rAssist = rollOfflineDice(mFinish.state, 2);
+  const legalAssist = getOfflineLegalTokenIds(rAssist.state, 2);
+  assert.deepEqual(legalAssist, [assistGame.players[2].tokens[0].id]);
+
+  const mWin = moveOfflineToken(rAssist.state, assistGame.players[2].tokens[0].id);
+  assert.equal(mWin.state.phase, 'finished');
+  assert.equal(mWin.state.winnerTeamId, 1);
+  assert.equal(mWin.state.players[2].finishRank, 1);
+});

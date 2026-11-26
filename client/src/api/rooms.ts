@@ -1,5 +1,5 @@
 import { request } from './client.ts';
-import type { RoomDocument, UserMatchStats } from '../types.ts';
+import type { RoomDocument, TokensToWin, UserMatchStats } from '../types.ts';
 
 interface RoomResponse {
   success: boolean;
@@ -21,8 +21,15 @@ export const syncServerClock = (serverTime?: string): void => {
 
 export const getServerNowMs = (): number => Date.now() + serverClockOffsetMs;
 
+export interface CreateRoomOptions {
+  maxPlayers?: number;
+  isPrivate?: boolean;
+  teamMode?: boolean;
+  tokensToWin?: TokensToWin;
+}
+
 export const roomsApi = {
-  async createRoom(options: { maxPlayers?: number; isPrivate?: boolean } = {}) {
+  async createRoom(options: CreateRoomOptions = {}) {
     const res = await request<RoomResponse>('/rooms', {
       method: 'POST',
       body: JSON.stringify(options),
