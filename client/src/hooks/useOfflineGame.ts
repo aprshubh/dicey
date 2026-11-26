@@ -109,6 +109,10 @@ export function useOfflineGame({
     const gameSnapshot = offlineGame;
     const expectedGameId = gameSnapshot.id;
     const activePlayer = gameSnapshot.players[gameSnapshot.currentPlayerIndex];
+    const result = rollOfflineDice(gameSnapshot);
+
+    // Publish the target face immediately so the 3D die decelerates straight onto it
+    setLastDiceByColor((prev) => ({ ...prev, [activePlayer.color]: result.rolledValue }));
     setIsOfflineRolling(true);
     soundFx.diceRoll();
 
@@ -119,8 +123,6 @@ export function useOfflineGame({
       offlineRollTimerRef.current = null;
       if (offlineGameIdRef.current !== expectedGameId) return;
 
-      const result = rollOfflineDice(gameSnapshot);
-      setLastDiceByColor((prev) => ({ ...prev, [activePlayer.color]: result.rolledValue }));
       setIsOfflineRolling(false);
 
       if (result.rolledValue === 6 && !result.threeSixesForfeit) {
@@ -137,7 +139,7 @@ export function useOfflineGame({
       }
 
       setOfflineGame(result.state);
-    }, 620);
+    }, 560);
   }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner]);
 
   // Offline Bot turn & Human single-move auto-play

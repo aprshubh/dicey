@@ -190,14 +190,15 @@ export function useOnlineRoom({
     if (opponentRollTimerRef.current !== null) {
       window.clearTimeout(opponentRollTimerRef.current);
     }
+    // Set target face immediately so opponent's 3D cube spins directly onto their rolled value
+    setLastDiceByColor((prev) => ({ ...prev, [roll.color]: roll.value }));
     setOpponentRollingColor(roll.color);
     soundFx.diceRoll();
     opponentRollTimerRef.current = window.setTimeout(() => {
       opponentRollTimerRef.current = null;
       setOpponentRollingColor(null);
-      setLastDiceByColor((prev) => ({ ...prev, [roll.color]: roll.value }));
       if (roll.value === 6) soundFx.six();
-    }, 520);
+    }, 540);
   }, [screen, room?.game?.lastRoll, user, setLastDiceByColor]);
 
   // Online turn countdown (clock-skew-corrected via serverTime — M8)
@@ -328,13 +329,17 @@ export function useOnlineRoom({
     setOnlineBusy(true);
     soundFx.diceRoll();
     try {
-      // Ensure a crisp visible dice tumble (~600ms) even on fast connections
-      const [updated] = await Promise.all([
-        roomsApi.rollDice(targetRoomId, currentRoom.revision),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
-      ]);
+      // Feed the rolled value to the 3D die as soon as the server responds,
+      // while letting the roll deceleration finish cleanly (~560ms total)
+      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 560));
+      const updated = await roomsApi.rollDice(targetRoomId, currentRoom.revision);
       if (activeRoomIdRef.current !== targetRoomId) return;
       const rolled = updated.game?.lastRoll?.value ?? updated.game?.diceValue ?? null;
+      if (rolled && active) {
+        setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
+      }
+      await minRollDelay;
+      if (activeRoomIdRef.current !== targetRoomId) return;
       if (updated.game?.lastRoll?.rollId) {
         lastSeenRollIdRef.current = Math.max(
           lastSeenRollIdRef.current,
@@ -342,7 +347,6 @@ export function useOnlineRoom({
         );
       }
       if (rolled && active) {
-        setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
         const threeSixes =
           rolled === 6 &&
           prevConsecutiveSixes >= 2 &&

@@ -1,11 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import type { OfflineSetupConfig } from '../engine/offlineLudo.js';
+import { Modal } from '../motion/index.js';
 import type { OfflineMode, PlayerColor, TokensToWin } from '../types.js';
-import {
-  attachDialogDismissHandlers,
-  closeTopLayer,
-  openTopLayer,
-} from '../utils/dialogMotion.js';
 import { soundFx } from '../utils/sound.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
@@ -24,7 +20,6 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
   onClose,
   onStartMatch,
 }) => {
-  const setupDialogRef = useRef<HTMLDialogElement | null>(null);
   const setupHeadingId = useId();
   const [setupMode, setSetupMode] = useState<OfflineMode>(initialMode);
   const [setupCount, setSetupCount] = useState<2 | 3 | 4>(2);
@@ -39,33 +34,16 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
   ]);
 
   useEffect(() => {
-    const dialog = setupDialogRef.current;
-    if (!dialog) return;
     if (open) {
       setSetupMode(initialMode);
       setSetupCount(2);
       setSetupTeamMode(false);
       setSetupTokensToWin(4);
-      openTopLayer(dialog);
-    } else {
-      void closeTopLayer(dialog);
     }
   }, [open, initialMode]);
 
-  // Smooth dismiss & light-dismiss fallback
-  useEffect(() => {
-    const dialog = setupDialogRef.current;
-    if (!dialog) return;
-    return attachDialogDismissHandlers(dialog, onClose);
-  }, [onClose]);
-
   return (
-    <dialog
-      ref={setupDialogRef}
-      className="game-dialog setup-dialog"
-      aria-labelledby={setupHeadingId}
-      {...({ closedby: 'any' } as Record<string, string>)}
-    >
+    <Modal open={open} onClose={onClose} labelledBy={setupHeadingId} className="setup-dialog">
       <div className="dialog-head">
         <h2 id={setupHeadingId}>
           {setupMode === 'vs-computer' ? 'Play vs Computer' : 'Pass & Play'}
@@ -73,7 +51,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
         <button
           type="button"
           className="icon-close-btn"
-          onClick={() => setupDialogRef.current && void closeTopLayer(setupDialogRef.current)}
+          onClick={onClose}
           aria-label="Close"
         >
           ✕
@@ -84,7 +62,6 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
         className="setup-form"
         onSubmit={(e) => {
           e.preventDefault();
-          setupDialogRef.current?.close();
           onStartMatch({
             mode: setupMode,
             playerCount: setupTeamMode ? 4 : setupCount,
@@ -225,6 +202,6 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
           PLAY NOW
         </button>
       </form>
-    </dialog>
+    </Modal>
   );
 };

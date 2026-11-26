@@ -19,28 +19,12 @@
   --shadow-lg: 6px 6px 0 var(--ink);
   --target-size: 38px;
   --board-size: min(calc(100vw - 20px), calc(100dvh - 210px), 530px);
-  /* Motion tokens: physics-based spring curves + crisp deceleration */
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --die-size: 36px;
+  --die-half: 18px;
+  /* Restrained, damped motion curves (zero overshoot on standard controls) */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
   --ease-in-out-smooth: cubic-bezier(0.32, 0.08, 0.24, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  --ease-spring: linear(
-    0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%,
-    1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
-    1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%,
-    0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
-  );
-  --ease-spring-snappy: linear(
-    0, 0.012, 0.049 2.3%, 0.193 4.9%, 0.768 12.6%, 0.955 16.2%,
-    1.031, 1.069 21.8%, 1.075 24.4%, 1.067 27.6%, 1.017 36.2%,
-    0.996 42.4%, 0.992 48.2%, 1.001 64.5%, 1
-  );
-}
-
-@supports not (animation-timing-function: linear(0, 1)) {
-  :root {
-    --ease-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
-    --ease-spring-snappy: cubic-bezier(0.34, 1.36, 0.64, 1);
-  }
 }
 
 @media (pointer: coarse) {
@@ -173,33 +157,16 @@ input:focus-visible,
   letter-spacing: 0.02em;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: background-color 0.15s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.15s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
 .top-pill-btn:hover {
   background: var(--surface-tint);
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .top-pill-btn:hover {
-    transform: translate(-1px, -1px);
-    box-shadow: 3.5px 3.5px 0 var(--ink);
-  }
-}
-
 .top-pill-btn:active {
+  transform: translate(2px, 2px);
   box-shadow: 0.5px 0.5px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(2px, 2px) scale(0.98);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
 }
 
 .top-pill-muted {
@@ -226,33 +193,16 @@ input:focus-visible,
   color: var(--ink);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: background-color 0.15s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.15s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
 .icon-pill-btn:hover {
   background: var(--lime);
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .icon-pill-btn:hover {
-    transform: translate(-1px, -1px) rotate(-4deg);
-    box-shadow: 3.5px 3.5px 0 var(--ink);
-  }
-}
-
 .icon-pill-btn:active {
+  transform: translate(2px, 2px);
   box-shadow: 0.5px 0.5px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(2px, 2px) scale(0.95);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
 }
 
 /* =========================================
@@ -269,7 +219,7 @@ input:focus-visible,
   margin-block: auto 0;
   padding-block: 0.5rem;
   @media (prefers-reduced-motion: no-preference) {
-    animation: stage-enter 0.36s var(--ease-out-expo) both;
+    animation: stage-enter 0.26s var(--ease-out) both;
   }
 }
 
@@ -292,15 +242,6 @@ input:focus-visible,
   gap: 5px;
   flex: none;
   transform: rotate(-3deg);
-  @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.34s var(--ease-spring-snappy);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .brand-lockup:hover .brand-emblem {
-    transform: rotate(3deg) scale(1.05);
-  }
 }
 
 .emblem-q {
@@ -382,11 +323,9 @@ input:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease;
   @media (prefers-reduced-motion: no-preference) {
-    animation: stage-enter 0.38s var(--ease-out-expo) 0.05s both;
-    transition:
-      transform 0.3s var(--ease-spring-snappy),
-      box-shadow 0.22s var(--ease-out-expo);
+    animation: stage-enter 0.28s var(--ease-out) 0.04s both;
   }
 }
 
@@ -396,23 +335,14 @@ input:focus-visible,
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .bento-hero:hover:not(:disabled) {
-    transform: translate(-1.5px, -2px);
-    box-shadow: 6.5px 7px 0 var(--ink);
-  }
-
   .bento-hero:hover:not(:disabled) .mode-arrow {
-    transform: translate(3px, -3px);
+    transform: translate(2.5px, -2.5px);
   }
 }
 
 .bento-hero:active:not(:disabled) {
-  box-shadow: 1.5px 1.5px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(3.5px, 3.5px) scale(0.988);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--ink);
 }
 
 .bento-hero-top {
@@ -443,9 +373,7 @@ input:focus-visible,
 }
 
 .mode-arrow {
-  @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.28s var(--ease-spring-snappy);
-  }
+  transition: transform 0.16s var(--ease-out);
 }
 
 .bento-hero-copy {
@@ -472,7 +400,7 @@ input:focus-visible,
   grid-template-columns: 1fr 1fr;
   gap: 0.85rem;
   @media (prefers-reduced-motion: no-preference) {
-    animation: stage-enter 0.38s var(--ease-out-expo) 0.1s both;
+    animation: stage-enter 0.28s var(--ease-out) 0.08s both;
   }
 }
 
@@ -487,31 +415,12 @@ input:focus-visible,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.3s var(--ease-spring-snappy),
-      box-shadow 0.22s var(--ease-out-expo);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .bento-tile:hover {
-    transform: translate(-1.5px, -2px);
-    box-shadow: 5.5px 6px 0 var(--ink);
-  }
-
-  .bento-tile:hover .mode-icon {
-    transform: scale(1.08) rotate(-4deg);
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease;
 }
 
 .bento-tile:active {
-  box-shadow: 1px 1px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(3px, 3px) scale(0.985);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
+  transform: translate(2.5px, 2.5px);
+  box-shadow: 1.5px 1.5px 0 var(--ink);
 }
 
 .mode-computer {
@@ -533,9 +442,6 @@ input:focus-visible,
   display: grid;
   place-items: center;
   flex: none;
-  @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.3s var(--ease-spring-snappy);
-  }
 }
 
 .bento-tile-copy {
@@ -591,13 +497,7 @@ input:focus-visible,
   border: 2px solid var(--ink);
   box-shadow: 3px 3px 0 var(--ink);
   min-block-size: 58px;
-  transition: background-color 0.2s ease, box-shadow 0.2s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.32s var(--ease-spring-snappy),
-      background-color 0.2s ease,
-      box-shadow 0.22s var(--ease-out-expo);
-  }
+  transition: transform 0.2s var(--ease-out), background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .player-tray-empty {
@@ -612,10 +512,7 @@ input:focus-visible,
 
 .tray-active {
   background: var(--surface-active);
-  box-shadow: 4px 5px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translateY(-2px);
-  }
+  box-shadow: 4px 4px 0 var(--ink);
 }
 
 .tray-info {
@@ -688,23 +585,16 @@ input:focus-visible,
   border-radius: 50%;
   border: 1.8px solid var(--ink);
   background: transparent;
-  transition: background-color 0.2s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      background-color 0.2s ease,
-      transform 0.34s var(--ease-spring-snappy);
-  }
+  transition: background-color 0.2s ease, transform 0.22s var(--ease-out);
 }
 
 .home-dot.filled {
   background: var(--dot-color);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: scale(1.15);
-  }
+  transform: scale(1.12);
 }
 
 /* =========================================
-   TACTILE NEO-BRUTALIST DICE
+   TRUE 3D NEO-BRUTALIST DICE CUBE
    ========================================= */
 .dice-tray-btn {
   flex: none;
@@ -717,13 +607,7 @@ input:focus-visible,
   place-items: center;
   padding: 3px;
   cursor: default;
-  transition: background-color 0.18s ease, box-shadow 0.18s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.18s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.18s ease;
 }
 
 .dice-tray-btn.is-active {
@@ -736,27 +620,55 @@ input:focus-visible,
   box-shadow: 2.5px 2.5px 0 var(--ink);
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .dice-tray-btn.can-roll:hover {
-    transform: translate(-1px, -1px);
-    box-shadow: 3.5px 3.5px 0 var(--ink);
-  }
-}
-
 .dice-tray-btn.can-roll:active {
+  transform: translate(2px, 2px);
   box-shadow: 0.5px 0.5px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(2px, 2px) scale(0.95);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
 }
 
-.dice-cube {
+.dice-scene {
   display: block;
-  inline-size: 38px;
-  block-size: 38px;
-  transform-origin: center;
+  inline-size: var(--die-size);
+  block-size: var(--die-size);
+  perspective: 220px;
+}
+
+.dice-cube-3d {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+}
+
+.dice-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.dice-face-1 {
+  transform: rotateY(0deg) translateZ(var(--die-half));
+}
+
+.dice-face-2 {
+  transform: rotateY(90deg) translateZ(var(--die-half));
+}
+
+.dice-face-3 {
+  transform: rotateX(90deg) translateZ(var(--die-half));
+}
+
+.dice-face-4 {
+  transform: rotateX(-90deg) translateZ(var(--die-half));
+}
+
+.dice-face-5 {
+  transform: rotateY(-90deg) translateZ(var(--die-half));
+}
+
+.dice-face-6 {
+  transform: rotateY(180deg) translateZ(var(--die-half));
 }
 
 .dice-svg {
@@ -765,83 +677,20 @@ input:focus-visible,
   block-size: 100%;
 }
 
-/* Pulse the inner cube so button :active press never fights the animation */
-.dice-tray-btn.can-roll:not(:active) .dice-cube {
+/* Subtle ready cue on the inner scene so button :active press stays crisp */
+.dice-tray-btn.can-roll:not(:active) .dice-scene {
   @media (prefers-reduced-motion: no-preference) {
-    animation: dice-ready-pulse 1.35s ease-in-out infinite;
-  }
-}
-
-.dice-tray-btn.is-rolling .dice-cube {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: dice-tumble 0.44s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
-  }
-}
-
-.dice-tray-btn.is-settled .dice-cube {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: dice-land-settle 0.3s var(--ease-out-expo);
-  }
-}
-
-.dice-tray-btn.is-six .dice-cube {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: dice-six-pop 0.36s var(--ease-spring-snappy);
+    animation: dice-ready-pulse 1.5s ease-in-out infinite;
   }
 }
 
 @keyframes dice-ready-pulse {
   0%,
   100% {
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
   50% {
-    transform: scale(1.06) rotate(-2deg);
-  }
-}
-
-@keyframes dice-tumble {
-  0% {
-    transform: translateY(0) rotate(0deg) scale(1, 1);
-  }
-  18% {
-    transform: translateY(2px) rotate(-14deg) scale(1.08, 0.92);
-  }
-  48% {
-    transform: translateY(-5px) rotate(16deg) scale(0.92, 1.1);
-  }
-  76% {
-    transform: translateY(-2px) rotate(-12deg) scale(1.05, 0.96);
-  }
-  100% {
-    transform: translateY(0) rotate(0deg) scale(1, 1);
-  }
-}
-
-@keyframes dice-land-settle {
-  0% {
-    transform: scale(1.12, 0.88) translateY(2px);
-  }
-  45% {
-    transform: scale(0.96, 1.05) translateY(-1.5px);
-  }
-  100% {
-    transform: scale(1, 1) translateY(0);
-  }
-}
-
-@keyframes dice-six-pop {
-  0% {
-    transform: scale(0.84) rotate(-8deg);
-  }
-  42% {
-    transform: scale(1.18, 0.94) rotate(5deg);
-  }
-  70% {
-    transform: scale(0.96, 1.06) rotate(-2deg);
-  }
-  100% {
-    transform: scale(1, 1) rotate(0deg);
+    transform: scale(1.045);
   }
 }
 
@@ -863,7 +712,7 @@ input:focus-visible,
   border: 2.5px solid var(--ink);
   box-shadow: 6px 6px 0 var(--ink);
   @media (prefers-reduced-motion: no-preference) {
-    animation: stage-enter 0.36s var(--ease-out-expo) both;
+    animation: stage-enter 0.28s var(--ease-out) both;
   }
 }
 
@@ -898,14 +747,14 @@ input:focus-visible,
 
 .pawn-group.pawn-captured {
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.34s var(--ease-out-expo);
+    transition: transform 0.34s var(--ease-out);
   }
 }
 
 .pawn-body {
   transform-origin: 0 0;
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.24s var(--ease-spring-snappy);
+    transition: transform 0.16s var(--ease-out);
   }
 }
 
@@ -925,13 +774,13 @@ input:focus-visible,
 
 @keyframes pawn-hop-arc {
   0% {
-    transform: translateY(0) scale(1.06, 0.94);
+    transform: translateY(0) scale(1.05, 0.95);
   }
   42% {
-    transform: translateY(-11px) scale(0.93, 1.09);
+    transform: translateY(-10px) scale(0.94, 1.07);
   }
-  82% {
-    transform: translateY(1px) scale(1.08, 0.92);
+  84% {
+    transform: translateY(0.5px) scale(1.06, 0.94);
   }
   100% {
     transform: translateY(0) scale(1, 1);
@@ -940,16 +789,16 @@ input:focus-visible,
 
 @keyframes pawn-shadow-arc {
   0% {
-    transform: scale(1.04);
-    opacity: 0.3;
+    transform: scale(1.03);
+    opacity: 0.28;
   }
   42% {
-    transform: scale(0.72);
+    transform: scale(0.74);
     opacity: 0.14;
   }
-  85% {
-    transform: scale(1.06);
-    opacity: 0.32;
+  84% {
+    transform: scale(1.04);
+    opacity: 0.3;
   }
   100% {
     transform: scale(1);
@@ -963,14 +812,14 @@ input:focus-visible,
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .pawn-selectable:hover .pawn-body {
-    transform: translateY(-2.5px) scale(1.06);
+    transform: translateY(-2px) scale(1.04);
   }
 }
 
 .pawn-pulse-ring {
   transform-origin: 0 0;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-ring-pulse 1.15s ease-in-out infinite;
+    animation: pawn-ring-pulse 1.2s ease-in-out infinite;
   }
 }
 
@@ -978,19 +827,20 @@ input:focus-visible,
   0%,
   100% {
     transform: scale(0.93);
-    opacity: 0.92;
+    opacity: 0.9;
   }
   50% {
-    transform: scale(1.13);
+    transform: scale(1.12);
     opacity: 0.42;
   }
 }
 
 .event-banner {
   position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
+  margin: auto;
+  inline-size: fit-content;
+  block-size: fit-content;
   padding: 0.48rem 1.15rem;
   border-radius: 999px;
   background: var(--ink);
@@ -1003,51 +853,30 @@ input:focus-visible,
   white-space: nowrap;
   pointer-events: none;
   box-shadow: 4px 4px 0 rgba(17, 17, 20, 0.4);
-  @media (prefers-reduced-motion: no-preference) {
-    animation: banner-pop 0.34s var(--ease-spring-snappy) both;
-  }
-}
-
-.event-banner.is-leaving {
-  opacity: 0;
-  transition: opacity 0.18s ease-in;
-  @media (prefers-reduced-motion: no-preference) {
-    animation: banner-exit 0.2s var(--ease-exit) forwards;
-  }
-}
-
-@keyframes banner-pop {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -34%) scale(0.84);
-  }
-  35% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-}
-
-@keyframes banner-exit {
-  from {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translate(-50%, -62%) scale(0.92);
-  }
 }
 
 /* =========================================
-   MODALS & DIALOGS (NATIVE <dialog>)
+   MODALS & OVERLAYS (REUSABLE MOTION MODAL)
    ========================================= */
-dialog.game-dialog {
-  margin: auto;
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(17, 17, 20, 0.56);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+}
+
+.game-dialog {
   inline-size: min(92vw, 396px);
   max-block-size: 90dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
   border: 2.5px solid var(--ink);
   border-radius: 1.35rem;
   background: var(--bg-canvas);
@@ -1055,75 +884,6 @@ dialog.game-dialog {
   padding: 1.25rem;
   box-shadow: 7px 7px 0 var(--ink);
   overflow-y: auto;
-  opacity: 0;
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.18s;
-  transition-timing-function: ease-in, var(--ease-exit), ease-in, ease-in;
-  transition-behavior: allow-discrete;
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translateY(10px) scale(0.95);
-  }
-}
-
-dialog.game-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-
-dialog.game-dialog::backdrop {
-  background: rgba(17, 17, 20, 0.56);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  overflow: hidden;
-  overscroll-behavior: contain;
-  opacity: 0;
-  transition-property: opacity, display, overlay;
-  transition-duration: 0.18s;
-  transition-timing-function: ease-in;
-  transition-behavior: allow-discrete;
-}
-
-:is(dialog.game-dialog[open]):where(:not([data-closing])) {
-  opacity: 1;
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.2s, 0.36s, 0.36s, 0.36s;
-  transition-timing-function: ease-out, var(--ease-spring), ease-out, ease-out;
-  transition-behavior: allow-discrete;
-
-  @starting-style {
-    opacity: 0;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translateY(0) scale(1);
-
-    @starting-style {
-      transform: translateY(14px) scale(0.93);
-    }
-  }
-
-  &::backdrop {
-    opacity: 1;
-    transition-duration: 0.24s;
-    transition-timing-function: ease-out;
-
-    @starting-style {
-      opacity: 0;
-    }
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  dialog.game-dialog,
-  dialog.game-dialog::backdrop,
-  :is(dialog.game-dialog[open]):where(:not([data-closing])),
-  :is(dialog.game-dialog[open]):where(:not([data-closing]))::backdrop {
-    transition-duration: 0.1s;
-  }
-}
-
-dialog:modal {
   overscroll-behavior: contain;
 }
 
@@ -1153,14 +913,7 @@ dialog:modal {
   font-weight: 700;
   cursor: pointer;
   box-shadow: 2px 2px 0 var(--ink);
-  transition: background-color 0.14s ease, color 0.14s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.14s ease,
-      color 0.14s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
 .icon-close-btn:hover {
@@ -1168,20 +921,9 @@ dialog:modal {
   color: #ffffff;
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .icon-close-btn:hover {
-    transform: translate(-1px, -1px) rotate(90deg);
-    box-shadow: 3px 3px 0 var(--ink);
-  }
-}
-
 .icon-close-btn:active {
+  transform: translate(1.5px, 1.5px);
   box-shadow: 0.5px 0.5px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(1.5px, 1.5px) scale(0.94);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
 }
 
 /* =========================================
@@ -1320,33 +1062,16 @@ dialog:modal {
   text-transform: uppercase;
   cursor: pointer;
   box-shadow: var(--shadow-md);
-  transition: background-color 0.15s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.15s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
 .btn-gold:hover:not(:disabled) {
   background: #d4ff33;
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .btn-gold:hover:not(:disabled) {
-    transform: translate(-1.5px, -1.5px);
-    box-shadow: 5.5px 5.5px 0 var(--ink);
-  }
-}
-
 .btn-gold:active:not(:disabled) {
-  box-shadow: 1px 1px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(3px, 3px) scale(0.985);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
+  transform: translate(2.5px, 2.5px);
+  box-shadow: 1.5px 1.5px 0 var(--ink);
 }
 
 .btn-gold:disabled {
@@ -1365,30 +1090,16 @@ dialog:modal {
   font-weight: 700;
   cursor: pointer;
   box-shadow: 3px 3px 0 var(--ink);
-  transition: background-color 0.15s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.15s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .btn-outline:hover {
-    background: var(--surface-tint);
-    transform: translate(-1px, -1px);
-    box-shadow: 4px 4px 0 var(--ink);
-  }
+.btn-outline:hover {
+  background: var(--surface-tint);
 }
 
 .btn-outline:active {
+  transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(2px, 2px) scale(0.985);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
 }
 
 .btn-full {
@@ -1416,7 +1127,7 @@ dialog:modal {
   border: 2px solid var(--ink);
   box-shadow: 2.5px 2.5px 0 var(--ink);
   @media (prefers-reduced-motion: no-preference) {
-    animation: alert-enter 0.24s var(--ease-out-expo) both;
+    animation: alert-enter 0.2s var(--ease-out) both;
   }
 }
 
@@ -1424,7 +1135,7 @@ dialog:modal {
   background: #ffe4e6;
   color: #9f1239;
   @media (prefers-reduced-motion: no-preference) {
-    animation: alert-shake 0.34s var(--ease-out-expo) both;
+    animation: alert-shake 0.3s var(--ease-out) both;
   }
 }
 
@@ -1476,31 +1187,17 @@ dialog:modal {
   font-size: 0.88rem;
   cursor: pointer;
   box-shadow: 2.5px 2.5px 0 var(--ink);
-  transition: background-color 0.15s ease;
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.28s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo),
-      background-color 0.15s ease;
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
 .count-pill.selected {
   background: var(--sun);
   font-weight: 800;
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(-1px, -1px);
-    box-shadow: 3.5px 3.5px 0 var(--ink);
-  }
 }
 
 .count-pill:active {
+  transform: translate(1.5px, 1.5px);
   box-shadow: 1px 1px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(1.5px, 1.5px) scale(0.97);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-  }
 }
 
 .color-picker-row {
@@ -1522,27 +1219,18 @@ dialog:modal {
   display: grid;
   place-items: center;
   box-shadow: 3px 3px 0 var(--ink);
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      transform 0.3s var(--ease-spring-snappy),
-      box-shadow 0.2s var(--ease-out-expo);
-  }
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease;
 }
 
 .color-swatch.selected {
   box-shadow: 4px 4px 0 var(--ink);
   outline: 3px solid var(--ink);
   outline-offset: 2px;
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(-1px, -1.5px) scale(1.04);
-  }
 }
 
 .color-swatch:active {
-  @media (prefers-reduced-motion: no-preference) {
-    transform: translate(2px, 2px) scale(0.94);
-    transition-duration: 0.06s;
-  }
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 1.5px 1.5px 0 var(--ink);
 }
 
 .names-grid {
@@ -1575,7 +1263,7 @@ dialog:modal {
   flex-direction: column;
   gap: 1rem;
   @media (prefers-reduced-motion: no-preference) {
-    animation: stage-enter 0.34s var(--ease-out-expo) both;
+    animation: stage-enter 0.26s var(--ease-out) both;
   }
 }
 
@@ -1692,34 +1380,15 @@ dialog:modal {
 /* =========================================
    WINNER CELEBRATION OVERLAY
    ========================================= */
-.winner-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 1rem;
-  background: rgba(17, 17, 20, 0.62);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  animation: backdrop-fade 0.22s ease-out both;
-}
-
 .winner-card {
   inline-size: min(90vw, 346px);
   padding: 1.75rem 1.45rem;
   border-radius: 1.5rem;
-  background: var(--bg-canvas);
   border: 3px solid var(--ink);
   text-align: center;
   box-shadow: 8px 8px 0 var(--ink);
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 0.5rem;
-  @media (prefers-reduced-motion: no-preference) {
-    animation: winner-pop 0.42s var(--ease-spring) both;
-  }
 }
 
 .winner-crown {
@@ -1732,83 +1401,60 @@ dialog:modal {
   border: 2.5px solid var(--ink);
   box-shadow: 4px 4px 0 var(--lime);
   @media (prefers-reduced-motion: no-preference) {
-    animation: crown-bounce 2s ease-in-out 0.35s infinite;
-  }
-}
-
-@keyframes backdrop-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes winner-pop {
-  0% {
-    opacity: 0;
-    transform: scale(0.88) translateY(16px);
-  }
-  35% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+    animation: crown-bounce 2s ease-in-out 0.3s infinite;
   }
 }
 
 @keyframes crown-bounce {
   0%,
   100% {
-    transform: translateY(0) rotate(0deg) scale(1, 1);
+    transform: translateY(0) rotate(0deg);
   }
   50% {
-    transform: translateY(-5px) rotate(-4deg) scale(0.97, 1.03);
+    transform: translateY(-4px) rotate(-3deg);
   }
 }
 
 @keyframes stage-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes alert-enter {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-3px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes alert-shake {
   0% {
     opacity: 0;
-    transform: translateX(0) scale(0.98);
+    transform: translateX(0);
   }
   20% {
     opacity: 1;
-    transform: translateX(-5px);
+    transform: translateX(-4px);
   }
-  45% {
-    transform: translateX(4px);
+  48% {
+    transform: translateX(3.5px);
   }
-  70% {
-    transform: translateX(-2.5px);
+  74% {
+    transform: translateX(-2px);
   }
   100% {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translateX(0);
   }
 }
 
@@ -1844,6 +1490,8 @@ dialog:modal {
 @media (max-height: 670px) {
   :root {
     --board-size: min(calc(100vw - 16px), calc(100dvh - 188px), 480px);
+    --die-size: 32px;
+    --die-half: 16px;
   }
   .player-tray {
     min-block-size: 52px;
@@ -1852,10 +1500,6 @@ dialog:modal {
   .dice-tray-btn {
     inline-size: 44px;
     block-size: 44px;
-  }
-  .dice-cube {
-    inline-size: 34px;
-    block-size: 34px;
   }
   .bento-tile {
     min-block-size: 120px;

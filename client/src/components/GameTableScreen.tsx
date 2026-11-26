@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   OFFLINE_FINISH_PROGRESS,
   OFFLINE_TRACK_LENGTH,
   getOfflineLegalTokenIds,
   type OfflineSetupConfig,
 } from '../engine/offlineLudo.js';
+import { Modal, bannerVariants, victoryCardVariants } from '../motion/index.js';
 import type {
   GamePlayer,
   GameState,
@@ -36,7 +38,6 @@ interface GameTableScreenProps {
   secondsLeft: number | null;
   connectionStatus: RealtimeConnectionStatus;
   bannerText: string | null;
-  bannerLeaving?: boolean;
   soundOn: boolean;
   onToggleSound: () => void;
   onExit: () => void;
@@ -62,7 +63,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   secondsLeft,
   connectionStatus,
   bannerText,
-  bannerLeaving = false,
   soundOn,
   onToggleSound,
   onExit,
@@ -276,16 +276,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             />
           )}
 
-          {bannerText && (
-            <div
-              key={bannerText}
-              className={`event-banner ${bannerLeaving ? 'is-leaving' : ''}`}
-              role="status"
-              aria-live="polite"
-            >
-              {bannerText}
-            </div>
-          )}
+          <AnimatePresence mode="wait">
+            {bannerText && (
+              <motion.div
+                key={bannerText}
+                className="event-banner"
+                role="status"
+                aria-live="polite"
+                variants={bannerVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+              >
+                {bannerText}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Bottom Row: Rotated Bottom-Left (Your Color!) & Bottom-Right */}
@@ -296,9 +302,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       </section>
 
       {/* Winner Celebration Overlay */}
-      {winnerPlayer && (
-        <div className="winner-backdrop" role="dialog" aria-modal="true" aria-label="Match finished">
-          <div className="winner-card">
+      <Modal
+        open={Boolean(winnerPlayer)}
+        dismissible={false}
+        ariaLabel="Match finished"
+        className="winner-card"
+        cardVariants={victoryCardVariants}
+      >
+        {winnerPlayer && (
+          <>
             <div className="winner-crown" aria-hidden="true">
               <svg width="44" height="44" viewBox="0 0 24 24" fill="#c8ff00" stroke="#111114" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14" />
@@ -341,9 +353,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 Home
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </main>
   );
 };

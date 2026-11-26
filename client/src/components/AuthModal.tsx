@@ -1,12 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { authApi } from '../api/auth.js';
 import { ApiError } from '../api/client.js';
+import { Modal } from '../motion/index.js';
 import type { IUser } from '../types.js';
-import {
-  attachDialogDismissHandlers,
-  closeTopLayer,
-  openTopLayer,
-} from '../utils/dialogMotion.js';
 
 type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
 
@@ -25,7 +21,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -42,8 +37,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const pwWarnId = useId();
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
     if (open) {
       setMode(initialMode);
       setCode(initialToken || '');
@@ -52,28 +45,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setNeedsVerify(false);
       setError('');
       setInfo('');
-      openTopLayer(dialog);
     } else {
       setPassword('');
       setCode('');
       setShowPassword(false);
       setNeedsVerify(false);
-      void closeTopLayer(dialog);
     }
   }, [open, initialMode, initialToken]);
-
-  // Smooth dismiss & light-dismiss fallback for browsers without native dialog.closedBy
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachDialogDismissHandlers(dialog, () => {
-      setPassword('');
-      setCode('');
-      setShowPassword(false);
-      setNeedsVerify(false);
-      onClose();
-    });
-  }, [onClose]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -191,18 +169,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const requiresStrongPw = mode === 'register' || mode === 'reset';
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="game-dialog auth-dialog"
-      aria-labelledby={headingId}
-      {...({ closedby: 'any' } as Record<string, string>)}
-    >
+    <Modal open={open} onClose={onClose} labelledBy={headingId} className="auth-dialog">
       <div className="dialog-head">
         <h2 id={headingId}>{titles[mode]}</h2>
         <button
           type="button"
           className="icon-close-btn"
-          onClick={() => dialogRef.current && void closeTopLayer(dialogRef.current)}
+          onClick={onClose}
           aria-label="Close"
         >
           ✕
@@ -421,6 +394,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         )}
       </div>
-    </dialog>
+    </Modal>
   );
 };

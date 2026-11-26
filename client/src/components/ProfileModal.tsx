@@ -1,12 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
 import { roomsApi } from '../api/rooms.js';
+import { Modal } from '../motion/index.js';
 import type { IUser, UserMatchStats } from '../types.js';
-import {
-  attachDialogDismissHandlers,
-  closeTopLayer,
-  openTopLayer,
-} from '../utils/dialogMotion.js';
 
 interface ProfileModalProps {
   open: boolean;
@@ -23,7 +19,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onUserUpdated,
   onLogout,
 }) => {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [stats, setStats] = useState<UserMatchStats | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
@@ -39,10 +34,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const userId = user?.id ?? null;
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
     if (open && userId) {
-      if (!dialog.open || initializedForUserIdRef.current !== userId) {
+      if (initializedForUserIdRef.current !== userId) {
         initializedForUserIdRef.current = userId;
         setEditingName(false);
         setShowPasswordForm(false);
@@ -50,7 +43,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         setNewPassword('');
         setError('');
         setInfo('');
-        openTopLayer(dialog);
 
         void roomsApi
           .getUserStats()
@@ -59,7 +51,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       }
     } else {
       initializedForUserIdRef.current = null;
-      void closeTopLayer(dialog);
     }
   }, [open, userId]);
 
@@ -68,12 +59,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setNameInput(user.name);
     }
   }, [user?.name, editingName]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    return attachDialogDismissHandlers(dialog, onClose);
-  }, [onClose]);
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,26 +96,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
-  if (!user) return null;
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="game-dialog profile-dialog"
-      aria-labelledby={headingId}
-      {...({ closedby: 'any' } as Record<string, string>)}
-    >
-      <div className="dialog-head">
-        <h2 id={headingId}>Profile</h2>
-        <button
-          type="button"
-          className="icon-close-btn"
-          onClick={() => dialogRef.current && void closeTopLayer(dialogRef.current)}
-          aria-label="Close"
-        >
-          ✕
-        </button>
-      </div>
+    <Modal open={open && Boolean(user)} onClose={onClose} labelledBy={headingId} className="profile-dialog">
+      {user && (
+        <>
+          <div className="dialog-head">
+            <h2 id={headingId}>Profile</h2>
+            <button
+              type="button"
+              className="icon-close-btn"
+              onClick={onClose}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
 
       {error && (
         <div className="form-alert form-alert-error" role="alert">
@@ -279,12 +259,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         type="button"
         className="btn-danger-outline btn-full"
         onClick={() => {
-          dialogRef.current?.close();
+          onClose();
           onLogout();
         }}
       >
         Logout
       </button>
-    </dialog>
+        </>
+      )}
+    </Modal>
   );
 };
