@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, type Variants } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
 import { backdropVariants, modalCardVariants } from './presets.js';
 
 export interface ModalProps {
@@ -56,40 +56,42 @@ export const Modal: React.FC<ModalProps> = ({
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          key="modal-backdrop"
-          className={`modal-backdrop ${backdropClassName}`.trim()}
-          variants={backdropVariants}
-          initial="hidden"
-          animate="visible"
-          exit="exit"
-          onPointerDown={(event) => {
-            if (dismissible && onClose && event.target === event.currentTarget) {
-              onClose();
-            }
-          }}
-        >
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence>
+        {open && (
           <motion.div
-            ref={cardRef}
-            key="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={labelledBy}
-            aria-label={ariaLabel}
-            className={`game-dialog ${className}`.trim()}
-            variants={cardVariants}
+            key="modal-backdrop"
+            className={`modal-backdrop ${backdropClassName}`.trim()}
+            variants={backdropVariants}
             initial="hidden"
             animate="visible"
             exit="exit"
-            onPointerDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => {
+              if (dismissible && onClose && event.target === event.currentTarget) {
+                onClose();
+              }
+            }}
           >
-            {children}
+            <motion.div
+              ref={cardRef}
+              key="modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={labelledBy}
+              aria-label={ariaLabel}
+              className={`game-dialog ${className}`.trim()}
+              variants={cardVariants}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {children}
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>,
+        )}
+      </AnimatePresence>
+    </MotionConfig>,
     document.body,
   );
 };

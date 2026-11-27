@@ -3,6 +3,14 @@ import config from '../config/config.js';
 import authService, { type RequestMetadata } from './auth.service.js';
 import { UnauthorizedError } from './auth.errors.js';
 import type { ITokenPair } from './auth.types.js';
+import { verifyAccessToken } from './utils/token.util.js';
+import {
+    isAccessTokenBlacklisted,
+    getCachedUserAuthStatus,
+    setCachedUserAuthStatus,
+    type IUserAuthStatus,
+} from './utils/redis-token.util.js';
+import User from './auth.model.js';
 
 export const getCookieOptions = (maxAgeMs: number, isProd = config.isProduction): CookieOptions => ({
     httpOnly: true,
@@ -217,6 +225,84 @@ export class AuthController {
                 success: true,
                 message: result.message,
             });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public getSession = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            let token: string | undefined;
+            const authHeader = req.headers.authorization;
+            if (authHeader && authHeader.startsWith('Bearer ')) {
+                token = authHeader.split(' ')[1];
+            } else if (req.cookies?.accessToken) {
+                token = req.cookies.accessToken;
+            }
+
+            const hasRefreshCookie = Boolean(req.cookies?.refreshToken);
+
+            // Anonymous visitor with no cookies: return 200 cleanly (avoids browser 401 console errors)
+            if (!token && !hasRefreshCookie) {
+                res.status(200).json({
+                    success: true,
+                    data: { authenticated: false, user: null },
+                });
+                return;
+            }
+
+            // If access token is missing/invalid but refresh cookie exists, let client refresh flow rotate it
+            if (!token) {
+                throw new UnauthorizedError('Access token missing. Please refresh session.', 'TOKEN_MISSING');
+            }
+
+            try {
+                const isBlacklisted = await isAccessTokenBlacklisted(token);
+                if (isBlacklisted) {
+                    throw new UnauthorizedError('Token revoked.', 'TOKEN_REVOKED');
+                }
+                const decoded = verifyAccessToken(token);
+                let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(decoded.userId);
+                if (!userStatus) {
+                    const userDoc = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified +authVersion');
+                    if (!userDoc) {
+                        throw new UnauthorizedError('User not found.', 'USER_NOT_FOUND');
+                    }
+                    userStatus = {
+                        isActive: userDoc.isActive,
+                        isVerified: userDoc.isVerified,
+                        authVersion: userDoc.authVersion ?? 0,
+                        passwordChangedAt: userDoc.passwordChangedAt ? Math.floor(userDoc.passwordChangedAt.getTime() / 1000) : null,
+                    };
+                    await setCachedUserAuthStatus(decoded.userId, userStatus);
+                }
+
+                const iat = (decoded as unknown as { iat?: number }).iat;
+                const invalidStatus =
+                    !userStatus.isActive ||
+                    !userStatus.isVerified ||
+                    (decoded.authVersion ?? 0) !== (userStatus.authVersion ?? 0) ||
+                    Boolean(userStatus.passwordChangedAt && iat && userStatus.passwordChangedAt > iat);
+
+                if (invalidStatus) {
+                    throw new UnauthorizedError('Session invalid.', 'SESSION_INVALID');
+                }
+
+                const user = await authService.getProfile(decoded.userId);
+                res.status(200).json({
+                    success: true,
+                    data: { authenticated: true, user },
+                });
+            } catch {
+                if (hasRefreshCookie) {
+                    throw new UnauthorizedError('Access token expired. Please refresh session.', 'TOKEN_EXPIRED');
+                }
+                clearAuthCookies(res);
+                res.status(200).json({
+                    success: true,
+                    data: { authenticated: false, user: null },
+                });
+            }
         } catch (error) {
             next(error);
         }

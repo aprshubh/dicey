@@ -1,4 +1,5 @@
 import React from 'react';
+import { SEO_ROUTE_LIST } from '../seo/pages.js';
 import type { IUser, OfflineMode } from '../types.js';
 import { soundFx } from '../utils/sound.js';
 
@@ -14,6 +15,7 @@ interface HomeScreenProps {
   onLogout: () => void;
   onPlayOnline: () => void;
   onOpenOfflineSetup: (mode: OfflineMode) => void;
+  onNavigate: (path: string) => void;
   children?: React.ReactNode;
 }
 
@@ -27,9 +29,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onLogout,
   onPlayOnline,
   onOpenOfflineSetup,
+  onNavigate,
   children,
 }) => {
   const authInitializing = authStatus === 'initializing';
+
+  const handleSeoLinkClick = (event: React.MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    onNavigate(path);
+  };
 
   return (
     <main className="screen-shell home-shell">
@@ -251,6 +262,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </p>
             </details>
           </div>
+        </div>
+        <div className="seo-card">
+          <h2 className="seo-heading">Guides &amp; Dedicated Modes</h2>
+          <nav className="seo-guide-links" aria-label="Dicey Ludo guides and modes">
+            {SEO_ROUTE_LIST.map((page) => (
+              <a
+                key={page.path}
+                href={page.path}
+                className="seo-guide-chip"
+                onClick={(event) => handleSeoLinkClick(event, page.path)}
+              >
+                {page.navLabel}
+              </a>
+            ))}
+          </nav>
         </div>
       </section>
 

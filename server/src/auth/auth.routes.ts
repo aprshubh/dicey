@@ -88,6 +88,12 @@ router.post(
     authController.resetPassword
 );
 
+// Optional session probe (returns 200 with user: null when unauthenticated, avoiding noisy browser 401 logs)
+router.get(
+    '/session',
+    authController.getSession
+);
+
 // Protected routes (require valid JWT access token)
 router.get(
     '/me',

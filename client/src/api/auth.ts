@@ -44,6 +44,11 @@ export const authApi = {
     return res.data;
   },
 
+  async getSession(): Promise<IUser | null> {
+    const res = await request<{ success: boolean; data: { authenticated: boolean; user: IUser | null } }>('/auth/session');
+    return res.data.user ?? null;
+  },
+
   async getProfile(): Promise<IUser> {
     const res = await request<{ success: boolean; data: { user: IUser } }>('/auth/me');
     return res.data.user;

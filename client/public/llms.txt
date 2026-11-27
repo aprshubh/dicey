@@ -1,0 +1,15 @@
+# Dicey
+
+> Dicey is a free, instant-play browser Ludo game at https://www.dicey.in/ with zero downloads. Play online multiplayer in private 6-character rooms with 2 to 4 friends, challenge smart offline AI bots, or play locally in Hot Seat (Pass & Play) mode on mobile or desktop.
+
+## Play Modes
+
+- [Dicey Home — Play Ludo Online Free](https://www.dicey.in/): Launch online private rooms, VS Bot matches, or local Pass & Play directly in the browser.
+- [Play Ludo Online with Friends](https://www.dicey.in/play-ludo-with-friends): Host or join private 6-character rooms for 2 to 4 players, including 2v2 team mode and real-time room chat.
+- [Play Ludo vs Computer (VS Bot)](https://www.dicey.in/ludo-vs-computer): Play instant offline Ludo against smart AI bots with no sign-up required.
+- [Ludo Pass and Play (Hot Seat)](https://www.dicey.in/ludo-pass-and-play): Share one phone, tablet, or laptop with 2 to 4 players locally.
+
+## Rules & Guides
+
+- [Ludo Rules (English)](https://www.dicey.in/ludo-rules): Complete guide to Ludo rules, safe star tiles, captures, extra turns, blockades, and 2v2 team mode.
+- [Ludo Rules in Hindi (लुडो के नियम)](https://www.dicey.in/ludo-rules-in-hindi): लुडो कैसे खेलें — 6 आने पर गोटी निकालना, सेफ स्टार, कैप्चर बोनस और 2v2 टीम मोड के नियम।

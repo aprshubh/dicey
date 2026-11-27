@@ -17,6 +17,7 @@ server {
     # Security Headers
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';" always;
@@ -26,7 +27,7 @@ server {
     gzip_vary on;
     gzip_proxied any;
     gzip_comp_level 5;
-    gzip_types application/json text/plain text/css application/javascript image/svg+xml;
+    gzip_types application/json application/xml application/manifest+json text/plain text/css application/javascript image/svg+xml;
     gzip_min_length 1024;
 
     # Connection limits
@@ -92,6 +93,14 @@ server {
         root /var/www/frontend;
         expires 30d;
         add_header Cache-Control "public, no-transform";
+        try_files $uri =404;
+    }
+
+    # Machine-readable metadata & well-known files must never fall back to index.html
+    location ~* ^/(\.well-known/|.*\.(?:txt|xml|json|webmanifest)$) {
+        root /var/www/frontend;
+        expires 1h;
+        add_header Cache-Control "public, max-age=3600";
         try_files $uri =404;
     }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   OFFLINE_FINISH_PROGRESS,
   OFFLINE_TRACK_LENGTH,
@@ -198,6 +198,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     .join(' · ');
 
   return (
+    <MotionConfig reducedMotion="user">
     <main className="screen-shell game-shell">
       {/* Compact Top Bar */}
       <header className="compact-topbar">
@@ -420,5 +421,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         )}
       </Modal>
     </main>
+    </MotionConfig>
   );
 };
