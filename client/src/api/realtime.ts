@@ -1,6 +1,6 @@
 import { request } from './client.ts';
 import { syncServerClock } from './rooms.ts';
-import type { RealtimeConnectionStatus, RoomDocument } from '../types.ts';
+import type { ChatMessage, RealtimeConnectionStatus, RoomDocument } from '../types.ts';
 
 interface TicketResponse {
   success: boolean;
@@ -23,6 +23,8 @@ export type RealtimeEvent = {
   serverTime?: string;
   connectionStatus?: RealtimeConnectionStatus;
   latencyMs?: number | null;
+  chatMessage?: ChatMessage;
+  messages?: ChatMessage[];
 };
 
 export type RealtimeListener = (event: RealtimeEvent) => void;
@@ -177,6 +179,14 @@ class RealtimeClient {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ type: 'room:subscribe', roomId }));
     }
+  }
+
+  sendChatMessage(roomId: string, text: string): boolean {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: 'room:chat', roomId, text }));
+      return true;
+    }
+    return false;
   }
 
   addListener(listener: RealtimeListener): () => void {

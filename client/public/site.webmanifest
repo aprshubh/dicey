@@ -1,0 +1,17 @@
+{
+  "name": "Dicey",
+  "short_name": "Dicey",
+  "description": "Play free Ludo online in your browser — private multiplayer rooms, vs AI bots, and local Pass & Play.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf6ee",
+  "theme_color": "#faf6ee",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

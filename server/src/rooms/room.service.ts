@@ -16,9 +16,12 @@ import type { GameState, PlayerColor, PlayerInput, TokensToWin } from '../game/g
 
 const ROOM_PREFIX = 'dicey:room:';
 const ROOM_CODE_PREFIX = 'dicey:room-code:';
+export const ROOM_CHAT_PREFIX = 'dicey:room-chat:';
 const TURN_DEADLINES_KEY = 'dicey:room:turn-deadlines';
 const ROOM_TTL_SECONDS = 24 * 60 * 60;
 const ROOM_COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
+
+export const roomChatKey = (roomId: string): string => `${ROOM_CHAT_PREFIX}${roomId}`;
 
 export interface RoomPlayer extends PlayerInput {
     joinedAt: string;
@@ -111,6 +114,11 @@ const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<v
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
     if (Number(result) !== 1) throw new ConflictError('Room changed. Refresh the room state and retry.');
+    if (room.status === 'finished') {
+        await redisClient.del(roomChatKey(room.id)).catch((error: unknown) => {
+            console.error('Room chat cleanup failed:', error);
+        });
+    }
     await publishRoom(room);
 };
 
@@ -351,7 +359,11 @@ export class RoomService {
         if (room.status === 'waiting') {
             const remaining = room.players.filter((p) => p.id !== userId);
             if (remaining.length === 0) {
-                await redisClient.del([roomKey(room.id), `${ROOM_CODE_PREFIX}${room.code}`]);
+                await redisClient.del([
+                    roomKey(room.id),
+                    `${ROOM_CODE_PREFIX}${room.code}`,
+                    roomChatKey(room.id),
+                ]);
                 await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
                 await publishRoom({
                     ...room,

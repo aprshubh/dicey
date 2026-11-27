@@ -33,7 +33,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <main className="screen-shell home-shell">
-      <header className="home-header">
+      <div className="home-fold">
+        <header className="home-header">
         <div className="home-account-slot" data-auth-status={authStatus}>
           {authInitializing ? (
             <span className="top-pill-btn top-pill-muted" role="status" aria-live="polite">
@@ -189,6 +190,69 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </div>
       </nav>
+      </div>
+
+      <section className="home-seo" aria-labelledby="about-dicey-heading">
+        <div className="seo-card">
+          <h2 id="about-dicey-heading" className="seo-heading">
+            Play Ludo Online Free on Dicey
+          </h2>
+          <p className="seo-copy">
+            Dicey is a fast, free browser Ludo game with zero downloads. Host a private online
+            room with a 6-character invite code for 2 to 4 friends, practice offline against smart
+            AI bots, or share one device in Hot Seat (Pass &amp; Play) mode.
+          </p>
+        </div>
+
+        <div className="seo-grid">
+          <article className="seo-mini-card">
+            <h3>Online Private Rooms</h3>
+            <p>
+              Create or join real-time multiplayer Ludo rooms with friends on mobile or desktop.
+            </p>
+          </article>
+          <article className="seo-mini-card">
+            <h3>Play vs Computer</h3>
+            <p>
+              Jump into instant offline Ludo matches against AI bots with no sign-up required.
+            </p>
+          </article>
+          <article className="seo-mini-card">
+            <h3>Pass &amp; Play (Hot Seat)</h3>
+            <p>
+              Play classic 2 to 4 player Ludo together on a single phone, tablet, or laptop.
+            </p>
+          </article>
+        </div>
+
+        <div className="seo-card">
+          <h2 className="seo-heading">Quick Ludo Rules &amp; FAQ</h2>
+          <div className="seo-faq-list">
+            <details className="seo-faq-item">
+              <summary>Can I play Ludo online without downloading an app?</summary>
+              <p>
+                Yes. Dicey runs straight in your browser on Android, iOS, and desktop with no
+                installation needed.
+              </p>
+            </details>
+            <details className="seo-faq-item">
+              <summary>How do I invite friends to a private Ludo room?</summary>
+              <p>
+                Tap Play Online, sign in, and create a room to get a 6-character room code. Share
+                the code with up to 3 friends to start playing immediately.
+              </p>
+            </details>
+            <details className="seo-faq-item">
+              <summary>How do you win a match of Ludo?</summary>
+              <p>
+                Roll a 6 to bring a token out of your yard, move clockwise around the board while
+                using star safe tiles for protection, and be the first player to get all 4 tokens
+                into the center home triangle.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
 
       {children}
     </main>

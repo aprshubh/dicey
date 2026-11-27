@@ -1,5 +1,12 @@
 import React from 'react';
-import type { GamePlayer, PlayerColor, TokensToWin } from '../types.js';
+import { AnimatePresence, motion } from 'motion/react';
+import { EASE_IN, EASE_OUT } from '../motion/index.js';
+import type {
+  ChatNotificationBubble,
+  GamePlayer,
+  PlayerColor,
+  TokensToWin,
+} from '../types.js';
 import { Dice3D } from './Dice3D.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
@@ -17,6 +24,8 @@ interface PlayerTrayProps {
   isAssisting?: boolean;
   secondsLeft: number | null;
   showTimer: boolean;
+  chatBubble?: ChatNotificationBubble | null;
+  onChatBubbleClick?: () => void;
   onRoll: () => void;
 }
 
@@ -34,6 +43,8 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
   isAssisting = false,
   secondsLeft,
   showTimer,
+  chatBubble = null,
+  onChatBubbleClick,
   onRoll,
 }) => {
   if (!player) {
@@ -86,6 +97,33 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
       className={`player-tray tray-${align} ${isTurn ? 'tray-active' : ''}`}
       style={{ '--tray-color': pal.main } as React.CSSProperties}
     >
+      <AnimatePresence mode="wait">
+        {chatBubble && (
+          <motion.button
+            key={chatBubble.id}
+            type="button"
+            className={`chat-player-bubble chat-bubble-${align}`}
+            style={{ '--bubble-accent': pal.main } as React.CSSProperties}
+            onClick={onChatBubbleClick}
+            aria-label={`Message from ${player.name}: ${chatBubble.text}`}
+            initial={{ opacity: 0, y: 8, scale: 0.9 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              scale: 1,
+              transition: { duration: 0.2, ease: EASE_OUT },
+            }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              scale: 0.92,
+              transition: { duration: 0.15, ease: EASE_IN },
+            }}
+          >
+            <span className="chat-player-bubble-text">{chatBubble.text}</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
       {align === 'left' ? (
         <>
           {diceNode}

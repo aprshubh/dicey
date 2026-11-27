@@ -1,10 +1,63 @@
+import { randomUUID } from 'node:crypto';
 import { redisClient } from '../config/redis.js';
-import roomService from '../rooms/room.service.js';
+import roomService, { roomChatKey } from '../rooms/room.service.js';
 import { isPeerSessionValid } from './websocket.auth.js';
 import type { JsonMessage, WebSocketPeer } from './websocket.peer.js';
 
 export const connectionsByRoom = new Map<string, Set<WebSocketPeer>>();
 export const connectionsByUser = new Map<string, Set<WebSocketPeer>>();
+
+export interface RoomChatMessage {
+    id: string;
+    roomId: string;
+    senderId: string;
+    senderName: string;
+    senderColor: string;
+    text: string;
+    createdAt: string;
+}
+
+const MAX_CHAT_LENGTH = 200;
+const MAX_CHAT_HISTORY = 50;
+const CHAT_RATE_WINDOW_MS = 5_000;
+const CHAT_RATE_MAX_MESSAGES = 5;
+const CHAT_TTL_SECONDS = 24 * 60 * 60;
+const chatRateByPeer = new WeakMap<WebSocketPeer, number[]>();
+
+const isChatRateLimited = (peer: WebSocketPeer): boolean => {
+    const now = Date.now();
+    const recent = (chatRateByPeer.get(peer) ?? []).filter(
+        (timestamp) => now - timestamp < CHAT_RATE_WINDOW_MS,
+    );
+    if (recent.length >= CHAT_RATE_MAX_MESSAGES) {
+        chatRateByPeer.set(peer, recent);
+        return true;
+    }
+    recent.push(now);
+    chatRateByPeer.set(peer, recent);
+    return false;
+};
+
+const loadRoomChatHistory = async (roomId: string): Promise<RoomChatMessage[]> => {
+    try {
+        const items = await redisClient.lRange(roomChatKey(roomId), 0, MAX_CHAT_HISTORY - 1);
+        const parsed: RoomChatMessage[] = [];
+        for (const item of items) {
+            try {
+                const msg = JSON.parse(item) as RoomChatMessage;
+                if (msg && typeof msg.id === 'string' && typeof msg.text === 'string') {
+                    parsed.push(msg);
+                }
+            } catch {
+                // ignore malformed entry
+            }
+        }
+        return parsed;
+    } catch (error) {
+        console.error('Room chat history load failed:', error);
+        return [];
+    }
+};
 
 export const sendError = (peer: WebSocketPeer, code: string, message: string): void => {
     peer.send({ type: 'error', code, message });
@@ -91,6 +144,12 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
 
         peer.send({ type: 'room:subscribed', roomId });
         peer.send({ type: 'room:snapshot', room, serverTime: new Date().toISOString() });
+        if (room.status !== 'finished') {
+            const history = await loadRoomChatHistory(roomId);
+            if (!peer.isClosed) {
+                peer.send({ type: 'room:chat-history', roomId, messages: history });
+            }
+        }
         try {
             await redisClient.publish(
                 'dicey:realtime',
@@ -135,7 +194,85 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
         return;
     }
 
-    sendError(peer, 'UNSUPPORTED_MESSAGE', 'Use room:subscribe, room:unsubscribe or ping.');
+    if (message.type === 'room:chat') {
+        if (!(await isPeerSessionValid(peer))) return;
+        const roomId = typeof message.roomId === 'string' ? message.roomId : '';
+        if (!roomId || !peer.rooms.has(roomId)) {
+            sendError(peer, 'ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before sending chat messages.');
+            return;
+        }
+
+        const rawText = typeof message.text === 'string' ? message.text : '';
+        const text = rawText.replace(/\s+/g, ' ').trim();
+        if (!text) {
+            sendError(peer, 'INVALID_CHAT_MESSAGE', 'Chat message cannot be empty.');
+            return;
+        }
+        if (text.length > MAX_CHAT_LENGTH) {
+            sendError(peer, 'CHAT_MESSAGE_TOO_LONG', `Chat message must be ${MAX_CHAT_LENGTH} characters or fewer.`);
+            return;
+        }
+        if (isChatRateLimited(peer)) {
+            sendError(peer, 'CHAT_RATE_LIMITED', 'You are sending messages too quickly. Please wait a moment.');
+            return;
+        }
+
+        let room;
+        try {
+            room = await roomService.getRoomForMember(roomId, peer.userId);
+        } catch {
+            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            return;
+        }
+        if (peer.isClosed) return;
+
+        if (room.status === 'finished') {
+            sendError(peer, 'ROOM_FINISHED', 'Chat is closed because the match has ended.');
+            return;
+        }
+
+        const sender = room.players.find((player) => player.id === peer.userId);
+        if (!sender) {
+            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            return;
+        }
+
+        const chatMessage: RoomChatMessage = {
+            id: randomUUID(),
+            roomId,
+            senderId: sender.id,
+            senderName: sender.name,
+            senderColor: sender.color,
+            text,
+            createdAt: new Date().toISOString(),
+        };
+
+        try {
+            const key = roomChatKey(roomId);
+            await redisClient.rPush(key, JSON.stringify(chatMessage));
+            await redisClient.lTrim(key, -MAX_CHAT_HISTORY, -1);
+            await redisClient.expire(key, CHAT_TTL_SECONDS);
+        } catch (error) {
+            console.error('Room chat Redis store failed:', error);
+        }
+
+        try {
+            await redisClient.publish(
+                'dicey:realtime',
+                JSON.stringify({
+                    type: 'room:chat',
+                    roomId,
+                    chatMessage,
+                }),
+            );
+        } catch (error) {
+            console.error('Room chat broadcast failed:', error);
+            sendError(peer, 'CHAT_DELIVERY_FAILED', 'Could not deliver chat message.');
+        }
+        return;
+    }
+
+    sendError(peer, 'UNSUPPORTED_MESSAGE', 'Use room:subscribe, room:unsubscribe, room:chat or ping.');
 };
 
 export const removePeer = async (peer: WebSocketPeer): Promise<void> => {

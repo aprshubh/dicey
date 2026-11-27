@@ -209,6 +209,12 @@ export const soundFx = {
     tone(260, 0.07, 'sine', 0.045, 0, 210);
   },
 
+  chatMessage() {
+    // Soft two-note notification pop for incoming chat messages
+    tone(660, 0.065, 'sine', 0.05, 0, 740);
+    tone(880, 0.11, 'sine', 0.055, 0.055, 932);
+  },
+
   win() {
     // Full royal victory fanfare with harmonic backing
     const melody = [

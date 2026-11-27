@@ -82,7 +82,7 @@ server {
     gzip_vary on;
     gzip_proxied any;
     gzip_comp_level 5;
-    gzip_types application/json text/plain text/css application/javascript image/svg+xml;
+    gzip_types application/json application/xml application/manifest+json text/plain text/css application/javascript image/svg+xml;
     gzip_min_length 1024;
 
     # Connection limits

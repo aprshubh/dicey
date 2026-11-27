@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /realtime
+Disallow: /health
+Disallow: /readyz
+
+Sitemap: https://www.dicey.in/sitemap.xml

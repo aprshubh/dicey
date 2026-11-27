@@ -7,6 +7,7 @@ import {
   type OfflineSetupConfig,
 } from '../engine/offlineLudo.js';
 import { Modal, bannerVariants, victoryCardVariants } from '../motion/index.js';
+import { useRoomChat } from '../hooks/useRoomChat.js';
 import type {
   GamePlayer,
   GameState,
@@ -23,6 +24,7 @@ import {
   legalMovesForOnline,
 } from './LudoBoard.js';
 import { PlayerTray } from './PlayerTray.js';
+import { RoomChatPanel } from './RoomChatPanel.js';
 
 interface GameTableScreenProps {
   isOfflineScreen: boolean;
@@ -75,6 +77,19 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
+
+  const isChatAvailable = Boolean(
+    !isOfflineScreen &&
+      room &&
+      room.status !== 'finished' &&
+      activeGame?.phase !== 'finished',
+  );
+
+  const chat = useRoomChat({
+    room,
+    user,
+    enabled: isChatAvailable,
+  });
 
   useEffect(() => {
     return () => {
@@ -156,6 +171,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         isAssisting={isAssisting}
         secondsLeft={secondsLeft}
         showTimer={!isOfflineScreen}
+        chatBubble={
+          isChatAvailable && player ? chat.bubblesByPlayerId[player.id] ?? null : null
+        }
+        onChatBubbleClick={chat.openChat}
         onRoll={onRoll}
       />
     );
@@ -232,26 +251,57 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )
         )}
 
-        <button
-          type="button"
-          className="icon-pill-btn"
-          onClick={onToggleSound}
-          aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
-        >
-          {soundOn ? (
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-            </svg>
-          ) : (
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <line x1="22" y1="9" x2="16" y2="15" />
-              <line x1="16" y1="9" x2="22" y2="15" />
-            </svg>
+        <div className="topbar-right-actions">
+          {isChatAvailable && (
+            <button
+              type="button"
+              className={`icon-pill-btn chat-toggle-btn ${chat.isOpen ? 'is-open' : ''}`}
+              onClick={chat.toggleChat}
+              aria-label={chat.isOpen ? 'Close room chat' : 'Open room chat'}
+              aria-expanded={chat.isOpen}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              {chat.unreadCount > 0 && !chat.isOpen && (
+                <span className="chat-unread-badge" aria-label={`${chat.unreadCount} unread messages`}>
+                  {chat.unreadCount > 9 ? '9+' : chat.unreadCount}
+                </span>
+              )}
+            </button>
           )}
-        </button>
+
+          <button
+            type="button"
+            className="icon-pill-btn"
+            onClick={onToggleSound}
+            aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
+          >
+            {soundOn ? (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            ) : (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Main Board Arena */}
@@ -300,6 +350,19 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           {renderTraySlot(boardCorners.bottomRight, 'right')}
         </div>
       </section>
+
+      {/* Ephemeral Room Chat Panel (online active matches only) */}
+      {isChatAvailable && (
+        <RoomChatPanel
+          open={chat.isOpen}
+          messages={chat.messages}
+          currentUserId={user?.id ?? null}
+          error={chat.chatError}
+          disabled={connectionStatus !== 'connected'}
+          onClose={chat.closeChat}
+          onSend={chat.sendMessage}
+        />
+      )}
 
       {/* Winner Celebration Overlay */}
       <Modal

@@ -87,3 +87,18 @@ export interface UserMatchStats {
 }
 
 export type RealtimeConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  senderColor: PlayerColor;
+  text: string;
+  createdAt: string;
+}
+
+export interface ChatNotificationBubble {
+  id: string;
+  text: string;
+}

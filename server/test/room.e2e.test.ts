@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { ConflictError, ForbiddenError } from '../src/auth/auth.errors.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
-import roomService, { type RoomDocument } from '../src/rooms/room.service.js';
+import roomService, { roomChatKey, type RoomDocument } from '../src/rooms/room.service.js';
 
 const runTests = async (): Promise<void> => {
     await connectRedis();
@@ -121,10 +121,30 @@ const runTests = async (): Promise<void> => {
         room = await roomService.getRoomForMember(room.id, owner.userId);
         assert.notEqual(room.game!.currentPlayerIndex, currentBeforeTimeout, 'turn must advance to next player');
 
+        // Seed ephemeral room chat and verify it is deleted when the match finishes
+        await redisClient.rPush(
+            roomChatKey(room.id),
+            JSON.stringify({
+                id: 'chat-test-1',
+                roomId: room.id,
+                senderId: owner.userId,
+                senderName: 'Owner',
+                senderColor: 'red',
+                text: 'Good luck!',
+                createdAt: new Date().toISOString(),
+            }),
+        );
+        assert.equal(await redisClient.lLen(roomChatKey(room.id)), 1);
+
         // Test in-game surrender via leaveRoom
         const surrenderedRoom = await roomService.leaveRoom(room.id, guest.userId) as RoomDocument;
         assert.equal(surrenderedRoom.status, 'finished', 'in 2-player game, surrender concludes match');
         assert.equal(surrenderedRoom.game?.winnerId, owner.userId);
+        assert.equal(
+            await redisClient.exists(roomChatKey(room.id)),
+            0,
+            'ephemeral room chat must be cleared when match finishes',
+        );
 
         console.log('Room integration tests passed.');
     } finally {
@@ -132,6 +152,7 @@ const runTests = async (): Promise<void> => {
             await redisClient.del([
                 'dicey:room:' + roomId,
                 'dicey:room-code:' + roomCode,
+                roomChatKey(roomId),
             ]);
         }
         if (redisClient.isOpen) await redisClient.quit();
