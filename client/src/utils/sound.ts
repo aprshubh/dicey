@@ -145,13 +145,13 @@ export const soundFx = {
   },
 
   diceRoll() {
-    // Realistic decelerating wooden dice rattle + settle tap
-    const tapTimes = [0, 0.042, 0.088, 0.14, 0.2, 0.275, 0.34];
-    const pitches = [310, 390, 340, 430, 360, 460, 290];
+    // Realistic decelerating wooden dice rattle + settle tap synced to the 600ms 3D tumble
+    const tapTimes = [0, 0.055, 0.115, 0.185, 0.27, 0.37, 0.47, 0.56];
+    const pitches = [310, 390, 340, 430, 360, 450, 320, 275];
     tapTimes.forEach((delay, idx) => {
       const isFinal = idx === tapTimes.length - 1;
-      noiseBurst(isFinal ? 0.035 : 0.024, isFinal ? 1350 : 1750 + idx * 120, 3.2, isFinal ? 0.095 : 0.065, delay);
-      tone(pitches[idx], isFinal ? 0.055 : 0.032, 'triangle', isFinal ? 0.06 : 0.04, delay, pitches[idx] * 0.72);
+      noiseBurst(isFinal ? 0.038 : 0.024, isFinal ? 1300 : 1750 + idx * 110, 3.2, isFinal ? 0.1 : 0.062, delay);
+      tone(pitches[idx], isFinal ? 0.06 : 0.032, 'triangle', isFinal ? 0.065 : 0.038, delay, pitches[idx] * 0.72);
     });
   },
 

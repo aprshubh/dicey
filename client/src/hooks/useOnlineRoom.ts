@@ -198,7 +198,7 @@ export function useOnlineRoom({
       opponentRollTimerRef.current = null;
       setOpponentRollingColor(null);
       if (roll.value === 6) soundFx.six();
-    }, 540);
+    }, 640);
   }, [screen, room?.game?.lastRoll, user, setLastDiceByColor]);
 
   // Online turn countdown (clock-skew-corrected via serverTime — M8)
@@ -330,8 +330,8 @@ export function useOnlineRoom({
     soundFx.diceRoll();
     try {
       // Feed the rolled value to the 3D die as soon as the server responds,
-      // while letting the roll deceleration finish cleanly (~560ms total)
-      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 560));
+      // while letting the roll deceleration finish cleanly (~640ms total)
+      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 640));
       const updated = await roomsApi.rollDice(targetRoomId, currentRoom.revision);
       if (activeRoomIdRef.current !== targetRoomId) return;
       const rolled = updated.game?.lastRoll?.value ?? updated.game?.diceValue ?? null;

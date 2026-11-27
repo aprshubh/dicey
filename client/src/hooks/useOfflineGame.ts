@@ -139,7 +139,7 @@ export function useOfflineGame({
       }
 
       setOfflineGame(result.state);
-    }, 560);
+    }, 640);
   }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner]);
 
   // Offline Bot turn & Human single-move auto-play
