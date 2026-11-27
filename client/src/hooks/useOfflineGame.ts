@@ -11,6 +11,46 @@ import {
 import type { GameState, PlayerColor } from '../types.js';
 import { soundFx } from '../utils/sound.js';
 
+const OFFLINE_GAME_STORAGE_KEY = 'dicey:active-offline-game';
+
+interface PersistedOfflineMatch {
+  game: GameState;
+  config: OfflineSetupConfig;
+}
+
+function loadSavedOfflineMatch(): PersistedOfflineMatch | null {
+  try {
+    const raw = sessionStorage.getItem(OFFLINE_GAME_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedOfflineMatch>;
+    if (
+      !parsed?.game ||
+      !parsed?.config ||
+      typeof parsed.game.id !== 'string' ||
+      !Array.isArray(parsed.game.players) ||
+      parsed.game.phase === 'finished'
+    ) {
+      sessionStorage.removeItem(OFFLINE_GAME_STORAGE_KEY);
+      return null;
+    }
+    return { game: parsed.game, config: parsed.config };
+  } catch {
+    return null;
+  }
+}
+
+function saveOfflineMatch(match: PersistedOfflineMatch | null): void {
+  try {
+    if (match && match.game.phase !== 'finished') {
+      sessionStorage.setItem(OFFLINE_GAME_STORAGE_KEY, JSON.stringify(match));
+    } else {
+      sessionStorage.removeItem(OFFLINE_GAME_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface UseOfflineGameOptions {
   isActiveScreen: boolean;
   isAnimatingMove: boolean;
@@ -28,12 +68,29 @@ export function useOfflineGame({
   flashBanner,
   clearBanner,
 }: UseOfflineGameOptions) {
-  const [offlineGame, setOfflineGame] = useState<GameState | null>(null);
-  const [lastOfflineConfig, setLastOfflineConfig] = useState<OfflineSetupConfig | null>(null);
+  const initialSavedRef = useRef<PersistedOfflineMatch | null | undefined>(undefined);
+  if (initialSavedRef.current === undefined) {
+    initialSavedRef.current = loadSavedOfflineMatch();
+  }
+
+  const [offlineGame, setOfflineGame] = useState<GameState | null>(
+    () => initialSavedRef.current?.game ?? null,
+  );
+  const [lastOfflineConfig, setLastOfflineConfig] = useState<OfflineSetupConfig | null>(
+    () => initialSavedRef.current?.config ?? null,
+  );
   const [isOfflineRolling, setIsOfflineRolling] = useState(false);
 
   const offlineRollTimerRef = useRef<number | null>(null);
-  const offlineGameIdRef = useRef<string | null>(null);
+  const offlineGameIdRef = useRef<string | null>(initialSavedRef.current?.game.id ?? null);
+
+  useEffect(() => {
+    if (offlineGame && lastOfflineConfig && offlineGame.phase !== 'finished') {
+      saveOfflineMatch({ game: offlineGame, config: lastOfflineConfig });
+    } else {
+      saveOfflineMatch(null);
+    }
+  }, [offlineGame, lastOfflineConfig]);
 
   const cancelOfflinePendingRoll = useCallback(() => {
     if (offlineRollTimerRef.current !== null) {

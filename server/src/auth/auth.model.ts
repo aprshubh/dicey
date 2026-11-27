@@ -13,6 +13,17 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
             minlength: [2, 'Name must be at least 2 characters long'],
             maxlength: [50, 'Name cannot exceed 50 characters'],
         },
+        username: {
+            type: String,
+            unique: true,
+            sparse: true,
+            trim: true,
+            lowercase: true,
+            minlength: [3, 'Username must be at least 3 characters long'],
+            maxlength: [20, 'Username cannot exceed 20 characters'],
+            match: [/^[a-z0-9_]+$/, 'Username can only contain lowercase letters, numbers, and underscores'],
+            index: true,
+        },
         email: {
             type: String,
             required: [true, 'Email is required'],

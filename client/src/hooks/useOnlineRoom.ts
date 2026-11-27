@@ -91,20 +91,22 @@ export function useOnlineRoom({
     });
   }, []);
 
-  const restoreSavedRoom = useCallback(async () => {
+  const restoreSavedRoom = useCallback(async (): Promise<RoomDocument | null> => {
     const savedRoomId = loadActiveRoomId();
-    if (!savedRoomId) return;
+    if (!savedRoomId) return null;
     try {
       const restored = await roomsApi.getRoom(savedRoomId);
       if (restored.status === 'finished') {
         saveActiveRoomId(null);
-        return;
+        return null;
       }
       activeRoomIdRef.current = restored.id;
       setRoom(restored);
       setScreen(restored.status === 'playing' && restored.game ? 'online-game' : 'online-lobby');
+      return restored;
     } catch {
       saveActiveRoomId(null);
+      return null;
     }
   }, [setScreen]);
 

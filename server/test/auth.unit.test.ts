@@ -28,7 +28,7 @@ import {
     verifyAndConsumeEmailToken,
 } from '../src/auth/utils/redis-token.util.js';
 import { generateRefreshToken } from '../src/auth/utils/token.util.js';
-import { registerSchema } from '../src/auth/auth.validator.js';
+import { registerSchema, updateProfileSchema, checkUsernameSchema } from '../src/auth/auth.validator.js';
 
 // In-memory Redis mock supporting GET, SET, DEL, EXISTS, INCR, EXPIRE, TTL, KEYS, SADD, SREM, SMEMBERS, and Lua scripts
 class InMemoryRedis {
@@ -547,6 +547,33 @@ const runAuthUnitTests = async () => {
         await clearEmailSendCooldown('verification', lockedUserEmail);
     }
     console.log('✓ OTP resend clears previous 5-attempt lockout so fresh OTP works immediately');
+
+    // 12. Unique username validation & availability checks
+    assert.equal(
+        registerSchema.safeParse({
+            body: { name: 'Tester', username: 'Ludo_King_01', email: 'u@example.com', password: 'Password1!' },
+        }).success,
+        true,
+        'Valid username should be normalized and accepted on registration',
+    );
+    assert.equal(
+        registerSchema.safeParse({
+            body: { name: 'Tester', username: 'ab', email: 'u@example.com', password: 'Password1!' },
+        }).success,
+        false,
+        'Username shorter than 3 chars must be rejected',
+    );
+    assert.equal(
+        updateProfileSchema.safeParse({ body: { username: 'bad user!' } }).success,
+        false,
+        'Username with spaces or invalid symbols must be rejected',
+    );
+    assert.equal(
+        checkUsernameSchema.safeParse({ query: { username: 'dicey_pro' } }).success,
+        true,
+        'Valid username query passes checkUsernameSchema',
+    );
+    console.log('✓ Unique username schema validation passed');
 };
 
 runAuthUnitTests().catch((err) => {

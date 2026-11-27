@@ -27,12 +27,29 @@ export interface ForgotPasswordResponse {
   };
 }
 
+export interface UsernameCheckResponseData {
+  username: string;
+  available: boolean;
+}
+
 export const authApi = {
-  async register(name: string, email: string, password: string): Promise<RegisterResponseData> {
+  async register(name: string, email: string, password: string, username?: string): Promise<RegisterResponseData> {
     const res = await request<{ success: boolean; message?: string; data: RegisterResponseData }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        ...(username ? { username } : {}),
+      }),
     });
+    return res.data;
+  },
+
+  async checkUsername(username: string): Promise<UsernameCheckResponseData> {
+    const res = await request<{ success: boolean; data: UsernameCheckResponseData }>(
+      `/auth/username-available?username=${encodeURIComponent(username)}`,
+    );
     return res.data;
   },
 
@@ -86,10 +103,11 @@ export const authApi = {
     });
   },
 
-  async updateProfile(name: string) {
+  async updateProfile(payload: string | { name?: string; username?: string }) {
+    const body = typeof payload === 'string' ? { name: payload } : payload;
     const res = await request<{ success: boolean; data: { user: IUser } }>('/auth/me', {
       method: 'PATCH',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(body),
     });
     return res.data.user;
   },

@@ -1,22 +1,143 @@
 :root {
-  color-scheme: light;
-  --bg-canvas: #faf6ee;
-  --bg-dots: #d6cfc0;
-  --surface: #ffffff;
-  --surface-tint: #fff9e6;
-  --surface-active: #fff3b0;
-  --ink: #111114;
-  --ink-soft: #3f3f46;
-  --ink-muted: #52525b;
+  /* Raw light / dark color tokens */
+  --bg-canvas-light: #faf6ee;
+  --bg-canvas-dark: #12131a;
+  --bg-dots-light: #d6cfc0;
+  --bg-dots-dark: #282b3a;
+  --surface-light: #ffffff;
+  --surface-dark: #1c1f2b;
+  --surface-muted-light: #f4efe4;
+  --surface-muted-dark: #262a39;
+  --surface-tint-light: #fff9e6;
+  --surface-tint-dark: #252838;
+  --surface-active-light: #fff3b0;
+  --surface-active-dark: #332f1c;
+  --seg-bg-light: #ede7d9;
+  --seg-bg-dark: #151722;
+  --ink-light: #111114;
+  --ink-dark: #f4f4f6;
+  --ink-soft-light: #3f3f46;
+  --ink-soft-dark: #d1d3de;
+  --ink-muted-light: #52525b;
+  --ink-muted-dark: #9ea2b4;
+  --border-ink-light: #111114;
+  --border-ink-dark: #454a63;
+  --shadow-ink-light: #111114;
+  --shadow-ink-dark: #06070b;
+  --alert-error-bg-light: #ffe4e6;
+  --alert-error-bg-dark: #3b1721;
+  --alert-error-text-light: #9f1239;
+  --alert-error-text-dark: #fda4af;
+  --alert-info-bg-light: #dcfce7;
+  --alert-info-bg-dark: #143322;
+  --alert-info-text-light: #14532d;
+  --alert-info-text-dark: #86efac;
+  --board-surface-light: #ffffff;
+  --board-surface-dark: #1b1e29;
+  --board-cell-stroke-light: #cbd5e1;
+  --board-cell-stroke-dark: #353a50;
+  --board-star-neutral-light: #94a3b8;
+  --board-star-neutral-dark: #6f7690;
+  --scrollbar-track-light: #ede7d9;
+  --scrollbar-track-dark: #151722;
+  --scrollbar-thumb-light: #6b6b76;
+  --scrollbar-thumb-dark: #686e8a;
+
+  /* Default (light) fallback tokens for browsers without light-dark() */
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-dots: var(--bg-dots-light);
+  --surface: var(--surface-light);
+  --surface-muted: var(--surface-muted-light);
+  --surface-tint: var(--surface-tint-light);
+  --surface-active: var(--surface-active-light);
+  --seg-bg: var(--seg-bg-light);
+  --ink: var(--ink-light);
+  --ink-soft: var(--ink-soft-light);
+  --ink-muted: var(--ink-muted-light);
+  --ink-on-accent: #111114;
+  --border-ink: var(--border-ink-light);
+  --shadow-ink: var(--shadow-ink-light);
+  --alert-error-bg: var(--alert-error-bg-light);
+  --alert-error-text: var(--alert-error-text-light);
+  --alert-info-bg: var(--alert-info-bg-light);
+  --alert-info-text: var(--alert-info-text-light);
+  --board-surface: var(--board-surface-light);
+  --board-cell-stroke: var(--board-cell-stroke-light);
+  --board-star-neutral: var(--board-star-neutral-light);
+  --scrollbar-track: var(--scrollbar-track-light);
+  --scrollbar-thumb: var(--scrollbar-thumb-light);
+
+  /* Fallback for browsers without light-dark() when OS prefers dark */
+  @media (prefers-color-scheme: dark) {
+    --bg-canvas: var(--bg-canvas-dark);
+    --bg-dots: var(--bg-dots-dark);
+    --surface: var(--surface-dark);
+    --surface-muted: var(--surface-muted-dark);
+    --surface-tint: var(--surface-tint-dark);
+    --surface-active: var(--surface-active-dark);
+    --seg-bg: var(--seg-bg-dark);
+    --ink: var(--ink-dark);
+    --ink-soft: var(--ink-soft-dark);
+    --ink-muted: var(--ink-muted-dark);
+    --border-ink: var(--border-ink-dark);
+    --shadow-ink: var(--shadow-ink-dark);
+    --alert-error-bg: var(--alert-error-bg-dark);
+    --alert-error-text: var(--alert-error-text-dark);
+    --alert-info-bg: var(--alert-info-bg-dark);
+    --alert-info-text: var(--alert-info-text-dark);
+    --board-surface: var(--board-surface-dark);
+    --board-cell-stroke: var(--board-cell-stroke-dark);
+    --board-star-neutral: var(--board-star-neutral-dark);
+    --scrollbar-track: var(--scrollbar-track-dark);
+    --scrollbar-thumb: var(--scrollbar-thumb-dark);
+  }
+
+  /* Modern automatic light-dark() tokens following computed color-scheme */
+  @supports (color: light-dark(white, black)) {
+    --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
+    --bg-dots: light-dark(var(--bg-dots-light), var(--bg-dots-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-muted: light-dark(var(--surface-muted-light), var(--surface-muted-dark));
+    --surface-tint: light-dark(var(--surface-tint-light), var(--surface-tint-dark));
+    --surface-active: light-dark(var(--surface-active-light), var(--surface-active-dark));
+    --seg-bg: light-dark(var(--seg-bg-light), var(--seg-bg-dark));
+    --ink: light-dark(var(--ink-light), var(--ink-dark));
+    --ink-soft: light-dark(var(--ink-soft-light), var(--ink-soft-dark));
+    --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
+    --border-ink: light-dark(var(--border-ink-light), var(--border-ink-dark));
+    --shadow-ink: light-dark(var(--shadow-ink-light), var(--shadow-ink-dark));
+    --alert-error-bg: light-dark(var(--alert-error-bg-light), var(--alert-error-bg-dark));
+    --alert-error-text: light-dark(var(--alert-error-text-light), var(--alert-error-text-dark));
+    --alert-info-bg: light-dark(var(--alert-info-bg-light), var(--alert-info-bg-dark));
+    --alert-info-text: light-dark(var(--alert-info-text-light), var(--alert-info-text-dark));
+    --board-surface: light-dark(var(--board-surface-light), var(--board-surface-dark));
+    --board-cell-stroke: light-dark(var(--board-cell-stroke-light), var(--board-cell-stroke-dark));
+    --board-star-neutral: light-dark(var(--board-star-neutral-light), var(--board-star-neutral-dark));
+    --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
+    --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+  }
+
+  /* Follow system preference by default; mirror <meta name="color-scheme"> overrides */
+  color-scheme: light dark;
+  accent-color: #22a7f2;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
   --lime: #c8ff00;
   --coral: #ff5c6c;
   --cobalt: #22a7f2;
   --sun: #ffc933;
   --mint: #2ec971;
   --danger: #e11d48;
-  --shadow-sm: 2.5px 2.5px 0 var(--ink);
-  --shadow-md: 4px 4px 0 var(--ink);
-  --shadow-lg: 6px 6px 0 var(--ink);
+  --shadow-sm: 2.5px 2.5px 0 var(--shadow-ink);
+  --shadow-md: 4px 4px 0 var(--shadow-ink);
+  --shadow-lg: 6px 6px 0 var(--shadow-ink);
   --target-size: 38px;
   --board-size: min(calc(100vw - 20px), calc(100dvh - 210px), 530px);
   --die-size: 36px;
@@ -133,9 +254,9 @@ input:focus-visible,
   font-size: 0.82rem;
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: var(--ink);
+  color: var(--ink-on-accent);
   background: var(--sun);
-  border: 2px solid var(--ink);
+  border: 2px solid var(--border-ink);
   box-shadow: var(--shadow-sm);
   padding: 0.25rem 0.7rem;
   border-radius: 999px;
@@ -149,7 +270,7 @@ input:focus-visible,
   min-block-size: var(--target-size);
   padding: 0.35rem 0.85rem;
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.8rem;
@@ -166,11 +287,11 @@ input:focus-visible,
 
 .top-pill-btn:active {
   transform: translate(2px, 2px);
-  box-shadow: 0.5px 0.5px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .top-pill-muted {
-  background: #f4efe4;
+  background: var(--surface-muted);
   color: var(--ink-soft);
 }
 
@@ -178,7 +299,7 @@ input:focus-visible,
   font-family: 'JetBrains Mono', monospace;
   letter-spacing: 0.08em;
   background: var(--lime);
-  color: var(--ink);
+  color: var(--ink-on-accent);
   font-weight: 800;
 }
 
@@ -188,21 +309,22 @@ input:focus-visible,
   min-inline-size: var(--target-size);
   min-block-size: var(--target-size);
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
 .icon-pill-btn:hover {
   background: var(--lime);
+  color: var(--ink-on-accent);
 }
 
 .icon-pill-btn:active {
   transform: translate(2px, 2px);
-  box-shadow: 0.5px 0.5px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 /* =========================================
@@ -359,14 +481,15 @@ input:focus-visible,
 
 .seo-landing-hero {
   background: var(--lime);
-  border: 2.5px solid var(--ink);
+  border: 2.5px solid var(--border-ink);
   border-radius: 1.25rem;
-  box-shadow: 5px 5px 0 var(--ink);
+  box-shadow: 5px 5px 0 var(--shadow-ink);
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.75rem;
+  color: var(--ink-on-accent);
 }
 
 .seo-landing-h1 {
@@ -374,14 +497,14 @@ input:focus-visible,
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.1;
-  color: var(--ink);
+  color: var(--ink-on-accent);
 }
 
 .seo-landing-lead {
   font-size: 0.92rem;
   font-weight: 500;
   line-height: 1.55;
-  color: var(--ink);
+  color: var(--ink-on-accent);
 }
 
 .seo-landing-actions {
@@ -520,8 +643,9 @@ a.top-pill-btn {
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  background: var(--ink);
+  background: #111114;
   color: var(--lime);
+  border: 1.5px solid var(--border-ink);
   padding: 0.2rem 0.48rem;
   border-radius: 6px;
   transform: rotate(-3deg);
@@ -564,7 +688,7 @@ a.top-pill-btn {
 
 .mode-online {
   background: var(--lime);
-  color: var(--ink);
+  color: var(--ink-on-accent);
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -592,7 +716,7 @@ a.top-pill-btn {
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  background: var(--ink);
+  background: #111114;
   color: var(--lime);
   padding: 0.22rem 0.58rem;
   border-radius: 999px;
@@ -658,12 +782,12 @@ a.top-pill-btn {
 
 .mode-computer {
   background: var(--coral);
-  color: var(--ink);
+  color: var(--ink-on-accent);
 }
 
 .mode-local {
   background: var(--cobalt);
-  color: var(--ink);
+  color: var(--ink-on-accent);
 }
 
 .mode-icon {
@@ -671,8 +795,8 @@ a.top-pill-btn {
   block-size: 42px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.35);
-  border: 2px solid var(--ink);
-  color: var(--ink);
+  border: 2px solid var(--ink-on-accent);
+  color: var(--ink-on-accent);
   display: grid;
   place-items: center;
   flex: none;
@@ -782,9 +906,9 @@ a.top-pill-btn {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.7rem;
   font-weight: 800;
-  color: var(--ink);
+  color: var(--ink-on-accent);
   background: var(--lime);
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   padding: 0.05rem 0.36rem;
   border-radius: 999px;
   flex: none;
@@ -837,8 +961,8 @@ a.top-pill-btn {
   inline-size: 48px;
   block-size: 48px;
   border-radius: 13px;
-  border: 2px solid var(--ink);
-  background: #f4efe4;
+  border: 2px solid var(--border-ink);
+  background: var(--surface-muted);
   display: grid;
   place-items: center;
   padding: 3px;
@@ -1116,7 +1240,7 @@ a.top-pill-btn {
   block-size: fit-content;
   padding: 0.48rem 1.15rem;
   border-radius: 999px;
-  background: var(--ink);
+  background: #111114;
   border: 2.5px solid var(--lime);
   color: var(--lime);
   font-family: 'JetBrains Mono', monospace;
@@ -1125,7 +1249,7 @@ a.top-pill-btn {
   letter-spacing: 0.08em;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 4px 4px 0 rgba(17, 17, 20, 0.4);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
 }
 
 /* =========================================
@@ -1208,8 +1332,12 @@ a.top-pill-btn {
   gap: 0.35rem;
   padding: 0.28rem;
   border-radius: 0.9rem;
-  background: #ede7d9;
-  border: 2px solid var(--ink);
+  background: var(--seg-bg);
+  border: 2px solid var(--border-ink);
+}
+
+.segmented-tabs-3 {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .seg-tab {
@@ -1225,9 +1353,9 @@ a.top-pill-btn {
 }
 
 .seg-tab.active {
-  background: var(--ink);
-  color: var(--lime);
-  border-color: var(--ink);
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  border-color: var(--border-ink);
 }
 
 .auth-form,
@@ -1325,10 +1453,10 @@ a.top-pill-btn {
 .btn-gold {
   min-block-size: 50px;
   padding: 0.75rem 1.25rem;
-  border: 2.5px solid var(--ink);
+  border: 2.5px solid var(--border-ink);
   border-radius: 0.95rem;
   background: var(--lime);
-  color: var(--ink);
+  color: var(--ink-on-accent);
   font-size: 0.98rem;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -1405,16 +1533,16 @@ a.top-pill-btn {
 }
 
 .form-alert-error {
-  background: #ffe4e6;
-  color: #9f1239;
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
   @media (prefers-reduced-motion: no-preference) {
     animation: alert-shake 0.3s var(--ease-out) both;
   }
 }
 
 .form-alert-info {
-  background: #dcfce7;
-  color: #14532d;
+  background: var(--alert-info-bg);
+  color: var(--alert-info-text);
 }
 
 .verify-inline-row {
@@ -1465,6 +1593,7 @@ a.top-pill-btn {
 
 .count-pill.selected {
   background: var(--sun);
+  color: var(--ink-on-accent);
   font-weight: 800;
 }
 
@@ -1570,21 +1699,21 @@ a.top-pill-btn {
   gap: 0.15rem;
   padding: 0.85rem;
   border-radius: 1rem;
-  border: 2.5px dashed var(--ink);
+  border: 2.5px dashed var(--ink-on-accent);
   background: var(--sun);
-  color: var(--ink);
+  color: var(--ink-on-accent);
   font-family: 'JetBrains Mono', monospace;
   font-size: 1.75rem;
   font-weight: 800;
   letter-spacing: 0.24em;
   cursor: pointer;
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
   transition: transform 0.1s ease, box-shadow 0.1s ease;
 }
 
 .room-code-big:active {
   transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--ink);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
 }
 
 .copy-hint {
@@ -1593,7 +1722,7 @@ a.top-pill-btn {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ink-soft);
+  color: rgba(17, 17, 20, 0.78);
 }
 
 .waiting-seats {
@@ -1639,8 +1768,9 @@ a.top-pill-btn {
   letter-spacing: 0.08em;
   padding: 0.15rem 0.48rem;
   border-radius: 999px;
-  background: var(--ink);
+  background: #111114;
   color: var(--lime);
+  border: 1.5px solid var(--border-ink);
 }
 
 .waiting-host-note {
@@ -1737,10 +1867,10 @@ a.top-pill-btn {
   font-weight: 800;
   letter-spacing: 0.18em;
   background: var(--sun);
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   padding: 0.15rem 0.6rem;
   border-radius: 999px;
-  color: var(--ink);
+  color: var(--ink-on-accent);
   margin-block-start: 0.25rem;
 }
 
@@ -1791,7 +1921,7 @@ a.top-pill-btn {
 
 .login-pill-btn {
   background: var(--lime);
-  color: var(--ink);
+  color: var(--ink-on-accent);
   font-weight: 800;
 }
 
@@ -1983,13 +2113,13 @@ a.top-pill-btn {
   min-block-size: 46px;
   padding: 0.65rem 1rem;
   border-radius: 0.9rem;
-  border: 2px solid var(--ink);
-  background: #ffe4e6;
-  color: #9f1239;
+  border: 2px solid var(--border-ink);
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
   font-size: 0.92rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
   transition: transform 0.1s ease, box-shadow 0.1s ease;
 }
 
@@ -2406,23 +2536,214 @@ a.top-pill-btn {
   min-block-size: 40px;
   padding: 0.45rem 0.95rem;
   border-radius: 0.75rem;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--border-ink);
   background: var(--lime);
-  color: var(--ink);
+  color: var(--ink-on-accent);
   font-size: 0.84rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  box-shadow: 2.5px 2.5px 0 var(--shadow-ink);
   transition: transform 0.1s var(--ease-press), box-shadow 0.1s ease;
 }
 
 .chat-send-btn:active:not(:disabled) {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 1px 1px 0 var(--ink);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
 }
 
 .chat-send-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
   box-shadow: none;
+}
+
+/* =========================================
+   SETTINGS MODAL (THEME, AUDIO & MUSIC)
+   ========================================= */
+.settings-dialog {
+  gap: 1rem;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.settings-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.62rem 0.82rem;
+  border-radius: 0.85rem;
+  border: 2px solid var(--border-ink);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 2.5px 2.5px 0 var(--shadow-ink);
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.settings-switch-row.is-disabled {
+  opacity: 0.52;
+}
+
+.settings-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-inline-size: 0;
+}
+
+.settings-switch-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.settings-switch-desc {
+  font-size: 0.73rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  line-height: 1.25;
+}
+
+/* Native HTML switch with clean cross-browser pill switch fallback */
+.dicey-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 46px;
+  block-size: 26px;
+  border-radius: 999px;
+  border: 2px solid var(--border-ink);
+  background: var(--surface-muted);
+  cursor: pointer;
+  margin: 0;
+  transition: background-color 0.16s ease;
+}
+
+.dicey-switch::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 0.16s var(--ease-out), background-color 0.16s ease;
+}
+
+.dicey-switch:checked {
+  background: var(--lime);
+}
+
+.dicey-switch:checked::before {
+  transform: translateX(20px);
+  background: var(--ink-on-accent);
+}
+
+.dicey-switch:disabled {
+  cursor: not-allowed;
+}
+
+.dicey-switch:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 3px;
+}
+
+/* Username handle & live availability indicator */
+.username-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.username-prefix {
+  position: absolute;
+  inset-inline-start: 0.85rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.username-field-input {
+  padding-inline-start: 1.9rem;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.username-status {
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.username-status-ok {
+  color: var(--mint);
+}
+
+.username-status-taken {
+  color: var(--coral);
+}
+
+.username-status-checking {
+  color: var(--ink-muted);
+}
+
+.profile-username-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--cobalt);
+  line-height: 1.25;
+}
+
+.profile-username-missing {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+/* Header icon actions cluster */
+.header-icon-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* Team badges keep dark ink on pastel pills */
+.team-badge-1,
+.team-badge-2,
+.assist-badge,
+.btn-ghost-sm {
+  color: var(--ink-on-accent);
+}
+
+.chat-error-banner {
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
+}
+
+.chat-toggle-btn.is-open {
+  color: var(--ink-on-accent);
+}
+
+.seo-guide-chip:hover {
+  color: var(--ink-on-accent);
+}
+
+.chat-quick-chip:hover:not(:disabled) {
+  color: var(--ink-on-accent);
 }

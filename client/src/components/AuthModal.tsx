@@ -4,12 +4,13 @@ import { ApiError } from '../api/client.js';
 import { Modal } from '../motion/index.js';
 import type { IUser } from '../types.js';
 
-type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
+export type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
 
 interface AuthModalProps {
   open: boolean;
   initialMode?: AuthMode;
   initialToken?: string;
+  onModeChange?: (mode: AuthMode) => void;
   onClose: () => void;
   onSuccess: (user: IUser) => void;
 }
@@ -18,11 +19,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   initialMode = 'login',
   initialToken = '',
+  onModeChange,
   onClose,
   onSuccess,
 }) => {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState(initialToken);
@@ -50,8 +54,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setCode('');
       setShowPassword(false);
       setNeedsVerify(false);
+      setUsernameStatus('idle');
     }
   }, [open, initialMode, initialToken]);
+
+  useEffect(() => {
+    if (!open || mode !== 'register') {
+      setUsernameStatus('idle');
+      return;
+    }
+    const clean = username.trim().toLowerCase();
+    if (!clean) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(clean)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = window.setTimeout(() => {
+      void authApi
+        .checkUsername(clean)
+        .then((res) => {
+          if (!cancelled) setUsernameStatus(res.available ? 'available' : 'taken');
+        })
+        .catch(() => {
+          if (!cancelled) setUsernameStatus('idle');
+        });
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, mode, username]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -60,6 +97,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setNeedsVerify(false);
     setShowPassword(false);
     if (next !== 'verify' && next !== 'reset') setCode('');
+    onModeChange?.(next);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -75,10 +113,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setShowPassword(false);
         onSuccess(res.user);
       } else if (mode === 'register') {
-        const res = await authApi.register(name.trim(), email.trim(), password);
+        const cleanUsername = username.trim().toLowerCase();
+        if (!/^[a-z0-9_]{3,20}$/.test(cleanUsername)) {
+          setError('Username must be 3–20 characters (lowercase letters, numbers, underscores).');
+          setLoading(false);
+          return;
+        }
+        const res = await authApi.register(name.trim(), email.trim(), password, cleanUsername);
         const devCode = res.verificationToken ?? '';
         setCode(devCode);
         setMode('verify');
+        onModeChange?.('verify');
         if (devCode) {
           setInfo(`Development mode: verification OTP ${devCode} pre-filled.`);
         } else if (res.emailSent === false) {
@@ -111,6 +156,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const devCode = res.data?.resetToken ?? '';
         setCode(devCode);
         setMode('reset');
+        onModeChange?.('reset');
         setInfo(
           devCode
             ? `Development mode: password reset OTP ${devCode} pre-filled.`
@@ -242,24 +288,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onSubmit={(e) => void handleSubmit(e)}
       >
         {mode === 'register' && (
-          <div className="field-block">
-            <label htmlFor="modal-name">Player Name</label>
-            <input
-              id="modal-name"
-              name="name"
-              type="text"
-              className="field-input"
-              required
-              minLength={2}
-              maxLength={40}
-              autoComplete="name"
-              enterKeyHint="next"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your name"
-              autoFocus
-            />
-          </div>
+          <>
+            <div className="field-block">
+              <label htmlFor="modal-name">Player Name</label>
+              <input
+                id="modal-name"
+                name="name"
+                type="text"
+                className="field-input"
+                required
+                minLength={2}
+                maxLength={40}
+                autoComplete="name"
+                enterKeyHint="next"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                autoFocus
+              />
+            </div>
+            <div className="field-block">
+              <label htmlFor="modal-username">Unique Username</label>
+              <div className="username-input-wrap">
+                <span className="username-prefix" aria-hidden="true">@</span>
+                <input
+                  id="modal-username"
+                  name="username"
+                  type="text"
+                  className="field-input username-field-input"
+                  required
+                  minLength={3}
+                  maxLength={20}
+                  pattern="[a-z0-9_]{3,20}"
+                  autoComplete="username"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                  value={username}
+                  onChange={(e) =>
+                    setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20))
+                  }
+                  placeholder="ludo_king"
+                />
+              </div>
+              {usernameStatus === 'checking' && (
+                <span className="username-status username-status-checking">Checking availability…</span>
+              )}
+              {usernameStatus === 'available' && (
+                <span className="username-status username-status-ok">@{username} is available!</span>
+              )}
+              {usernameStatus === 'taken' && (
+                <span className="username-status username-status-taken">@{username} is already taken.</span>
+              )}
+              {usernameStatus === 'invalid' && (
+                <span className="field-hint">3–20 chars: lowercase letters, numbers &amp; underscores.</span>
+              )}
+            </div>
+          </>
         )}
 
         <div className="field-block">
@@ -352,7 +438,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        <button type="submit" className="btn-gold btn-full" disabled={loading}>
+        <button
+          type="submit"
+          className="btn-gold btn-full"
+          disabled={
+            loading ||
+            (mode === 'register' && (usernameStatus === 'taken' || usernameStatus === 'invalid'))
+          }
+        >
           {loading
             ? 'Please wait…'
             : mode === 'login'

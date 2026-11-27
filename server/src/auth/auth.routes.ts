@@ -14,6 +14,7 @@ import {
     updateProfileSchema,
     verifyEmailSchema,
     resendVerificationSchema,
+    checkUsernameSchema,
 } from './auth.validator.js';
 
 const router = Router();
@@ -86,6 +87,14 @@ router.post(
     rateLimiter({ prefix: 'ratelimit:reset-password', maxRequests: 5, windowSeconds: 900 }),
     validate(resetPasswordSchema),
     authController.resetPassword
+);
+
+// Public username availability check
+router.get(
+    '/username-available',
+    rateLimiter({ prefix: 'ratelimit:username-check', maxRequests: 60, windowSeconds: 60 }),
+    validate(checkUsernameSchema),
+    authController.checkUsername
 );
 
 // Optional session probe (returns 200 with user: null when unauthenticated, avoiding noisy browser 401 logs)

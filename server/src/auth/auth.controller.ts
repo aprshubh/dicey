@@ -324,6 +324,34 @@ export class AuthController {
         }
     };
 
+    public checkUsername = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const rawUsername = typeof req.query.username === 'string' ? req.query.username : '';
+            let excludeUserId: string | undefined;
+            const authHeader = req.headers.authorization;
+            const token =
+                authHeader && authHeader.startsWith('Bearer ')
+                    ? authHeader.split(' ')[1]
+                    : req.cookies?.accessToken;
+            if (token) {
+                try {
+                    const decoded = verifyAccessToken(token);
+                    excludeUserId = decoded.userId;
+                } catch {
+                    // Ignore invalid/expired token for public availability check
+                }
+            }
+
+            const result = await authService.checkUsernameAvailability(rawUsername, excludeUserId);
+            res.status(200).json({
+                success: true,
+                data: result,
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+
     public updateProfile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
             const userId = req.user!.userId;

@@ -1,6 +1,10 @@
 import React, { useEffect, useId, useState } from 'react';
 import type { OfflineSetupConfig } from '../engine/offlineLudo.js';
 import { Modal } from '../motion/index.js';
+import {
+  DEFAULT_OFFLINE_SETTINGS,
+  type OfflineQuerySettings,
+} from '../router/routes.js';
 import type { OfflineMode, PlayerColor, TokensToWin } from '../types.js';
 import { soundFx } from '../utils/sound.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
@@ -10,6 +14,8 @@ const COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
 interface OfflineSetupDialogProps {
   open: boolean;
   initialMode: OfflineMode;
+  initialSettings?: OfflineQuerySettings;
+  onSettingsChange?: (settings: OfflineQuerySettings) => void;
   onClose: () => void;
   onStartMatch: (config: OfflineSetupConfig) => void;
 }
@@ -17,15 +23,17 @@ interface OfflineSetupDialogProps {
 export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
   open,
   initialMode,
+  initialSettings = DEFAULT_OFFLINE_SETTINGS,
+  onSettingsChange,
   onClose,
   onStartMatch,
 }) => {
   const setupHeadingId = useId();
   const [setupMode, setSetupMode] = useState<OfflineMode>(initialMode);
-  const [setupCount, setSetupCount] = useState<2 | 3 | 4>(2);
-  const [setupTeamMode, setSetupTeamMode] = useState<boolean>(false);
-  const [setupTokensToWin, setSetupTokensToWin] = useState<TokensToWin>(4);
-  const [setupColor, setSetupColor] = useState<PlayerColor>('red');
+  const [setupCount, setSetupCount] = useState<2 | 3 | 4>(initialSettings.playerCount);
+  const [setupTeamMode, setSetupTeamMode] = useState<boolean>(initialSettings.teamMode);
+  const [setupTokensToWin, setSetupTokensToWin] = useState<TokensToWin>(initialSettings.tokensToWin);
+  const [setupColor, setSetupColor] = useState<PlayerColor>(initialSettings.humanColor);
   const [setupNames, setSetupNames] = useState<string[]>([
     'Player 1',
     'Player 2',
@@ -36,11 +44,27 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
   useEffect(() => {
     if (open) {
       setSetupMode(initialMode);
-      setSetupCount(2);
-      setSetupTeamMode(false);
-      setSetupTokensToWin(4);
+      setSetupCount(initialSettings.teamMode ? 4 : initialSettings.playerCount);
+      setSetupTeamMode(initialSettings.teamMode);
+      setSetupTokensToWin(initialSettings.tokensToWin);
+      setSetupColor(initialSettings.humanColor);
     }
-  }, [open, initialMode]);
+  }, [
+    open,
+    initialMode,
+    initialSettings.teamMode,
+    initialSettings.playerCount,
+    initialSettings.tokensToWin,
+    initialSettings.humanColor,
+  ]);
+
+  const emitSettings = (next: Partial<OfflineQuerySettings>) => {
+    const teamMode = next.teamMode ?? setupTeamMode;
+    const playerCount = teamMode ? 4 : (next.playerCount ?? setupCount);
+    const tokensToWin = next.tokensToWin ?? setupTokensToWin;
+    const humanColor = next.humanColor ?? setupColor;
+    onSettingsChange?.({ teamMode, playerCount, tokensToWin, humanColor });
+  };
 
   return (
     <Modal open={open} onClose={onClose} labelledBy={setupHeadingId} className="setup-dialog">
@@ -82,6 +106,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
               onClick={() => {
                 soundFx.click();
                 setSetupTeamMode(false);
+                emitSettings({ teamMode: false });
               }}
             >
               Solo
@@ -94,6 +119,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
                 soundFx.click();
                 setSetupTeamMode(true);
                 setSetupCount(4);
+                emitSettings({ teamMode: true, playerCount: 4 });
               }}
             >
               2v2 Teams
@@ -116,6 +142,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
               onClick={() => {
                 soundFx.click();
                 setSetupTokensToWin(4);
+                emitSettings({ tokensToWin: 4 });
               }}
             >
               4 Gotis (Classic)
@@ -127,6 +154,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
               onClick={() => {
                 soundFx.click();
                 setSetupTokensToWin(1);
+                emitSettings({ tokensToWin: 1 });
               }}
             >
               1 Goti (Quick)
@@ -146,6 +174,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
                   onClick={() => {
                     soundFx.click();
                     setSetupCount(n);
+                    emitSettings({ playerCount: n });
                   }}
                 >
                   {n} Players
@@ -168,6 +197,7 @@ export const OfflineSetupDialog: React.FC<OfflineSetupDialogProps> = ({
                   onClick={() => {
                     soundFx.click();
                     setSetupColor(c);
+                    emitSettings({ humanColor: c });
                   }}
                   aria-label={COLOR_PALETTE[c].label}
                   aria-pressed={setupColor === c}

@@ -42,6 +42,7 @@ interface GameTableScreenProps {
   bannerText: string | null;
   soundOn: boolean;
   onToggleSound: () => void;
+  onOpenSettings: () => void;
   onExit: () => void;
   onPlayAgainOffline: (config: OfflineSetupConfig) => void;
   onRoll: () => void;
@@ -67,6 +68,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   bannerText,
   soundOn,
   onToggleSound,
+  onOpenSettings,
   onExit,
   onPlayAgainOffline,
   onRoll,
@@ -285,8 +287,24 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <button
             type="button"
             className="icon-pill-btn"
+            onClick={() => {
+              soundFx.click();
+              onOpenSettings();
+            }}
+            aria-label="Open theme and audio settings"
+            title="Theme & Sound Settings"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className="icon-pill-btn"
             onClick={onToggleSound}
-            aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
+            aria-label={soundOn ? 'Mute all audio' : 'Unmute all audio'}
           >
             {soundOn ? (
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

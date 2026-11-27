@@ -2,11 +2,14 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
 import { roomsApi } from '../api/rooms.js';
 import { Modal } from '../motion/index.js';
+import type { ProfileSection } from '../router/routes.js';
 import type { IUser, UserMatchStats } from '../types.js';
 
 interface ProfileModalProps {
   open: boolean;
   user: IUser | null;
+  section?: ProfileSection;
+  onSectionChange?: (section: ProfileSection) => void;
   onClose: () => void;
   onUserUpdated: (user: IUser) => void;
   onLogout: () => void;
@@ -15,14 +18,18 @@ interface ProfileModalProps {
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   open,
   user,
+  section = 'overview',
+  onSectionChange,
   onClose,
   onUserUpdated,
   onLogout,
 }) => {
   const [stats, setStats] = useState<UserMatchStats | null>(null);
-  const [editingName, setEditingName] = useState(false);
+  const [editingName, setEditingName] = useState(section === 'edit-name');
   const [nameInput, setNameInput] = useState('');
-  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [usernameInput, setUsernameInput] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  const [showPasswordForm, setShowPasswordForm] = useState(section === 'change-password');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,12 +40,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const initializedForUserIdRef = useRef<string | null>(null);
   const userId = user?.id ?? null;
 
+  const updateSection = (next: ProfileSection) => {
+    setEditingName(next === 'edit-name');
+    setShowPasswordForm(next === 'change-password');
+    onSectionChange?.(next);
+  };
+
+  useEffect(() => {
+    if (open) {
+      setEditingName(section === 'edit-name');
+      setShowPasswordForm(section === 'change-password');
+    }
+  }, [open, section]);
+
   useEffect(() => {
     if (open && userId) {
       if (initializedForUserIdRef.current !== userId) {
         initializedForUserIdRef.current = userId;
-        setEditingName(false);
-        setShowPasswordForm(false);
         setCurrentPassword('');
         setNewPassword('');
         setError('');
@@ -57,22 +75,64 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   useEffect(() => {
     if (user && !editingName) {
       setNameInput(user.name);
+      setUsernameInput(user.username ?? '');
+      setUsernameStatus('idle');
     }
-  }, [user?.name, editingName]);
+  }, [user?.name, user?.username, editingName]);
+
+  useEffect(() => {
+    if (!open || !editingName) {
+      setUsernameStatus('idle');
+      return;
+    }
+    const clean = usernameInput.trim().toLowerCase();
+    if (!clean || clean === (user?.username ?? '')) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(clean)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = window.setTimeout(() => {
+      void authApi
+        .checkUsername(clean)
+        .then((res) => {
+          if (!cancelled) setUsernameStatus(res.available ? 'available' : 'taken');
+        })
+        .catch(() => {
+          if (!cancelled) setUsernameStatus('idle');
+        });
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, editingName, usernameInput, user?.username]);
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nameInput.trim()) return;
+    const cleanUsername = usernameInput.trim().toLowerCase();
+    if (cleanUsername && !/^[a-z0-9_]{3,20}$/.test(cleanUsername)) {
+      setError('Username must be 3–20 characters (lowercase letters, numbers, underscores).');
+      return;
+    }
     setBusy(true);
     setError('');
     setInfo('');
     try {
-      const updated = await authApi.updateProfile(nameInput.trim());
+      const updated = await authApi.updateProfile({
+        name: nameInput.trim(),
+        ...(cleanUsername ? { username: cleanUsername } : {}),
+      });
       onUserUpdated(updated);
-      setEditingName(false);
-      setInfo('Name updated.');
+      updateSection('overview');
+      setInfo('Profile updated.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update name.');
+      setError(err instanceof Error ? err.message : 'Could not update profile.');
     } finally {
       setBusy(false);
     }
@@ -87,7 +147,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       await authApi.changePassword(currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
-      setShowPasswordForm(false);
+      updateSection('overview');
       setInfo('Password changed successfully.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change password.');
@@ -135,6 +195,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </span>
             )}
           </div>
+          {user.username ? (
+            <span className="profile-username-badge">@{user.username}</span>
+          ) : (
+            <span className="profile-username-missing">No username set yet</span>
+          )}
           <span className="profile-email">{user.email}</span>
         </div>
       </div>
@@ -172,14 +237,52 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               autoFocus
             />
           </div>
+          <div className="field-block">
+            <label htmlFor="profile-username-input">Unique Username</label>
+            <div className="username-input-wrap">
+              <span className="username-prefix" aria-hidden="true">@</span>
+              <input
+                id="profile-username-input"
+                type="text"
+                className="field-input field-compact username-field-input"
+                minLength={3}
+                maxLength={20}
+                pattern="[a-z0-9_]{3,20}"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={usernameInput}
+                onChange={(e) =>
+                  setUsernameInput(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20))
+                }
+                placeholder="your_unique_handle"
+              />
+            </div>
+            {usernameStatus === 'checking' && (
+              <span className="username-status username-status-checking">Checking availability…</span>
+            )}
+            {usernameStatus === 'available' && (
+              <span className="username-status username-status-ok">@{usernameInput} is available!</span>
+            )}
+            {usernameStatus === 'taken' && (
+              <span className="username-status username-status-taken">@{usernameInput} is already taken.</span>
+            )}
+            {usernameStatus === 'invalid' && (
+              <span className="field-hint">3–20 chars: lowercase letters, numbers &amp; underscores.</span>
+            )}
+          </div>
           <div className="profile-inline-actions">
-            <button type="submit" className="btn-gold btn-compact-gold" disabled={busy}>
+            <button
+              type="submit"
+              className="btn-gold btn-compact-gold"
+              disabled={busy || usernameStatus === 'taken' || usernameStatus === 'invalid'}
+            >
               {busy ? 'Saving…' : 'Save'}
             </button>
             <button
               type="button"
               className="btn-outline btn-compact-outline"
-              onClick={() => setEditingName(false)}
+              onClick={() => updateSection('overview')}
             >
               Cancel
             </button>
@@ -189,12 +292,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <button
           type="button"
           className="profile-action-row"
-          onClick={() => {
-            setShowPasswordForm(false);
-            setEditingName(true);
-          }}
+          onClick={() => updateSection('edit-name')}
         >
-          <span>Edit Name</span>
+          <span>Edit Name &amp; Username</span>
           <span aria-hidden="true">›</span>
         </button>
       )}
@@ -235,7 +335,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <button
               type="button"
               className="btn-outline btn-compact-outline"
-              onClick={() => setShowPasswordForm(false)}
+              onClick={() => updateSection('overview')}
             >
               Cancel
             </button>
@@ -245,10 +345,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <button
           type="button"
           className="profile-action-row"
-          onClick={() => {
-            setEditingName(false);
-            setShowPasswordForm(true);
-          }}
+          onClick={() => updateSection('change-password')}
         >
           <span>Change Password</span>
           <span aria-hidden="true">›</span>

@@ -60,8 +60,17 @@ export class AuthService {
             throw new ConflictError('A user with this email address already exists');
         }
 
+        const normalizedUsername = input.username?.trim().toLowerCase();
+        if (normalizedUsername) {
+            const existingUsername = await User.findOne({ username: normalizedUsername });
+            if (existingUsername) {
+                throw new ConflictError('This username is already taken');
+            }
+        }
+
         const user = new User({
             name: input.name,
+            ...(normalizedUsername ? { username: normalizedUsername } : {}),
             email: input.email.toLowerCase(),
             password: input.password,
         });
@@ -434,6 +443,19 @@ export class AuthService {
         return user.toJSON() as unknown as IUserResponse;
     }
 
+    public async checkUsernameAvailability(
+        username: string,
+        excludeUserId?: string,
+    ): Promise<{ username: string; available: boolean }> {
+        const normalized = username.trim().toLowerCase();
+        const query: Record<string, unknown> = { username: normalized };
+        if (excludeUserId) {
+            query._id = { $ne: excludeUserId };
+        }
+        const existing = await User.findOne(query).select('_id').lean();
+        return { username: normalized, available: !existing };
+    }
+
     public async updateProfile(userId: string, input: UpdateProfileInput): Promise<IUserResponse> {
         const user = await User.findById(userId);
         if (!user) {
@@ -442,6 +464,20 @@ export class AuthService {
 
         if (input.name) {
             user.name = input.name;
+        }
+
+        if (input.username !== undefined) {
+            const normalizedUsername = input.username.trim().toLowerCase();
+            if (normalizedUsername !== user.username) {
+                const existingUsername = await User.findOne({
+                    username: normalizedUsername,
+                    _id: { $ne: userId },
+                }).select('_id').lean();
+                if (existingUsername) {
+                    throw new ConflictError('This username is already taken');
+                }
+                user.username = normalizedUsername;
+            }
         }
 
         await user.save();

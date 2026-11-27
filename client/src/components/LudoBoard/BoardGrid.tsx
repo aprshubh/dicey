@@ -72,14 +72,14 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
                 className="yard-turn-glow"
               />
             )}
-            {/* White inner court */}
+            {/* Inner court */}
             <rect
               x={base.x + 34}
               y={base.y + 34}
               width="172"
               height="172"
               rx="22"
-              fill="#ffffff"
+              fill="var(--board-surface, #ffffff)"
               filter="url(#yard-card-shadow)"
             />
             {/* 4 Token sockets */}
@@ -119,7 +119,7 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
                   ? 'blue'
                   : null;
         const isSafe = SAFE_CELLS.has(index);
-        const fill = startColor ? COLOR_PALETTE[startColor].main : '#ffffff';
+        const fill = startColor ? COLOR_PALETTE[startColor].main : 'var(--board-surface, #ffffff)';
         const cx = col * 40 + 20;
         const cy = row * 40 + 20;
 
@@ -131,14 +131,14 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
               width="40"
               height="40"
               fill={fill}
-              stroke="#cbd5e1"
+              stroke="var(--board-cell-stroke, #cbd5e1)"
               strokeWidth="1.2"
             />
             {isSafe &&
               renderStar(
                 cx,
                 cy,
-                startColor ? '#ffffff' : '#94a3b8',
+                startColor ? '#ffffff' : 'var(--board-star-neutral, #94a3b8)',
                 `star-${index}`
               )}
             {index === 50 && renderEntryArrow(cx, cy, 0, COLOR_PALETTE.red.main, 'arrow-red')}

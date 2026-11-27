@@ -6,6 +6,7 @@ export type UserRole = 'user' | 'admin' | 'moderator';
 export interface IUser {
     _id: Types.ObjectId;
     name: string;
+    username?: string;
     email: string;
     password?: string;
     role: UserRole;
@@ -24,6 +25,7 @@ export type IUserDocument = IUser & Document<Types.ObjectId>;
 export interface IUserResponse {
     id: string;
     name: string;
+    username?: string;
     email: string;
     role: UserRole;
     isActive: boolean;

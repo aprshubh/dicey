@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildRouteUrl,
+  getRouteTitle,
+  isKnownRoute,
+  parseRoute,
+  sanitizeNextPath,
+  sanitizeRoomCode,
+} from '../src/router/routes.js';
+
+test('parses home and SEO routes accurately', () => {
+  assert.deepEqual(parseRoute('/'), { kind: 'home' });
+  assert.deepEqual(parseRoute('/ludo-rules/'), { kind: 'seo', path: '/ludo-rules' });
+  assert.deepEqual(parseRoute('/ludo-rules-in-hindi'), {
+    kind: 'seo',
+    path: '/ludo-rules-in-hindi',
+  });
+  assert.equal(isKnownRoute('/play-ludo-with-friends'), true);
+  assert.equal(isKnownRoute('/does-not-exist'), false);
+  assert.deepEqual(parseRoute('/does-not-exist'), { kind: 'home' });
+});
+
+test('parses and serializes offline setup and game routes with clean non-default settings', () => {
+  const defaultVsComputer = parseRoute('/play/vs-computer');
+  assert.deepEqual(defaultVsComputer, {
+    kind: 'offline-setup',
+    mode: 'vs-computer',
+    settings: {
+      teamMode: false,
+      tokensToWin: 4,
+      playerCount: 2,
+      humanColor: 'red',
+    },
+  });
+  // Default settings produce a clean URL with no noisy query params
+  assert.equal(buildRouteUrl(defaultVsComputer), '/play/vs-computer');
+
+  const parsed = parseRoute('/play/vs-computer', '?format=2v2&win=1&players=2&color=green');
+  assert.deepEqual(parsed, {
+    kind: 'offline-setup',
+    mode: 'vs-computer',
+    settings: {
+      teamMode: true,
+      tokensToWin: 1,
+      playerCount: 4, // forced to 4 in 2v2 mode
+      humanColor: 'green',
+    },
+  });
+  assert.equal(buildRouteUrl(parsed), '/play/vs-computer?format=2v2&win=1&color=green');
+
+  const passAndPlay = parseRoute('/play/pass-and-play/game', '?format=solo&win=4&players=3');
+  assert.deepEqual(passAndPlay, {
+    kind: 'offline-game',
+    mode: 'pass-and-play',
+    settings: {
+      teamMode: false,
+      tokensToWin: 4,
+      playerCount: 3,
+      humanColor: 'red',
+    },
+  });
+  assert.equal(buildRouteUrl(passAndPlay), '/play/pass-and-play/game?players=3');
+});
+
+test('parses and serializes online lobby and shareable room routes', () => {
+  const defaultCreate = parseRoute('/online/create');
+  assert.equal(buildRouteUrl(defaultCreate), '/online/create');
+
+  const create = parseRoute('/online/create', '?format=2v2&win=1');
+  assert.deepEqual(create, {
+    kind: 'online-lobby',
+    tab: 'create',
+    settings: { teamMode: true, tokensToWin: 1, seats: 4 },
+  });
+  assert.equal(buildRouteUrl(create), '/online/create?format=2v2&win=1');
+
+  const join = parseRoute('/online/join', '?code=a1b2c3');
+  assert.deepEqual(join, {
+    kind: 'online-lobby',
+    tab: 'join',
+    code: 'A1B2C3',
+  });
+  assert.equal(buildRouteUrl(join), '/online/join?code=A1B2C3');
+
+  const roomLobby = parseRoute('/online/room/ab12cd');
+  assert.deepEqual(roomLobby, {
+    kind: 'online-room',
+    code: 'AB12CD',
+    playing: false,
+  });
+  assert.equal(buildRouteUrl(roomLobby), '/online/room/AB12CD');
+
+  const roomPlay = parseRoute('/online/room/AB12CD/play');
+  assert.deepEqual(roomPlay, {
+    kind: 'online-room',
+    code: 'AB12CD',
+    playing: true,
+  });
+  assert.equal(buildRouteUrl(roomPlay), '/online/room/AB12CD/play');
+
+  // Invalid room codes fall back to home
+  assert.equal(isKnownRoute('/online/room/SHORT'), false);
+  assert.deepEqual(parseRoute('/online/room/SHORT'), { kind: 'home' });
+});
+
+test('parses and serializes auth and profile routes safely', () => {
+  const login = parseRoute('/login', '?next=%2Fonline%2Froom%2FA1B2C3');
+  assert.deepEqual(login, {
+    kind: 'auth',
+    mode: 'login',
+    token: '',
+    next: '/online/room/A1B2C3',
+  });
+  assert.equal(buildRouteUrl(login), '/login?next=%2Fonline%2Froom%2FA1B2C3');
+
+  // Prevent open-redirect next parameter
+  assert.equal(sanitizeNextPath('https://evil.com'), null);
+  assert.equal(sanitizeNextPath('//evil.com'), null);
+  assert.equal(sanitizeNextPath('/profile'), '/profile');
+
+  const verify = parseRoute('/verify-email', '?token=123456');
+  assert.deepEqual(verify, {
+    kind: 'auth',
+    mode: 'verify',
+    token: '123456',
+    next: null,
+  });
+  assert.equal(buildRouteUrl(verify), '/verify-email?token=123456');
+
+  assert.deepEqual(parseRoute('/profile'), { kind: 'profile', section: 'overview' });
+  assert.deepEqual(parseRoute('/profile/edit-name'), { kind: 'profile', section: 'edit-name' });
+  assert.deepEqual(parseRoute('/profile/change-password'), {
+    kind: 'profile',
+    section: 'change-password',
+  });
+  assert.equal(buildRouteUrl({ kind: 'profile', section: 'edit-name' }), '/profile/edit-name');
+});
+
+test('generates appropriate titles and sanitizes room codes', () => {
+  assert.equal(getRouteTitle({ kind: 'home' }), null);
+  assert.equal(getRouteTitle({ kind: 'seo', path: '/ludo-rules' }), null);
+  assert.equal(
+    getRouteTitle({ kind: 'online-room', code: 'A1B2C3', playing: true }),
+    'Playing Room A1B2C3 | Dicey',
+  );
+  assert.equal(
+    getRouteTitle({ kind: 'profile', section: 'change-password' }),
+    'Change Password — Profile | Dicey',
+  );
+  assert.equal(sanitizeRoomCode('a1-b2 c3!'), 'A1B2C3');
+});

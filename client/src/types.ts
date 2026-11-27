@@ -8,6 +8,7 @@ export type TokensToWin = 1 | 4;
 export interface IUser {
   id: string;
   name: string;
+  username?: string;
   email: string;
   role: 'user' | 'admin' | 'moderator' | string;
   isActive?: boolean;

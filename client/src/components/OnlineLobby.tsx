@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CreateRoomOptions } from '../api/rooms.js';
 import { teamForColor } from '../engine/offlineLudo.js';
+import {
+  DEFAULT_ONLINE_CREATE_SETTINGS,
+  type OnlineCreateSettings,
+  type OnlineLobbyTab,
+} from '../router/routes.js';
 import type { IUser, RealtimeConnectionStatus, RoomDocument, TokensToWin } from '../types.js';
+import { soundFx } from '../utils/sound.js';
 import { COLOR_PALETTE } from './LudoBoard.js';
 
 interface OnlineLobbyProps {
@@ -9,6 +15,12 @@ interface OnlineLobbyProps {
   room: RoomDocument | null;
   busy: boolean;
   error: string;
+  initialTab?: OnlineLobbyTab;
+  initialCreateSettings?: OnlineCreateSettings;
+  initialJoinCode?: string;
+  onTabChange?: (tab: OnlineLobbyTab) => void;
+  onCreateSettingsChange?: (settings: OnlineCreateSettings) => void;
+  onJoinCodeChange?: (code: string) => void;
   connectionStatus?: RealtimeConnectionStatus;
   onReconnect?: () => void;
   onCreateRoom: (options: CreateRoomOptions) => void;
@@ -17,6 +29,7 @@ interface OnlineLobbyProps {
   onLeaveRoom: () => void;
   onBackHome: () => void;
   onOpenProfile: () => void;
+  onOpenSettings: () => void;
   onLogout: () => void;
 }
 
@@ -25,6 +38,12 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   room,
   busy,
   error,
+  initialTab = 'create',
+  initialCreateSettings = DEFAULT_ONLINE_CREATE_SETTINGS,
+  initialJoinCode = '',
+  onTabChange,
+  onCreateSettingsChange,
+  onJoinCodeChange,
   connectionStatus,
   onReconnect,
   onCreateRoom,
@@ -33,23 +52,51 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   onLeaveRoom,
   onBackHome,
   onOpenProfile,
+  onOpenSettings,
   onLogout,
 }) => {
-  const [tab, setTab] = useState<'create' | 'join'>('create');
-  const [seats, setSeats] = useState<2 | 3 | 4>(4);
-  const [teamMode, setTeamMode] = useState<boolean>(false);
-  const [tokensToWin, setTokensToWin] = useState<TokensToWin>(4);
-  const [joinCode, setJoinCode] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<OnlineLobbyTab>(initialTab);
+  const [seats, setSeats] = useState<2 | 3 | 4>(initialCreateSettings.seats);
+  const [teamMode, setTeamMode] = useState<boolean>(initialCreateSettings.teamMode);
+  const [tokensToWin, setTokensToWin] = useState<TokensToWin>(initialCreateSettings.tokensToWin);
+  const [joinCode, setJoinCode] = useState(initialJoinCode);
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
 
-  const copyCode = async (code: string) => {
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setTeamMode(initialCreateSettings.teamMode);
+    setSeats(initialCreateSettings.teamMode ? 4 : initialCreateSettings.seats);
+    setTokensToWin(initialCreateSettings.tokensToWin);
+  }, [
+    initialCreateSettings.teamMode,
+    initialCreateSettings.seats,
+    initialCreateSettings.tokensToWin,
+  ]);
+
+  useEffect(() => {
+    if (initialJoinCode && initialJoinCode !== joinCode) {
+      setJoinCode(initialJoinCode);
+    }
+  }, [initialJoinCode]);
+
+  const emitCreateSettings = (next: Partial<OnlineCreateSettings>) => {
+    const nextTeam = next.teamMode ?? teamMode;
+    const nextSeats = nextTeam ? 4 : (next.seats ?? seats);
+    const nextWin = next.tokensToWin ?? tokensToWin;
+    onCreateSettingsChange?.({ teamMode: nextTeam, seats: nextSeats, tokensToWin: nextWin });
+  };
+
+  const copyText = async (text: string, kind: 'code' | 'link') => {
     if (!navigator.clipboard?.writeText) return;
     try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(text);
+      setCopied(kind);
+      window.setTimeout(() => setCopied(null), 1800);
     } catch {
-      setCopied(false);
+      setCopied(null);
     }
   };
 
@@ -65,9 +112,26 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           ← Back
         </button>
         <span className="topbar-title">ONLINE LUDO</span>
-        <button type="button" className="top-pill-btn top-pill-muted" onClick={onLogout}>
-          Logout
-        </button>
+        <div className="header-icon-actions">
+          <button
+            type="button"
+            className="icon-pill-btn"
+            onClick={() => {
+              soundFx.click();
+              onOpenSettings();
+            }}
+            aria-label="Open theme and audio settings"
+            title="Theme & Sound Settings"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+          <button type="button" className="top-pill-btn top-pill-muted" onClick={onLogout}>
+            Logout
+          </button>
+        </div>
       </header>
 
       <div className="online-center">
@@ -81,7 +145,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           <section className="glass-card online-card">
             <button type="button" className="online-user-row online-user-btn" onClick={onOpenProfile}>
               <span className="user-avatar-dot">{user.name.charAt(0).toUpperCase()}</span>
-              <span className="online-user-name">{user.name}</span>
+              <span className="online-user-name">
+                {user.name}
+                {user.username ? ` (@${user.username})` : ''}
+              </span>
               <span className="profile-chevron" aria-hidden="true">
                 Profile ›
               </span>
@@ -92,7 +159,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 type="button"
                 className={`seg-tab ${tab === 'create' ? 'active' : ''}`}
                 aria-pressed={tab === 'create'}
-                onClick={() => setTab('create')}
+                onClick={() => {
+                  setTab('create');
+                  onTabChange?.('create');
+                }}
               >
                 Create Room
               </button>
@@ -100,7 +170,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 type="button"
                 className={`seg-tab ${tab === 'join' ? 'active' : ''}`}
                 aria-pressed={tab === 'join'}
-                onClick={() => setTab('join')}
+                onClick={() => {
+                  setTab('join');
+                  onTabChange?.('join');
+                }}
               >
                 Join Room
               </button>
@@ -115,7 +188,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       type="button"
                       className={`count-pill ${!teamMode ? 'selected' : ''}`}
                       aria-pressed={!teamMode}
-                      onClick={() => setTeamMode(false)}
+                      onClick={() => {
+                        setTeamMode(false);
+                        emitCreateSettings({ teamMode: false });
+                      }}
                     >
                       Solo
                     </button>
@@ -126,6 +202,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       onClick={() => {
                         setTeamMode(true);
                         setSeats(4);
+                        emitCreateSettings({ teamMode: true, seats: 4 });
                       }}
                     >
                       2v2 Teams
@@ -143,7 +220,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       type="button"
                       className={`count-pill ${tokensToWin === 4 ? 'selected' : ''}`}
                       aria-pressed={tokensToWin === 4}
-                      onClick={() => setTokensToWin(4)}
+                      onClick={() => {
+                        setTokensToWin(4);
+                        emitCreateSettings({ tokensToWin: 4 });
+                      }}
                     >
                       4 Gotis (Classic)
                     </button>
@@ -151,7 +231,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       type="button"
                       className={`count-pill ${tokensToWin === 1 ? 'selected' : ''}`}
                       aria-pressed={tokensToWin === 1}
-                      onClick={() => setTokensToWin(1)}
+                      onClick={() => {
+                        setTokensToWin(1);
+                        emitCreateSettings({ tokensToWin: 1 });
+                      }}
                     >
                       1 Goti (Quick)
                     </button>
@@ -167,7 +250,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                           key={n}
                           type="button"
                           className={`count-pill ${seats === n ? 'selected' : ''}`}
-                          onClick={() => setSeats(n)}
+                          onClick={() => {
+                            setSeats(n);
+                            emitCreateSettings({ seats: n });
+                          }}
                         >
                           {n}P
                         </button>
@@ -215,7 +301,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   autoCapitalize="characters"
                   spellCheck={false}
                   value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  onChange={(e) => {
+                    const nextCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                    setJoinCode(nextCode);
+                    onJoinCodeChange?.(nextCode);
+                  }}
                   placeholder="A1B2C3"
                 />
                 <button
@@ -249,11 +339,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <button
               type="button"
               className="room-code-big"
-              onClick={() => void copyCode(room.code)}
+              onClick={() => void copyText(room.code, 'code')}
               title="Tap to copy room code"
             >
               <span>{room.code}</span>
-              <span className="copy-hint">{copied ? 'Copied!' : 'Tap to copy'}</span>
+              <span className="copy-hint">{copied === 'code' ? 'Copied!' : 'Tap to copy'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn-outline btn-full"
+              onClick={() => {
+                const inviteUrl = `${window.location.origin}/online/room/${room.code}`;
+                void copyText(inviteUrl, 'link');
+              }}
+            >
+              {copied === 'link' ? 'Invite Link Copied!' : 'Copy Invite Link'}
             </button>
 
             <div className="mode-badges">

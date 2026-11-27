@@ -356,20 +356,20 @@ function upsertMeta(selector: string, attrName: 'name' | 'property', attrValue: 
   el.setAttribute('content', content);
 }
 
-export function applySeoMeta(pathname: string): void {
+export function applySeoMeta(pathname: string, titleOverride?: string | null): void {
   if (typeof document === 'undefined') return;
   const normalized = normalizePathname(pathname);
   const meta = isSeoRoutePath(normalized) ? SEO_PAGES[normalized] : HOME_SEO_META;
   const canonicalUrl = `https://www.dicey.in${meta.path === '/' ? '/' : meta.path}`;
 
   document.documentElement.lang = meta.lang;
-  document.title = meta.title;
+  document.title = titleOverride || meta.title;
 
   upsertMeta('meta[name="description"]', 'name', 'description', meta.description);
-  upsertMeta('meta[property="og:title"]', 'property', 'og:title', meta.title);
+  upsertMeta('meta[property="og:title"]', 'property', 'og:title', titleOverride || meta.title);
   upsertMeta('meta[property="og:description"]', 'property', 'og:description', meta.description);
   upsertMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
-  upsertMeta('meta[name="twitter:title"]', 'name', 'twitter:title', meta.title);
+  upsertMeta('meta[name="twitter:title"]', 'name', 'twitter:title', titleOverride || meta.title);
   upsertMeta('meta[name="twitter:description"]', 'name', 'twitter:description', meta.description);
 
   let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');

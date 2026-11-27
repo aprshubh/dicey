@@ -257,8 +257,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           ))}
         </defs>
 
-        {/* Crisp white board base */}
-        <rect width="600" height="600" rx="18" fill="#ffffff" />
+        {/* Crisp themed board base */}
+        <rect width="600" height="600" rx="18" fill="var(--board-surface, #ffffff)" />
 
         <g transform={rotation ? `rotate(${rotation} 300 300)` : undefined}>
           <BoardGrid

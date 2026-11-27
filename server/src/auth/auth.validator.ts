@@ -15,6 +15,14 @@ const passwordValidation = z
         'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
     );
 
+const usernameValidation = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, 'Username must be at least 3 characters long')
+    .max(20, 'Username cannot exceed 20 characters')
+    .regex(/^[a-z0-9_]+$/, 'Username can only contain lowercase letters, numbers, and underscores');
+
 export const registerSchema = z.object({
     body: z.object({
         name: z
@@ -22,6 +30,7 @@ export const registerSchema = z.object({
             .trim()
             .min(2, 'Name must be at least 2 characters long')
             .max(50, 'Name cannot exceed 50 characters'),
+        username: usernameValidation.optional(),
         email: z
             .string()
             .trim()
@@ -101,6 +110,13 @@ export const updateProfileSchema = z.object({
             .min(2, 'Name must be at least 2 characters long')
             .max(50, 'Name cannot exceed 50 characters')
             .optional(),
+        username: usernameValidation.optional(),
+    }),
+});
+
+export const checkUsernameSchema = z.object({
+    query: z.object({
+        username: usernameValidation,
     }),
 });
 

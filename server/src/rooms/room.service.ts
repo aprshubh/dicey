@@ -125,7 +125,9 @@ const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<v
 const resolvePlayerName = async (userId: string): Promise<string> => {
     if (mongoose.connection.readyState !== 1) return 'Player';
     try {
-        const record = await User.findById(userId).select('name').lean();
+        const record = await User.findById(userId).select('name username').lean();
+        const handle = record?.username?.trim();
+        if (handle) return `@${handle}`.slice(0, 24);
         const trimmed = record?.name?.trim();
         if (trimmed) return trimmed.slice(0, 24);
     } catch {

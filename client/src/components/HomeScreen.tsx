@@ -10,6 +10,7 @@ interface HomeScreenProps {
   authStatus: AuthInitStatus;
   soundOn: boolean;
   onToggleSound: () => void;
+  onOpenSettings: () => void;
   onOpenLogin: () => void;
   onOpenProfile: () => void;
   onLogout: () => void;
@@ -24,6 +25,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   authStatus,
   soundOn,
   onToggleSound,
+  onOpenSettings,
   onOpenLogin,
   onOpenProfile,
   onLogout,
@@ -62,7 +64,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }}
               >
                 <span className="mini-avatar">{user.name.charAt(0).toUpperCase()}</span>
-                <span className="pill-name">{user.name}</span>
+                <span className="pill-name">{user.username ? `@${user.username}` : user.name}</span>
               </button>
               <button
                 type="button"
@@ -89,26 +91,44 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          className="icon-pill-btn"
-          onClick={onToggleSound}
-          aria-label={soundOn ? 'Mute sound' : 'Unmute sound'}
-        >
-          {soundOn ? (
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        <div className="header-icon-actions">
+          <button
+            type="button"
+            className="icon-pill-btn"
+            onClick={() => {
+              soundFx.click();
+              onOpenSettings();
+            }}
+            aria-label="Open theme and audio settings"
+            title="Theme & Sound Settings"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
-          ) : (
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <line x1="22" y1="9" x2="16" y2="15" />
-              <line x1="16" y1="9" x2="22" y2="15" />
-            </svg>
-          )}
-        </button>
+          </button>
+          <button
+            type="button"
+            className="icon-pill-btn"
+            onClick={onToggleSound}
+            aria-label={soundOn ? 'Mute all audio' : 'Unmute all audio'}
+            title={soundOn ? 'Mute all audio' : 'Unmute all audio'}
+          >
+            {soundOn ? (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            ) : (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            )}
+          </button>
+        </div>
       </header>
 
       <section className="home-hero">

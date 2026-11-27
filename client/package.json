@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "tsx --test test/offlineLudo.test.ts test/authClient.test.ts",
+    "test": "tsx --test test/offlineLudo.test.ts test/authClient.test.ts test/router.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
