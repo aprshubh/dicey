@@ -1,0 +1,139 @@
+/* =========================================
+   SETTINGS MODAL (THEME, AUDIO & MUSIC)
+   ========================================= */
+.settings-dialog {
+  gap: 1.05rem;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.95rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.settings-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.72rem 0.9rem;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.settings-switch-row + .settings-switch-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .settings-switch-row:not(.is-disabled):hover {
+    background: var(--surface-muted);
+  }
+}
+
+.settings-switch-row.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.settings-subpicker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.52rem 0.72rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface-muted);
+  transition: opacity 0.15s ease;
+}
+
+.settings-subpicker.is-disabled {
+  opacity: 0.52;
+}
+
+.settings-subpicker-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.settings-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-inline-size: 0;
+}
+
+.settings-switch-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.settings-switch-desc {
+  font-size: 0.73rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  line-height: 1.25;
+}
+
+/* Native HTML switch with clean cross-browser pill switch fallback */
+.dicey-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 46px;
+  block-size: 26px;
+  border-radius: 999px;
+  border: 2px solid var(--border-ink);
+  background: var(--surface-muted);
+  cursor: pointer;
+  margin: 0;
+  transition: background-color 0.16s ease;
+}
+
+.dicey-switch::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 0.16s var(--ease-out), background-color 0.16s ease;
+}
+
+.dicey-switch:checked {
+  background: var(--lime);
+}
+
+.dicey-switch:checked::before {
+  transform: translateX(20px);
+  background: var(--ink-on-accent);
+}
+
+.dicey-switch:disabled {
+  cursor: not-allowed;
+}
+
+.dicey-switch:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 3px;
+}

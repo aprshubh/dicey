@@ -8,7 +8,7 @@ import {
   rollDice,
   handleTurnTimeout,
   forfeitPlayer,
-} from "../src/game/game.engine.js";
+} from "../src/modules/game/game.engine.js";
 
 const players = [
   { id: "red-player", name: "Red", color: "red" as const },

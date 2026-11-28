@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { ConflictError, ForbiddenError } from '../src/auth/auth.errors.js';
+import { ConflictError, ForbiddenError } from '../src/shared/errors/index.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
-import roomService, { roomChatKey, type RoomDocument } from '../src/rooms/room.service.js';
+import roomService, { roomChatKey, type RoomDocument } from '../src/modules/rooms/room.service.js';
 
 const runTests = async (): Promise<void> => {
     await connectRedis();
@@ -24,6 +24,8 @@ const runTests = async (): Promise<void> => {
         room = await roomService.joinRoom(guest, room.code.toLowerCase());
         assert.equal(room.players.length, 2);
         assert.equal(room.players[1].id, guest.userId);
+        assert.equal(room.players[0].color, 'red');
+        assert.equal(room.players[1].color, 'yellow', '2-player rooms must seat players on opposite corners');
 
         // Test leaving lobby
         const leftRoom = await roomService.leaveRoom(room.id, guest.userId) as RoomDocument;

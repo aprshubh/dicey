@@ -1,0 +1,108 @@
+/* =========================================
+   SHARED VIEWPORT-LOCKED SHELL (NO SCROLL)
+   ========================================= */
+.screen-shell {
+  block-size: 100dvh;
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-block-start: max(0.7rem, env(safe-area-inset-top, 0px));
+  padding-block-end: max(0.85rem, env(safe-area-inset-bottom, 0px));
+  padding-inline-start: max(0.85rem, env(safe-area-inset-left, 0px));
+  padding-inline-end: max(0.85rem, env(safe-area-inset-right, 0px));
+  overflow: hidden;
+}
+
+/* =========================================
+   TOP BAR & TACTILE PILL BUTTONS
+   ========================================= */
+.compact-topbar,
+.home-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-block-size: 46px;
+  inline-size: 100%;
+  max-inline-size: 560px;
+  margin-inline: auto;
+}
+
+.topbar-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--ink-on-accent);
+  background: var(--sun);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.top-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: var(--target-size);
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
+}
+
+.top-pill-btn:hover {
+  background: var(--surface-tint);
+}
+
+.top-pill-btn:active {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+}
+
+.top-pill-muted {
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+}
+
+.room-pill-code {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.08em;
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  font-weight: 800;
+}
+
+.icon-pill-btn {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--target-size);
+  min-block-size: var(--target-size);
+  border-radius: 999px;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.icon-pill-btn:hover {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+}
+
+.icon-pill-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+}

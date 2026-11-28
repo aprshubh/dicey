@@ -84,8 +84,6 @@ export const initTheme = () => {
 
 export const getThemePreference = (): ThemePreference => currentPreference;
 
-export const getResolvedTheme = (): ResolvedTheme => resolveTheme(currentPreference);
-
 export const setThemePreference = (next: ThemePreference) => {
   currentPreference = next;
   if (typeof window !== 'undefined') {

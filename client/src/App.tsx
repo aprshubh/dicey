@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { authApi } from './api/auth.js';
 import { ApiError } from './api/client.js';
 import { realtimeClient } from './api/realtime.js';
-import { HomeScreen, type AuthInitStatus } from './components/HomeScreen.js';
+import { HomeScreen, type AuthInitStatus } from './screens/HomeScreen.js';
 import type { OfflineSetupConfig } from './engine/offlineLudo.js';
 import { useOfflineGame } from './hooks/useOfflineGame.js';
 import { useOnlineRoom } from './hooks/useOnlineRoom.js';
@@ -36,7 +36,7 @@ import {
   subscribeAudioSettings,
   updateAudioSettings,
   type AudioSettings,
-} from './utils/sound.js';
+} from './audio/index.js';
 import {
   getThemePreference,
   initTheme,
@@ -46,28 +46,30 @@ import {
 } from './utils/theme.js';
 
 const AuthModal = lazy(() =>
-  import('./components/AuthModal.js').then((mod) => ({ default: mod.AuthModal })),
+  import('./components/modals/AuthModal.js').then((mod) => ({ default: mod.AuthModal })),
 );
 const SettingsModal = lazy(() =>
-  import('./components/SettingsModal.js').then((mod) => ({ default: mod.SettingsModal })),
+  import('./components/modals/SettingsModal.js').then((mod) => ({ default: mod.SettingsModal })),
 );
 const GameTableScreen = lazy(() =>
-  import('./components/GameTableScreen.js').then((mod) => ({ default: mod.GameTableScreen })),
+  import('./screens/GameTableScreen.js').then((mod) => ({ default: mod.GameTableScreen })),
 );
 const OfflineSetupDialog = lazy(() =>
-  import('./components/OfflineSetupDialog.js').then((mod) => ({ default: mod.OfflineSetupDialog })),
+  import('./components/modals/OfflineSetupDialog.js').then((mod) => ({
+    default: mod.OfflineSetupDialog,
+  })),
 );
 const OnlineLobby = lazy(() =>
-  import('./components/OnlineLobby.js').then((mod) => ({ default: mod.OnlineLobby })),
+  import('./screens/OnlineLobby.js').then((mod) => ({ default: mod.OnlineLobby })),
 );
 const ProfileModal = lazy(() =>
-  import('./components/ProfileModal.js').then((mod) => ({ default: mod.ProfileModal })),
+  import('./components/modals/ProfileModal.js').then((mod) => ({ default: mod.ProfileModal })),
 );
 const SeoLandingPage = lazy(() =>
-  import('./components/SeoLandingPage.js').then((mod) => ({ default: mod.SeoLandingPage })),
+  import('./screens/SeoLandingPage.js').then((mod) => ({ default: mod.SeoLandingPage })),
 );
 const MotionModal = lazy(() =>
-  import('./motion/index.js').then((mod) => ({ default: mod.Modal })),
+  import('./components/ui/Modal.js').then((mod) => ({ default: mod.Modal })),
 );
 
 export type { AuthInitStatus };
@@ -347,6 +349,7 @@ function App() {
     screen: onlineScreenForHook,
     setScreen: handleOnlineScreenChange,
     user,
+    isAnimatingMove,
     setLastDiceByColor,
     flashBanner,
   });

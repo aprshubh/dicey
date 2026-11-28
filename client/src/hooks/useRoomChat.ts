@@ -6,7 +6,7 @@ import type {
   IUser,
   RoomDocument,
 } from '../types.js';
-import { soundFx } from '../utils/sound.js';
+import { soundFx } from '../audio/index.js';
 
 const MAX_CLIENT_MESSAGES = 50;
 const BUBBLE_DURATION_MS = 4000;

@@ -9,7 +9,7 @@ import {
   type OfflineSetupConfig,
 } from '../engine/offlineLudo.js';
 import type { GameState, PlayerColor } from '../types.js';
-import { soundFx } from '../utils/sound.js';
+import { soundFx } from '../audio/index.js';
 
 const OFFLINE_GAME_STORAGE_KEY = 'dicey:active-offline-game';
 
@@ -195,7 +195,7 @@ export function useOfflineGame({
       }
 
       setOfflineGame(result.state);
-    }, 860);
+    }, 1300);
   }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner]);
 
   // Offline Bot turn & Human single-move auto-play
@@ -208,13 +208,13 @@ export function useOfflineGame({
 
     if (current.isBot) {
       if (offlineGame.phase === 'awaiting_roll') {
-        const tid = window.setTimeout(() => triggerOfflineRoll(), 760);
+        const tid = window.setTimeout(() => triggerOfflineRoll(), 850);
         return () => window.clearTimeout(tid);
       }
       if (offlineGame.phase === 'awaiting_move') {
         const chosen = chooseBotMove(offlineGame);
         if (chosen) {
-          const tid = window.setTimeout(() => executeOfflineMove(chosen), 650);
+          const tid = window.setTimeout(() => executeOfflineMove(chosen), 750);
           return () => window.clearTimeout(tid);
         }
       }
@@ -228,7 +228,7 @@ export function useOfflineGame({
       const legalTokens = (controllable?.tokens ?? []).filter((t) => legalIds.includes(t.id));
       const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
       if (legalIds.length === 1 || allInYard) {
-        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 520);
+        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 600);
         return () => window.clearTimeout(tid);
       }
     }

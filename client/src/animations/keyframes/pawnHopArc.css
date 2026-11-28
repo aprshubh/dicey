@@ -1,0 +1,43 @@
+@keyframes pawn-hop-arc {
+  0% {
+    transform: translateY(0) scale(1.12, 0.86);
+  }
+  20% {
+    transform: translateY(-6px) scale(0.89, 1.15);
+  }
+  48% {
+    transform: translateY(-14px) scale(0.96, 1.06);
+  }
+  82% {
+    transform: translateY(0.6px) scale(1.15, 0.84);
+  }
+  93% {
+    transform: translateY(-0.8px) scale(0.98, 1.03);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pawn-shadow-arc {
+  0% {
+    transform: scale(1.1, 1.06);
+    opacity: 0.95;
+  }
+  20% {
+    transform: scale(0.82, 0.78);
+    opacity: 0.65;
+  }
+  48% {
+    transform: scale(0.56, 0.52);
+    opacity: 0.36;
+  }
+  82% {
+    transform: scale(1.14, 1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1, 1);
+    opacity: 0.9;
+  }
+}

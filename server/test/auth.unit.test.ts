@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { redisClient } from '../src/config/redis.js';
-import User from '../src/auth/auth.model.js';
-import authService from '../src/auth/auth.service.js';
-import { getCookieOptions } from '../src/auth/auth.controller.js';
+import User from '../src/modules/auth/auth.model.js';
+import authService from '../src/modules/auth/auth.service.js';
+import { getCookieOptions } from '../src/modules/auth/auth.controller.js';
 import {
     ServiceUnavailableError,
     TooManyRequestsError,
     UnauthorizedError,
-} from '../src/auth/auth.errors.js';
+} from '../src/shared/errors/index.js';
 import {
     assertEmailSendNotOnCooldown,
     assertOtpNotLocked,
@@ -26,9 +26,9 @@ import {
     storeRefreshToken,
     validateAndRotateRefreshToken,
     verifyAndConsumeEmailToken,
-} from '../src/auth/utils/redis-token.util.js';
-import { generateRefreshToken } from '../src/auth/utils/token.util.js';
-import { registerSchema, updateProfileSchema, checkUsernameSchema } from '../src/auth/auth.validator.js';
+} from '../src/modules/auth/utils/redis-token.util.js';
+import { generateRefreshToken } from '../src/modules/auth/utils/token.util.js';
+import { registerSchema, updateProfileSchema, checkUsernameSchema } from '../src/modules/auth/auth.validator.js';
 
 // In-memory Redis mock supporting GET, SET, DEL, EXISTS, INCR, EXPIRE, TTL, KEYS, SADD, SREM, SMEMBERS, and Lua scripts
 class InMemoryRedis {

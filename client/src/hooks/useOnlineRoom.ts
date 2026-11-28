@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { realtimeClient } from '../api/realtime.js';
 import { getServerNowMs, roomsApi, type CreateRoomOptions } from '../api/rooms.js';
+import { getControllablePlayer, getLegalTokenIdsForGame } from '../engine/offlineLudo.js';
 import type {
   IUser,
   PlayerColor,
   RealtimeConnectionStatus,
   RoomDocument,
 } from '../types.js';
-import { soundFx } from '../utils/sound.js';
+import { soundFx } from '../audio/index.js';
 
 const ACTIVE_ROOM_STORAGE_KEY = 'dicey:active-room-id';
 
@@ -34,6 +35,7 @@ interface UseOnlineRoomOptions {
   screen: Screen;
   setScreen: (screen: Screen) => void;
   user: IUser | null;
+  isAnimatingMove: boolean;
   setLastDiceByColor: React.Dispatch<React.SetStateAction<Partial<Record<PlayerColor, number>>>>;
   flashBanner: (msg: string) => void;
 }
@@ -42,6 +44,7 @@ export function useOnlineRoom({
   screen,
   setScreen,
   user,
+  isAnimatingMove,
   setLastDiceByColor,
   flashBanner,
 }: UseOnlineRoomOptions) {
@@ -62,6 +65,7 @@ export function useOnlineRoom({
   const pendingWsRoomRef = useRef<RoomDocument | null>(null);
   const onlineSessionGenRef = useRef<number>(0);
   const wasReconnectingRef = useRef<boolean>(false);
+  const autoMovedRevisionRef = useRef<number | null>(null);
 
   roomRef.current = room;
 
@@ -200,7 +204,7 @@ export function useOnlineRoom({
       opponentRollTimerRef.current = null;
       setOpponentRollingColor(null);
       if (roll.value === 6) soundFx.six();
-    }, 640);
+    }, 1300);
   }, [screen, room?.game?.lastRoll, user, setLastDiceByColor]);
 
   // Online turn countdown (clock-skew-corrected via serverTime — M8)
@@ -287,6 +291,7 @@ export function useOnlineRoom({
     saveActiveRoomId(null);
     onlineSessionGenRef.current += 1;
     lastSeenRollIdRef.current = 0;
+    autoMovedRevisionRef.current = null;
     setOpponentRollingColor(null);
     setLastDiceByColor({});
     realtimeClient.disconnect();
@@ -332,8 +337,8 @@ export function useOnlineRoom({
     soundFx.diceRoll();
     try {
       // Feed the rolled value to the 3D die as soon as the server responds,
-      // while letting the roll deceleration finish cleanly (~640ms total)
-      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 640));
+      // while letting the roll deceleration finish cleanly (~1300ms total)
+      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 1300));
       const updated = await roomsApi.rollDice(targetRoomId, currentRoom.revision);
       if (activeRoomIdRef.current !== targetRoomId) return;
       const rolled = updated.game?.lastRoll?.value ?? updated.game?.diceValue ?? null;
@@ -434,6 +439,46 @@ export function useOnlineRoom({
     },
     [onlineBusy, flashBanner, applyRoomUpdate],
   );
+
+  // Auto-move online when the local player has only 1 legal move (or all legal tokens are in the yard on a 6)
+  useEffect(() => {
+    if (screen !== 'online-game' || !room?.game || !user) return;
+    if (isOnlineRolling || onlineBusy || isAnimatingMove || opponentRollingColor !== null) return;
+
+    const game = room.game;
+    if (game.phase !== 'awaiting_move' || game.diceValue === null || game.winnerId !== null) return;
+
+    const current = game.players[game.currentPlayerIndex];
+    if (!current || current.id !== user.id) return;
+
+    if (autoMovedRevisionRef.current === room.revision) return;
+
+    const legalIds = getLegalTokenIdsForGame(game, user.id, game.diceValue);
+    if (legalIds.length === 0) return;
+
+    const controllable = getControllablePlayer(game, current);
+    const legalTokens = (controllable?.tokens ?? []).filter((t) => legalIds.includes(t.id));
+    const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
+
+    if (legalIds.length === 1 || allInYard) {
+      const targetTokenId = legalIds[0];
+      const targetRevision = room.revision;
+      const tid = window.setTimeout(() => {
+        autoMovedRevisionRef.current = targetRevision;
+        void handleOnlineMove(targetTokenId);
+      }, 600);
+      return () => window.clearTimeout(tid);
+    }
+  }, [
+    screen,
+    room,
+    user,
+    isOnlineRolling,
+    onlineBusy,
+    isAnimatingMove,
+    opponentRollingColor,
+    handleOnlineMove,
+  ]);
 
   return {
     room,

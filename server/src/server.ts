@@ -1,12 +1,10 @@
 import { createServer } from 'node:http';
 import mongoose from 'mongoose';
-import app from './app/app.js';
-import connectDB from './config/db.js';
-import config from './config/config.js';
-import connectRedis, { redisClient } from './config/redis.js';
-import { attachRealtimeServer, closeRealtimeConnections } from './realtime/websocket.server.js';
-import { startTurnTimeoutWorker } from './rooms/room.service.js';
-import { startMatchHistoryWorker } from './matches/match-history.service.js';
+import app from './app.js';
+import { config, connectDB, connectRedis, redisClient } from './config/index.js';
+import { startMatchHistoryWorker } from './modules/matches/index.js';
+import { attachRealtimeServer, closeRealtimeConnections } from './modules/realtime/index.js';
+import { startTurnTimeoutWorker } from './modules/rooms/index.js';
 
 const server = createServer(app);
 let shuttingDown = false;

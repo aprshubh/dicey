@@ -3,20 +3,20 @@ import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { createServer } from 'node:http';
 import { connect as connectNetSocket, type Socket } from 'node:net';
-import app from '../src/app/app.js';
+import app from '../src/app.js';
 import connectDB from '../src/config/db.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
 import config from '../src/config/config.js';
-import User from '../src/auth/auth.model.js';
-import { getCookieOptions } from '../src/auth/auth.controller.js';
+import User from '../src/modules/auth/auth.model.js';
+import { getCookieOptions } from '../src/modules/auth/auth.controller.js';
 import {
     cleanupUserAuthRedisKeys,
     clearEmailSendCooldown,
     createEmailVerificationToken,
     validateAndRotateRefreshToken,
-} from '../src/auth/utils/redis-token.util.js';
-import { verifyRefreshToken } from '../src/auth/utils/token.util.js';
-import { attachRealtimeServer } from '../src/realtime/websocket.server.js';
+} from '../src/modules/auth/utils/redis-token.util.js';
+import { verifyRefreshToken } from '../src/modules/auth/utils/token.util.js';
+import { attachRealtimeServer } from '../src/modules/realtime/websocket.server.js';
 
 const TEST_EMAIL = `test_${Date.now()}@example.com`;
 const TEST_PASSWORD = 'TestPassword123!';
