@@ -258,6 +258,12 @@ const runAuthUnitTests = async () => {
     redisClient.del = (async (keys: string | string[]) => mockRedis.del(keys)) as unknown as typeof redisClient.del;
     redisClient.ttl = (async (key: string) => mockRedis.ttl(key)) as unknown as typeof redisClient.ttl;
     redisClient.keys = (async (pattern: string) => mockRedis.keys(pattern)) as unknown as typeof redisClient.keys;
+    redisClient.scanIterator = ((options?: { MATCH?: string }) => {
+        const matches = mockRedis.keys(options?.MATCH ?? '*');
+        return (async function* () {
+            if (matches.length > 0) yield matches;
+        })();
+    }) as unknown as typeof redisClient.scanIterator;
     redisClient.eval = (async (script: string, options: { keys: string[]; arguments: string[] }) =>
         mockRedis.eval(script, options)) as unknown as typeof redisClient.eval;
 

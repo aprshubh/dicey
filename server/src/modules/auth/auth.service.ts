@@ -267,6 +267,8 @@ export class AuthService {
     }
 
     public async logout(refreshToken?: string, accessToken?: string): Promise<void> {
+        const revokedUserIds = new Set<string>();
+
         if (refreshToken) {
             let decodedUserId: string | undefined;
             let decodedJti: string | undefined;
@@ -279,6 +281,7 @@ export class AuthService {
             }
 
             if (decodedUserId && decodedJti) {
+                revokedUserIds.add(decodedUserId);
                 await revokeRefreshToken(decodedUserId, decodedJti);
             }
         }
@@ -294,9 +297,16 @@ export class AuthService {
                 // Ignore invalid or expired access tokens on logout so attacker-crafted JWTs cannot fill Redis
             }
 
+            if (decodedUserId) {
+                revokedUserIds.add(decodedUserId);
+            }
             if (decodedUserId || typeof decodedExp === 'number') {
                 await blacklistAccessToken(accessToken, decodedExp);
             }
+        }
+
+        for (const userId of revokedUserIds) {
+            closeUserRealtimeConnections(userId, 1008, 'User logged out');
         }
     }
 
