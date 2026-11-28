@@ -1,12 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import type { CreateRoomOptions } from '../api/rooms.js';
+import React, { useCallback, useEffect, useState } from 'react';
+import { roomsApi, type CreateRoomOptions } from '../api/rooms.js';
 import { teamForColor } from '../engine/offlineLudo.js';
 import {
   DEFAULT_ONLINE_CREATE_SETTINGS,
   type OnlineCreateSettings,
   type OnlineLobbyTab,
 } from '../router/routes.js';
-import type { IUser, RealtimeConnectionStatus, RoomDocument, TokensToWin } from '../types.js';
+import type {
+  IUser,
+  PublicRoomSummary,
+  RealtimeConnectionStatus,
+  RoomDocument,
+  TokensToWin,
+} from '../types.js';
 import { soundFx } from '../audio/index.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
 
@@ -59,8 +65,29 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [seats, setSeats] = useState<2 | 3 | 4>(initialCreateSettings.seats);
   const [teamMode, setTeamMode] = useState<boolean>(initialCreateSettings.teamMode);
   const [tokensToWin, setTokensToWin] = useState<TokensToWin>(initialCreateSettings.tokensToWin);
+  const [isPrivate, setIsPrivate] = useState<boolean>(true);
   const [joinCode, setJoinCode] = useState(initialJoinCode);
+  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
+  const [loadingPublic, setLoadingPublic] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+
+  const refreshPublicRooms = useCallback(async () => {
+    setLoadingPublic(true);
+    try {
+      const list = await roomsApi.listPublicRooms();
+      setPublicRooms(list);
+    } catch {
+      // Keep previous list on transient fetch error
+    } finally {
+      setLoadingPublic(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!room && tab === 'join') {
+      void refreshPublicRooms();
+    }
+  }, [room, tab, refreshPublicRooms]);
 
   useEffect(() => {
     setTab(initialTab);
@@ -262,6 +289,28 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   </div>
                 )}
 
+                <div>
+                  <p className="setup-label">Room Privacy</p>
+                  <div className="count-pills count-pills-2">
+                    <button
+                      type="button"
+                      className={`count-pill ${isPrivate ? 'selected' : ''}`}
+                      aria-pressed={isPrivate}
+                      onClick={() => setIsPrivate(true)}
+                    >
+                      Private (Code)
+                    </button>
+                    <button
+                      type="button"
+                      className={`count-pill ${!isPrivate ? 'selected' : ''}`}
+                      aria-pressed={!isPrivate}
+                      onClick={() => setIsPrivate(false)}
+                    >
+                      Public (Open)
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   className="btn-gold btn-full"
@@ -269,53 +318,98 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   onClick={() =>
                     onCreateRoom({
                       maxPlayers: teamMode ? 4 : seats,
+                      isPrivate,
                       teamMode,
                       tokensToWin,
                     })
                   }
                 >
-                  {busy ? 'Creating…' : 'Create Private Room'}
+                  {busy ? 'Creating…' : isPrivate ? 'Create Private Room' : 'Create Public Room'}
                 </button>
               </div>
             ) : (
-              <form
-                className="online-panel-body"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const trimmed = joinCode.trim().toUpperCase();
-                  if (trimmed.length === 6) onJoinRoom(trimmed);
-                }}
-              >
-                <label htmlFor="join-room-code" className="setup-label">
-                  Room Code
-                </label>
-                <input
-                  id="join-room-code"
-                  name="roomCode"
-                  type="text"
-                  className="field-input code-field"
-                  minLength={6}
-                  maxLength={6}
-                  required
-                  autoCorrect="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  value={joinCode}
-                  onChange={(e) => {
-                    const nextCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-                    setJoinCode(nextCode);
-                    onJoinCodeChange?.(nextCode);
+              <div className="online-panel-body">
+                <form
+                  className="online-panel-body"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = joinCode.trim().toUpperCase();
+                    if (trimmed.length === 6) onJoinRoom(trimmed);
                   }}
-                  placeholder="A1B2C3"
-                />
-                <button
-                  type="submit"
-                  className="btn-gold btn-full"
-                  disabled={busy || joinCode.trim().length !== 6}
                 >
-                  {busy ? 'Joining…' : 'Join Room'}
-                </button>
-              </form>
+                  <label htmlFor="join-room-code" className="setup-label">
+                    Room Code
+                  </label>
+                  <input
+                    id="join-room-code"
+                    name="roomCode"
+                    type="text"
+                    className="field-input code-field"
+                    minLength={6}
+                    maxLength={6}
+                    required
+                    autoCorrect="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    value={joinCode}
+                    onChange={(e) => {
+                      const nextCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                      setJoinCode(nextCode);
+                      onJoinCodeChange?.(nextCode);
+                    }}
+                    placeholder="A1B2C3"
+                  />
+                  <button
+                    type="submit"
+                    className="btn-gold btn-full"
+                    disabled={busy || joinCode.trim().length !== 6}
+                  >
+                    {busy ? 'Joining…' : 'Join by Code'}
+                  </button>
+                </form>
+
+                <div className="public-rooms-box">
+                  <div className="public-rooms-head">
+                    <span className="setup-label">Open Public Rooms</span>
+                    <button
+                      type="button"
+                      className="top-pill-btn"
+                      disabled={loadingPublic}
+                      onClick={() => void refreshPublicRooms()}
+                    >
+                      {loadingPublic ? 'Refreshing…' : 'Refresh'}
+                    </button>
+                  </div>
+                  {publicRooms.length === 0 ? (
+                    <p className="public-rooms-empty">
+                      {loadingPublic ? 'Looking for open rooms…' : 'No public rooms waiting right now.'}
+                    </p>
+                  ) : (
+                    <div className="public-rooms-list">
+                      {publicRooms.map((item) => (
+                        <div key={item.id} className="public-room-row">
+                          <div className="public-room-meta">
+                            <span className="public-room-host">{item.ownerName}</span>
+                            <span className="public-room-tags">
+                              {item.playerCount}/{item.maxPlayers}P ·{' '}
+                              {item.teamMode ? '2v2' : 'Solo'} ·{' '}
+                              {item.tokensToWin === 1 ? '1 Goti' : '4 Gotis'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="top-pill-btn"
+                            disabled={busy}
+                            onClick={() => onJoinRoom(item.code)}
+                          >
+                            Join
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
           </section>
         ) : (

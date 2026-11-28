@@ -87,7 +87,7 @@ const getColorsForSetup = (count: 2 | 3 | 4, primaryColor: PlayerColor): PlayerC
 export const globalCellFor = (color: PlayerColor, progress: number): number =>
   (START_OFFSETS[color] + progress) % BOARD_TRACK_CELLS;
 
-export const isBlockedByOpponentBlockade = (
+export const isBlockedByBlockade = (
   player: GamePlayer,
   from: number,
   to: number,
@@ -184,12 +184,12 @@ export const getLegalTokenIdsForGame = (
     .filter((token) => {
       if (token.progress === -1) {
         if (diceValue !== 6) return false;
-        return !isBlockedByOpponentBlockade(controllable, -1, 0, state.players, teamMode);
+        return !isBlockedByBlockade(controllable, -1, 0, state.players, teamMode);
       }
       if (token.progress >= OFFLINE_FINISH_PROGRESS) return false;
       const target = token.progress + diceValue;
       if (target > OFFLINE_FINISH_PROGRESS) return false;
-      if (isBlockedByOpponentBlockade(controllable, token.progress, target, state.players, teamMode)) {
+      if (isBlockedByBlockade(controllable, token.progress, target, state.players, teamMode)) {
         return false;
       }
       return true;

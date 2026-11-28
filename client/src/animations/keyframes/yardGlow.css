@@ -1,9 +1,0 @@
-@keyframes yard-glow {
-  0%,
-  100% {
-    opacity: 0.42;
-  }
-  50% {
-    opacity: 0.95;
-  }
-}

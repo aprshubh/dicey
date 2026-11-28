@@ -1,5 +1,5 @@
 import { request } from './client.ts';
-import type { RoomDocument, TokensToWin, UserMatchStats } from '../types.ts';
+import type { PublicRoomSummary, RoomDocument, TokensToWin, UserMatchStats } from '../types.ts';
 
 interface RoomResponse {
   success: boolean;
@@ -42,6 +42,23 @@ export const roomsApi = {
     const res = await request<RoomResponse>('/rooms/join', {
       method: 'POST',
       body: JSON.stringify({ code }),
+    });
+    syncServerClock(res.data.serverTime);
+    return res.data.room;
+  },
+
+  async listPublicRooms(): Promise<PublicRoomSummary[]> {
+    const res = await request<{
+      success: boolean;
+      data: { rooms: PublicRoomSummary[]; serverTime?: string };
+    }>('/rooms/public');
+    syncServerClock(res.data.serverTime);
+    return res.data.rooms;
+  },
+
+  async requestRematch(roomId: string) {
+    const res = await request<RoomResponse>(`/rooms/${roomId}/rematch`, {
+      method: 'POST',
     });
     syncServerClock(res.data.serverTime);
     return res.data.room;

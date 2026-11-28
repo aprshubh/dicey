@@ -27,10 +27,11 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
 
-      - name: Install, test, build & audit
+      - name: Install, lint, test, build & audit
         working-directory: client
         run: |
           npm ci
+          npm run lint
           npm test
           npm run build
           npm audit --audit-level=high

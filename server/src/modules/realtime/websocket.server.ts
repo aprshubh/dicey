@@ -3,6 +3,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import config from '../../config/config.js';
 import { redisClient } from '../../config/redis.js';
+import { logEvent } from '../../shared/middlewares/request-logger.middleware.js';
 import { authenticateUpgrade, writeHttpError } from './websocket.auth.js';
 import {
     connectionsByRoom,
@@ -98,7 +99,11 @@ const acceptUpgrade = async (
     userPeers.add(peer);
     peer.onText = (text) => {
         void handleClientMessage(peer, text).catch((error: unknown) => {
-            console.error('WebSocket message handling failed:', error);
+            logEvent('error', 'ws_message_error', {
+                userId: peer.userId,
+                connectionId: peer.connectionId,
+                error: error instanceof Error ? error.message : String(error),
+            });
             sendError(peer, 'INTERNAL_ERROR', 'The request could not be processed.');
         });
     };
@@ -108,12 +113,18 @@ const acceptUpgrade = async (
                 redisClient.expire('dicey:presence:' + roomId + ':' + peer.userId, 90),
             ),
         ).catch((error: unknown) => {
-            console.error('WebSocket heartbeat presence refresh failed:', error);
+            logEvent('error', 'ws_heartbeat_error', {
+                userId: peer.userId,
+                error: error instanceof Error ? error.message : String(error),
+            });
         });
     };
     peer.onClose = () => {
         void removePeer(peer).catch((error: unknown) => {
-            console.error('WebSocket presence cleanup failed:', error);
+            logEvent('error', 'ws_cleanup_error', {
+                userId: peer.userId,
+                error: error instanceof Error ? error.message : String(error),
+            });
         });
     };
     if (head.length > 0) peer.consume(head);
@@ -181,6 +192,21 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
                                 ? message.reason
                                 : 'Session revoked',
                         );
+                    }
+                }
+                return;
+            }
+            if (message.type === 'room:member-removed' && typeof message.roomId === 'string' && typeof message.userId === 'string') {
+                const roomPeers = connectionsByRoom.get(message.roomId);
+                if (roomPeers) {
+                    for (const peer of [...roomPeers]) {
+                        if (peer.userId === message.userId) {
+                            roomPeers.delete(peer);
+                            peer.rooms.delete(message.roomId);
+                        }
+                    }
+                    if (roomPeers.size === 0) {
+                        connectionsByRoom.delete(message.roomId);
                     }
                 }
                 return;

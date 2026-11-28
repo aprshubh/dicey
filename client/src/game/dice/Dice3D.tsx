@@ -148,7 +148,6 @@ export const Dice3D: React.FC<Dice3DProps> = ({
         });
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rolling, value]);
 
   const isSixLanded = !rolling && value === 6 && rollCount > 0;

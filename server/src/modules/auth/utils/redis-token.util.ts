@@ -217,16 +217,30 @@ export const revokeRefreshToken = async (userId: string, tokenId: string): Promi
     });
 };
 
+const deleteKeysByPattern = async (pattern: string): Promise<void> => {
+    const batch: string[] = [];
+    for await (const entry of redisClient.scanIterator({ MATCH: pattern, COUNT: 100 })) {
+        if (Array.isArray(entry)) {
+            batch.push(...entry);
+        } else if (typeof entry === 'string') {
+            batch.push(entry);
+        }
+        if (batch.length >= 100) {
+            await redisClient.del(batch.splice(0, batch.length));
+        }
+    }
+    if (batch.length > 0) {
+        await redisClient.del(batch);
+    }
+};
+
 export const revokeAllUserSessions = async (userId: string): Promise<void> => {
     assertRedisReady();
     await redisClient.eval(REVOKE_ALL_SESSIONS_SCRIPT, {
         keys: [`${USER_TOKENS_PREFIX}${userId}`, `${USER_STATUS_PREFIX}${userId}`],
         arguments: [REFRESH_TOKEN_PREFIX, userId, REFRESH_GRACE_PREFIX],
     });
-    const graceKeys = await redisClient.keys(`${REFRESH_GRACE_PREFIX}${userId}:*`);
-    if (graceKeys.length > 0) {
-        await redisClient.del(graceKeys);
-    }
+    await deleteKeysByPattern(`${REFRESH_GRACE_PREFIX}${userId}:*`);
 };
 
 const otpKeyFor = (purpose: OtpPurpose, userId: string): string =>
@@ -398,12 +412,11 @@ export const cleanupUserAuthRedisKeys = async (userId: string, email: string): P
         `${EMAIL_COOLDOWN_PREFIX}password-reset:${emailHash}`,
         `${USER_STATUS_PREFIX}${userId}`,
     ];
-    const graceKeys = await redisClient.keys(`${REFRESH_GRACE_PREFIX}${userId}:*`);
-    const refreshKeys = await redisClient.keys(`${REFRESH_TOKEN_PREFIX}${userId}:*`);
-    const allKeys = [...directKeys, ...graceKeys, ...refreshKeys];
-    if (allKeys.length > 0) {
-        await redisClient.del(allKeys);
+    if (directKeys.length > 0) {
+        await redisClient.del(directKeys);
     }
+    await deleteKeysByPattern(`${REFRESH_GRACE_PREFIX}${userId}:*`);
+    await deleteKeysByPattern(`${REFRESH_TOKEN_PREFIX}${userId}:*`);
 };
 
 export const getCachedUserAuthStatus = async (

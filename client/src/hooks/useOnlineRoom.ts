@@ -88,6 +88,10 @@ export function useOnlineRoom({
       if (prev && prev.id === updated.id && updated.revision < prev.revision) {
         return prev;
       }
+      if (prev?.status === 'finished' && updated.status === 'playing') {
+        lastSeenRollIdRef.current = 0;
+        autoMovedRevisionRef.current = null;
+      }
       if (prev?.game?.phase !== 'finished' && updated.game?.phase === 'finished') {
         window.setTimeout(() => soundFx.win(), 350);
       }
@@ -227,7 +231,7 @@ export function useOnlineRoom({
     setOnlineBusy(true);
     setOnlineError('');
     try {
-      const created = await roomsApi.createRoom({ ...options, isPrivate: true });
+      const created = await roomsApi.createRoom({ isPrivate: true, ...options });
       if (onlineSessionGenRef.current !== gen) return;
       activeRoomIdRef.current = created.id;
       saveActiveRoomId(created.id);
@@ -480,6 +484,27 @@ export function useOnlineRoom({
     handleOnlineMove,
   ]);
 
+  const handleOnlineRematch = useCallback(async () => {
+    const currentRoom = roomRef.current;
+    if (!currentRoom || onlineBusy) return;
+    soundFx.click();
+    setOnlineBusy(true);
+    setOnlineError('');
+    try {
+      const updated = await roomsApi.requestRematch(currentRoom.id);
+      if (updated.status === 'playing') {
+        lastSeenRollIdRef.current = 0;
+        autoMovedRevisionRef.current = null;
+        setLastDiceByColor({});
+      }
+      applyRoomUpdate(updated, currentRoom.id);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Could not request rematch');
+    } finally {
+      setOnlineBusy(false);
+    }
+  }, [onlineBusy, applyRoomUpdate, setLastDiceByColor]);
+
   return {
     room,
     onlineBusy,
@@ -498,5 +523,6 @@ export function useOnlineRoom({
     handleBackHomeFromLobby,
     handleOnlineRoll,
     handleOnlineMove,
+    handleOnlineRematch,
   };
 }

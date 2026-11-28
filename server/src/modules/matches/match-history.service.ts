@@ -4,7 +4,10 @@ import type { RoomDocument } from '../rooms/room.service.js';
 import type { PlayerColor } from '../game/game.types.js';
 
 const PENDING_INDEX = 'dicey:match-history:pending';
-const pendingKey = (roomId: string): string => 'dicey:match-history:pending:' + roomId;
+const pendingKey = (historyId: string): string => 'dicey:match-history:pending:' + historyId;
+
+export const getMatchHistoryId = (room: Pick<RoomDocument, 'id' | 'round'>): string =>
+    room.round && room.round > 1 ? `${room.id}:r${room.round}` : room.id;
 
 export const toHistoryRecord = (room: RoomDocument) => {
     if (!room.game?.winnerId || !room.startedAt) {
@@ -20,7 +23,7 @@ export const toHistoryRecord = (room: RoomDocument) => {
             .map((p) => p.id)
         : [room.game.winnerId];
     return {
-        roomId: room.id,
+        roomId: getMatchHistoryId(room),
         ownerId: room.ownerId,
         players: room.game.players.map(({ id, name, color, teamId }) => ({
             userId: id,
@@ -49,9 +52,10 @@ const writeHistory = async (record: ReturnType<typeof toHistoryRecord>): Promise
 
 export const persistCompletedMatch = async (room: RoomDocument): Promise<void> => {
     const record = toHistoryRecord(room);
+    const historyId = record.roomId;
     try {
         await writeHistory(record);
-        await redisClient.multi().del(pendingKey(room.id)).sRem(PENDING_INDEX, room.id).exec();
+        await redisClient.multi().del(pendingKey(historyId)).sRem(PENDING_INDEX, historyId).exec();
     } catch (error) {
         // Room completion writes the history outbox atomically with the room in Redis.
         console.error('Match history persistence failed; the durable Redis outbox will retry it:', error);

@@ -1,13 +1,14 @@
 import { redisClient } from '../../config/redis.js';
 import { ConflictError, NotFoundError } from '../../shared/errors/index.js';
 import type { PlayerColor } from '../game/game.types.js';
-import { toHistoryRecord } from '../matches/match-history.service.js';
+import { getMatchHistoryId, toHistoryRecord } from '../matches/match-history.service.js';
 import type { RoomDocument } from './room.types.js';
 
 export const ROOM_PREFIX = 'dicey:room:';
 export const ROOM_CODE_PREFIX = 'dicey:room-code:';
 export const ROOM_CHAT_PREFIX = 'dicey:room-chat:';
 export const TURN_DEADLINES_KEY = 'dicey:room:turn-deadlines';
+export const PUBLIC_ROOMS_KEY = 'dicey:rooms:public';
 export const ROOM_TTL_SECONDS = 24 * 60 * 60;
 export const ROOM_COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
 export const OPPOSITE_COLOR: Record<PlayerColor, PlayerColor> = {
@@ -29,12 +30,17 @@ redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
 if ARGV[4] ~= '' then
     redis.call('SET', KEYS[3], ARGV[4], 'EX', 2592000)
-    redis.call('SADD', KEYS[4], ARGV[5])
+    redis.call('SADD', KEYS[4], ARGV[8])
 end
 if ARGV[6] ~= '' then
     redis.call('ZADD', KEYS[5], tonumber(ARGV[6]), ARGV[5])
 else
     redis.call('ZREM', KEYS[5], ARGV[5])
+end
+if ARGV[7] ~= '' then
+    redis.call('ZADD', KEYS[6], tonumber(ARGV[7]), ARGV[5])
+else
+    redis.call('ZREM', KEYS[6], ARGV[5])
 end
 return 1
 `;
@@ -54,28 +60,50 @@ export const publishRoom = async (room: RoomDocument): Promise<void> => {
     }
 };
 
+export const publishMemberRemoved = async (roomId: string, userId: string): Promise<void> => {
+    try {
+        await redisClient.publish('dicey:realtime', JSON.stringify({
+            type: 'room:member-removed',
+            roomId,
+            userId,
+        }));
+    } catch (error) {
+        console.error('Room member removal broadcast failed:', error);
+    }
+};
+
 export const getRoom = async (id: string): Promise<RoomDocument> => {
     const raw = await redisClient.get(roomKey(id));
     if (!raw) throw new NotFoundError('Room not found or expired');
     return JSON.parse(raw) as RoomDocument;
 };
 
-export const saveRoom = async (room: RoomDocument, expectedRevision: number): Promise<void> => {
-    const historyRecord = room.status === 'finished' && room.game?.winnerId && room.startedAt
+export const saveRoom = async (
+    room: RoomDocument,
+    expectedRevision: number,
+    options: { persistHistory?: boolean } = {},
+): Promise<void> => {
+    const persistHistory = options.persistHistory ?? true;
+    const historyId = getMatchHistoryId(room);
+    const historyRecord = persistHistory && room.status === 'finished' && room.game?.winnerId && room.startedAt
         ? JSON.stringify(toHistoryRecord(room))
         : '';
     const deadlineMs = room.status === 'playing' && room.game?.turnExpiresAt
         ? Date.parse(room.game.turnExpiresAt)
         : Number.NaN;
     const deadlineArg = Number.isFinite(deadlineMs) ? String(deadlineMs) : '';
+    const isPublicWaiting = !room.isPrivate && room.status === 'waiting' && room.players.length < room.maxPlayers;
+    const createdMs = Date.parse(room.createdAt);
+    const publicScoreArg = isPublicWaiting ? String(Number.isFinite(createdMs) ? createdMs : Date.now()) : '';
 
     const result = await redisClient.eval(ROOM_CAS_SCRIPT, {
         keys: [
             roomKey(room.id),
             `${ROOM_CODE_PREFIX}${room.code}`,
-            `dicey:match-history:pending:${room.id}`,
+            `dicey:match-history:pending:${historyId}`,
             'dicey:match-history:pending',
             TURN_DEADLINES_KEY,
+            PUBLIC_ROOMS_KEY,
         ],
         arguments: [
             String(expectedRevision),
@@ -84,6 +112,8 @@ export const saveRoom = async (room: RoomDocument, expectedRevision: number): Pr
             historyRecord,
             room.id,
             deadlineArg,
+            publicScoreArg,
+            historyId,
         ],
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');

@@ -42,6 +42,7 @@ interface GameTableScreenProps {
   onOpenSettings: () => void;
   onExit: () => void;
   onPlayAgainOffline: (config: OfflineSetupConfig) => void;
+  onRematchOnline?: () => void;
   onRoll: () => void;
   onMove: (tokenId: string) => void;
   onAnimatingChange: (animating: boolean) => void;
@@ -68,6 +69,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onOpenSettings,
   onExit,
   onPlayAgainOffline,
+  onRematchOnline,
   onRoll,
   onMove,
   onAnimatingChange,
@@ -536,6 +538,34 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   Play Again
                 </button>
               )}
+              {!isOfflineScreen && room && onRematchOnline && (() => {
+                const forfeitedIds = new Set(
+                  (room.game?.players ?? []).filter((p) => p.finishRank === 99).map((p) => p.id),
+                );
+                const eligiblePlayers = room.players.filter((p) => !forfeitedIds.has(p.id));
+                const requiredCount = room.teamMode ? 4 : 2;
+                if (eligiblePlayers.length < requiredCount || (user && forfeitedIds.has(user.id))) {
+                  return null;
+                }
+                const votes = (room.rematchVotes ?? []).filter((id) =>
+                  eligiblePlayers.some((p) => p.id === id),
+                );
+                const hasVoted = Boolean(user && votes.includes(user.id));
+                return (
+                  <button
+                    type="button"
+                    className="btn-gold btn-full"
+                    disabled={onlineBusy || hasVoted}
+                    onClick={onRematchOnline}
+                  >
+                    {hasVoted
+                      ? `Waiting for Rematch (${votes.length}/${eligiblePlayers.length})`
+                      : votes.length > 0
+                        ? `Accept Rematch (${votes.length}/${eligiblePlayers.length})`
+                        : 'Rematch'}
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 className="btn-outline btn-full"

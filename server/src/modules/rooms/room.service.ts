@@ -15,21 +15,23 @@ import type { PlayerColor, TokensToWin } from '../game/game.types.js';
 import { persistCompletedMatch } from '../matches/match-history.service.js';
 import {
     OPPOSITE_COLOR,
+    PUBLIC_ROOMS_KEY,
     ROOM_CHAT_PREFIX,
     ROOM_CODE_PREFIX,
     ROOM_COLORS,
     ROOM_TTL_SECONDS,
     TURN_DEADLINES_KEY,
     getRoom,
+    publishMemberRemoved,
     publishRoom,
     roomChatKey,
     roomKey,
     saveRoom,
 } from './room.store.js';
-import type { RoomDocument, RoomPlayer } from './room.types.js';
+import type { PublicRoomSummary, RoomDocument, RoomPlayer } from './room.types.js';
 
 export { ROOM_CHAT_PREFIX, roomChatKey };
-export type { RoomDocument, RoomPlayer };
+export type { PublicRoomSummary, RoomDocument, RoomPlayer };
 
 const resolvePlayerName = async (userId: string): Promise<string> => {
     if (mongoose.connection.readyState !== 1) return 'Player';
@@ -112,6 +114,13 @@ export class RoomService {
             if (roomCreated !== 'OK') {
                 await redisClient.del(`${ROOM_CODE_PREFIX}${code}`);
                 continue;
+            }
+
+            if (!room.isPrivate) {
+                await redisClient.zAdd(PUBLIC_ROOMS_KEY, {
+                    score: Date.now(),
+                    value: room.id,
+                });
             }
 
             await publishRoom(room);
@@ -287,6 +296,7 @@ export class RoomService {
                     roomChatKey(room.id),
                 ]);
                 await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
+                await redisClient.zRem(PUBLIC_ROOMS_KEY, room.id);
                 await publishRoom({
                     ...room,
                     status: 'finished',
@@ -303,6 +313,7 @@ export class RoomService {
             room.revision += 1;
             room.updatedAt = new Date().toISOString();
             await saveRoom(room, expectedRevision);
+            await publishMemberRemoved(room.id, userId);
             return room;
         }
 
@@ -327,7 +338,152 @@ export class RoomService {
             return room;
         }
 
+        if (room.status === 'finished') {
+            const remaining = room.players.filter((p) => p.id !== userId);
+            if (remaining.length === 0) {
+                await redisClient.del([
+                    roomKey(room.id),
+                    `${ROOM_CODE_PREFIX}${room.code}`,
+                    roomChatKey(room.id),
+                ]);
+                await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
+                await redisClient.zRem(PUBLIC_ROOMS_KEY, room.id);
+                return { message: 'Room closed because all players left.', dissolved: true };
+            }
+            const expectedRevision = room.revision;
+            room.players = remaining;
+            if (room.ownerId === userId) {
+                room.ownerId = remaining[0].id;
+            }
+            if (Array.isArray(room.rematchVotes)) {
+                room.rematchVotes = room.rematchVotes.filter((id) => id !== userId);
+            }
+            room.revision += 1;
+            room.updatedAt = new Date().toISOString();
+            await saveRoom(room, expectedRevision, { persistHistory: false });
+            await publishMemberRemoved(room.id, userId);
+            return room;
+        }
+
         return room;
+    }
+
+    public async listPublicRooms(limit = 20): Promise<PublicRoomSummary[]> {
+        if (!redisClient.isReady) return [];
+        const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+        const candidateIds = await redisClient.zRange(PUBLIC_ROOMS_KEY, 0, safeLimit * 2 - 1, {
+            REV: true,
+        });
+        if (candidateIds.length === 0) return [];
+
+        const rawRooms = await redisClient.mGet(candidateIds.map((id) => roomKey(id)));
+        const staleIds: string[] = [];
+        const rooms: PublicRoomSummary[] = [];
+
+        for (let i = 0; i < candidateIds.length; i += 1) {
+            const raw = rawRooms[i];
+            if (!raw) {
+                staleIds.push(candidateIds[i]);
+                continue;
+            }
+            try {
+                const room = JSON.parse(raw) as RoomDocument;
+                if (room.isPrivate || room.status !== 'waiting' || room.players.length >= room.maxPlayers) {
+                    staleIds.push(candidateIds[i]);
+                    continue;
+                }
+                const owner = room.players.find((p) => p.id === room.ownerId) ?? room.players[0];
+                rooms.push({
+                    id: room.id,
+                    code: room.code,
+                    ownerName: owner?.name ?? 'Player',
+                    playerCount: room.players.length,
+                    maxPlayers: room.maxPlayers,
+                    teamMode: Boolean(room.teamMode),
+                    tokensToWin: room.tokensToWin ?? 4,
+                    createdAt: room.createdAt,
+                });
+                if (rooms.length >= safeLimit) break;
+            } catch {
+                staleIds.push(candidateIds[i]);
+            }
+        }
+
+        if (staleIds.length > 0) {
+            await redisClient.zRem(PUBLIC_ROOMS_KEY, staleIds).catch(() => {});
+        }
+        return rooms;
+    }
+
+    public async requestRematch(roomId: string, userId: string): Promise<RoomDocument> {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const room = await getRoom(roomId);
+            assertMember(room, userId);
+            if (room.status !== 'finished') {
+                throw new ConflictError('Rematch is only available after the match finishes.');
+            }
+            const forfeitedIds = new Set(
+                (room.game?.players ?? [])
+                    .filter((p) => p.finishRank === 99)
+                    .map((p) => p.id),
+            );
+            const eligiblePlayers = room.players.filter((p) => !forfeitedIds.has(p.id));
+            if (forfeitedIds.has(userId)) {
+                throw new ForbiddenError('Forfeited players cannot vote for a rematch.');
+            }
+            if (eligiblePlayers.length < 2) {
+                throw new ConflictError('At least two active players are required for a rematch.');
+            }
+            if (room.teamMode && eligiblePlayers.length !== 4) {
+                throw new ConflictError('Team mode requires 4 active players for a rematch.');
+            }
+
+            const existingVotes = (Array.isArray(room.rematchVotes) ? room.rematchVotes : [])
+                .filter((id) => eligiblePlayers.some((p) => p.id === id));
+            const votes = existingVotes.includes(userId)
+                ? [...existingVotes]
+                : [...existingVotes, userId];
+
+            const expectedRevision = room.revision;
+            const allVoted = eligiblePlayers.every((p) => votes.includes(p.id));
+            if (allVoted) {
+                room.players = eligiblePlayers;
+                if (!room.players.some((p) => p.id === room.ownerId)) {
+                    room.ownerId = room.players[0].id;
+                }
+                if (room.players.length === 2) {
+                    const oppositeColor = OPPOSITE_COLOR[room.players[0].color];
+                    if (room.players[1].color !== oppositeColor) {
+                        room.players[1].color = oppositeColor;
+                    }
+                }
+                room.round = (room.round ?? 1) + 1;
+                room.rematchVotes = [];
+                room.game = createGame(
+                    room.players.map(({ id, name, color }) => ({ id, name, color })),
+                    undefined,
+                    undefined,
+                    {
+                        teamMode: Boolean(room.teamMode),
+                        tokensToWin: room.tokensToWin ?? 4,
+                    },
+                );
+                room.status = 'playing';
+                room.startedAt = new Date().toISOString();
+            } else {
+                room.rematchVotes = votes;
+            }
+            room.revision += 1;
+            room.updatedAt = new Date().toISOString();
+
+            try {
+                await saveRoom(room, expectedRevision, { persistHistory: false });
+                return room;
+            } catch (error) {
+                if (!(error instanceof ConflictError) || attempt === 2) throw error;
+            }
+        }
+        throw new ConflictError('Room is busy. Please retry.');
     }
 
     public async getRoomForMember(roomId: string, userId: string): Promise<RoomDocument> {

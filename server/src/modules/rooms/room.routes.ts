@@ -46,12 +46,20 @@ const getRoomId = (req: Request): string => {
     return Array.isArray(value) ? (value[0] ?? '') : value;
 };
 
-const createRoomLimiter = rateLimiter({ prefix: 'ratelimit:room-create', maxRequests: 10, windowSeconds: 3600 });
-const joinRoomLimiter = rateLimiter({ prefix: 'ratelimit:room-join', maxRequests: 20, windowSeconds: 900 });
-const gameStartLimiter = rateLimiter({ prefix: 'ratelimit:game-start', maxRequests: 10, windowSeconds: 60 });
-const gameActionLimiter = rateLimiter({ prefix: 'ratelimit:game-action', maxRequests: 60, windowSeconds: 60 });
-const roomReadLimiter = rateLimiter({ prefix: 'ratelimit:room-read', maxRequests: 60, windowSeconds: 60 });
-const roomLeaveLimiter = rateLimiter({ prefix: 'ratelimit:room-leave', maxRequests: 20, windowSeconds: 60 });
+const userRateLimiter = (prefix: string, maxRequests: number, windowSeconds: number) =>
+    rateLimiter({
+        prefix,
+        maxRequests,
+        windowSeconds,
+        keyGenerator: (req) => `${prefix}:${req.user?.userId ?? req.ip ?? 'unknown'}`,
+    });
+
+const createRoomLimiter = userRateLimiter('ratelimit:room-create', 10, 3600);
+const joinRoomLimiter = userRateLimiter('ratelimit:room-join', 20, 900);
+const gameStartLimiter = userRateLimiter('ratelimit:game-start', 10, 60);
+const gameActionLimiter = userRateLimiter('ratelimit:game-action', 60, 60);
+const roomReadLimiter = userRateLimiter('ratelimit:room-read', 60, 60);
+const roomLeaveLimiter = userRateLimiter('ratelimit:room-leave', 20, 60);
 
 const asyncRoute = (
     handler: (req: Request, res: Response) => Promise<void>,
@@ -69,6 +77,11 @@ router.post('/', createRoomLimiter, validate(createRoomSchema), asyncRoute(async
 router.post('/join', joinRoomLimiter, validate(joinRoomSchema), asyncRoute(async (req, res) => {
     const room = await roomService.joinRoom(req.user!, req.body.code);
     res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
+}));
+
+router.get('/public', roomReadLimiter, asyncRoute(async (_req, res) => {
+    const rooms = await roomService.listPublicRooms(20);
+    res.status(200).json({ success: true, data: { rooms, serverTime: new Date().toISOString() } });
 }));
 
 router.get('/:roomId', roomReadLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
@@ -106,7 +119,7 @@ router.post('/:roomId/timeout', gameActionLimiter, validate(gameActionSchema), a
         req.user!.userId,
         req.body.expectedRevision,
     );
-    res.status(200).json({ success: true, data: { room } });
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 router.post('/:roomId/leave', roomLeaveLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
@@ -115,6 +128,14 @@ router.post('/:roomId/leave', roomLeaveLimiter, validate(roomIdSchema), asyncRou
         req.user!.userId,
     );
     res.status(200).json({ success: true, data: result });
+}));
+
+router.post('/:roomId/rematch', gameStartLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
+    const room = await roomService.requestRematch(
+        getRoomId(req),
+        req.user!.userId,
+    );
+    res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
 }));
 
 export default router;

@@ -77,6 +77,11 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
   useEffect(() => {
     if (!roomId || isFinished || !enabled) return;
 
+    const cached = realtimeClient.getCachedChatHistory(roomId);
+    if (cached && cached.length > 0) {
+      setMessages(cached.slice(-MAX_CLIENT_MESSAGES));
+    }
+
     const unsub = realtimeClient.addListener((event) => {
       if (
         event.type === 'room:chat-history' &&

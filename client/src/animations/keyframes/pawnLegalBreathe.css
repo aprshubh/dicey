@@ -1,9 +1,0 @@
-@keyframes pawn-legal-breathe {
-  0%,
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-  50% {
-    transform: translateY(-2.4px) scale(1.015, 1.03);
-  }
-}

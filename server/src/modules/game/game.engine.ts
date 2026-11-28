@@ -177,7 +177,7 @@ const advanceTurn = (state: GameState, events: GameEvent[], config: GameConfig =
 const globalCell = (player: GamePlayer, progress: number): number =>
   (START_OFFSETS[player.color] + progress) % BOARD_TRACK_CELLS;
 
-const isBlockedByOpponentBlockade = (
+const isBlockedByBlockade = (
   player: GamePlayer,
   from: number,
   to: number,
@@ -280,12 +280,12 @@ export const getLegalTokenIds = (
     .filter((token) => {
       if (token.progress === -1) {
         if (diceValue !== 6) return false;
-        return !isBlockedByOpponentBlockade(controllable, -1, 0, state.players, config.safeCells, teamMode);
+        return !isBlockedByBlockade(controllable, -1, 0, state.players, config.safeCells, teamMode);
       }
       if (token.progress >= finish) return false;
       const target = token.progress + diceValue;
       if (target > finish) return false;
-      if (isBlockedByOpponentBlockade(controllable, token.progress, target, state.players, config.safeCells, teamMode)) {
+      if (isBlockedByBlockade(controllable, token.progress, target, state.players, config.safeCells, teamMode)) {
         return false;
       }
       return true;

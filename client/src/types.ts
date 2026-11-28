@@ -75,9 +75,22 @@ export interface RoomDocument {
   players: RoomPlayer[];
   game: GameState | null;
   startedAt?: string;
+  round?: number;
+  rematchVotes?: string[];
   revision: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PublicRoomSummary {
+  id: string;
+  code: string;
+  ownerName: string;
+  playerCount: number;
+  maxPlayers: number;
+  teamMode: boolean;
+  tokensToWin: TokensToWin;
+  createdAt: string;
 }
 
 export interface UserMatchStats {

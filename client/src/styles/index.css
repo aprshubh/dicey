@@ -1,12 +1,5 @@
-@import '../animations/keyframes/index.css';
-@import './tokens.css';
-@import './layout.css';
+@import './base.css';
 @import './ui.css';
-@import './game/dice.css';
-@import './game/board.css';
-@import './screens/home.css';
-@import './screens/lobby.css';
-@import './screens/gameTable.css';
-@import './features/profile.css';
-@import './features/chat.css';
-@import './features/settings.css';
+@import './game.css';
+@import './screens.css';
+@import './features.css';

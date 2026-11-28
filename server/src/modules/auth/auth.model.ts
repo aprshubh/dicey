@@ -22,7 +22,6 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
             minlength: [3, 'Username must be at least 3 characters long'],
             maxlength: [20, 'Username cannot exceed 20 characters'],
             match: [/^[a-z0-9_]+$/, 'Username can only contain lowercase letters, numbers, and underscores'],
-            index: true,
         },
         email: {
             type: String,
@@ -31,7 +30,6 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
             trim: true,
             lowercase: true,
             match: [/^\S+@\S+\.\S+$/, 'Please provide a valid email address'],
-            index: true,
         },
         password: {
             type: String,
@@ -55,6 +53,7 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
         authVersion: {
             type: Number,
             default: 0,
+            select: false,
         },
         lastLogin: {
             type: Date,
@@ -71,6 +70,7 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
                 ret.id = String(ret._id);
                 delete ret._id;
                 delete ret.password;
+                delete ret.authVersion;
                 delete ret.__v;
                 return ret;
             },
@@ -81,6 +81,7 @@ const userSchema = new Schema<IUserDocument, IUserModel>(
                 ret.id = String(ret._id);
                 delete ret._id;
                 delete ret.password;
+                delete ret.authVersion;
                 delete ret.__v;
                 return ret;
             },

@@ -3,6 +3,7 @@ import type { Socket } from 'node:net';
 
 export const REALTIME_PATH = '/realtime';
 export const MAX_FRAME_BYTES = 64 * 1024;
+export const MAX_FRAGMENTS = 16;
 export const MAX_CONNECTIONS_PER_USER = 5;
 
 export type JsonMessage = Record<string, unknown>;
@@ -20,6 +21,8 @@ export type Peer = {
 export class WebSocketPeer implements Peer {
     public readonly rooms = new Set<string>();
     private buffer = Buffer.alloc(0);
+    private fragmentChunks: Buffer[] | null = null;
+    private fragmentBytes = 0;
     private closed = false;
     private closing = false;
     private messageWindowStartedAt = Date.now();
@@ -80,7 +83,7 @@ export class WebSocketPeer implements Peer {
             let length = second & 0x7f;
             let offset = 2;
 
-            if (!fin || !masked || reservedBits !== 0) {
+            if (!masked || reservedBits !== 0) {
                 this.close(1002, 'Invalid frame');
                 return;
             }
@@ -127,15 +130,51 @@ export class WebSocketPeer implements Peer {
                 continue;
             }
             if (opcode === 0xA) continue;
-            if (opcode !== 0x1) {
-                this.close(1003, 'Only text messages are supported');
-                return;
-            }
+
             if (!this.allowMessage()) {
                 this.close(1008, 'Message rate limit exceeded');
                 return;
             }
-            this.onText?.(payload.toString('utf8'));
+
+            // Handle fragmented text frames (RFC 6455 section 5.4)
+            let completePayload: Buffer | null = null;
+            if (opcode === 0x1) {
+                if (this.fragmentChunks !== null) {
+                    this.close(1002, 'Unexpected new frame during fragmentation');
+                    return;
+                }
+                if (fin) {
+                    completePayload = payload;
+                } else {
+                    this.fragmentChunks = [payload];
+                    this.fragmentBytes = payload.length;
+                    continue;
+                }
+            } else if (opcode === 0x0) {
+                if (this.fragmentChunks === null) {
+                    this.close(1002, 'Unexpected continuation frame');
+                    return;
+                }
+                if (this.fragmentChunks.length >= MAX_FRAGMENTS) {
+                    this.close(1009, 'Too many message fragments');
+                    return;
+                }
+                this.fragmentBytes += payload.length;
+                if (this.fragmentBytes > MAX_FRAME_BYTES) {
+                    this.close(1009, 'Message too large');
+                    return;
+                }
+                this.fragmentChunks.push(payload);
+                if (!fin) continue;
+                completePayload = Buffer.concat(this.fragmentChunks, this.fragmentBytes);
+                this.fragmentChunks = null;
+                this.fragmentBytes = 0;
+            } else {
+                this.close(1003, 'Only text messages are supported');
+                return;
+            }
+
+            this.onText?.(completePayload.toString('utf8'));
         }
     }
 

@@ -41,9 +41,14 @@ class RealtimeClient {
   private lastPingSentAt: number | null = null;
   private connectionStatus: RealtimeConnectionStatus = 'disconnected';
   private latencyMs: number | null = null;
+  private chatHistoryByRoom = new Map<string, ChatMessage[]>();
 
   getConnectionStatus(): RealtimeConnectionStatus {
     return this.connectionStatus;
+  }
+
+  getCachedChatHistory(roomId: string): ChatMessage[] | null {
+    return this.chatHistoryByRoom.get(roomId) ?? null;
   }
 
   private emit(event: RealtimeEvent) {
@@ -84,6 +89,13 @@ class RealtimeClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.connectionGeneration += 1;
+    this.stopPing();
+    if (this.socket) {
+      const prev = this.socket;
+      this.socket = null;
+      prev.close();
+    }
     this.reconnectAttempt = 0;
     const generation = this.connectionGeneration;
     this.setConnectionStatus('connecting');
@@ -123,6 +135,14 @@ class RealtimeClient {
         const data = JSON.parse(event.data) as RealtimeEvent;
         if (data.serverTime) {
           syncServerClock(data.serverTime);
+        }
+        if (data.type === 'room:chat-history' && data.roomId && Array.isArray(data.messages)) {
+          this.chatHistoryByRoom.set(data.roomId, data.messages.slice(-50));
+        } else if (data.type === 'room:chat' && data.roomId && data.chatMessage) {
+          const prev = this.chatHistoryByRoom.get(data.roomId) ?? [];
+          if (!prev.some((m) => m.id === data.chatMessage!.id)) {
+            this.chatHistoryByRoom.set(data.roomId, [...prev, data.chatMessage].slice(-50));
+          }
         }
         if (data.type === 'pong' && this.lastPingSentAt !== null) {
           this.latencyMs = Math.max(1, Math.round(performance.now() - this.lastPingSentAt));
@@ -232,6 +252,7 @@ class RealtimeClient {
       this.socket = null;
     }
     this.currentRoomId = null;
+    this.chatHistoryByRoom.clear();
     this.setConnectionStatus('disconnected');
   }
 }

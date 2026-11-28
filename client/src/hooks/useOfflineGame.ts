@@ -83,6 +83,8 @@ export function useOfflineGame({
 
   const offlineRollTimerRef = useRef<number | null>(null);
   const offlineGameIdRef = useRef<string | null>(initialSavedRef.current?.game.id ?? null);
+  const offlineGameRef = useRef<GameState | null>(offlineGame);
+  offlineGameRef.current = offlineGame;
 
   useEffect(() => {
     if (offlineGame && lastOfflineConfig && offlineGame.phase !== 'finished') {
@@ -133,22 +135,22 @@ export function useOfflineGame({
 
   const executeOfflineMove = useCallback(
     (tokenId: string) => {
-      setOfflineGame((current) => {
-        if (!current || current.phase !== 'awaiting_move') return current;
-        const outcome = moveOfflineToken(current, tokenId);
-        if (outcome.winner) {
-          window.setTimeout(() => soundFx.win(), 520);
-        } else if (outcome.finishedToken) {
-          flashBanner('HOME! BONUS ROLL');
-        } else if (outcome.captured) {
-          flashBanner('CAPTURED! BONUS ROLL');
-        } else if (outcome.landedSafe) {
-          window.setTimeout(() => soundFx.safe(), 260);
-        } else if (outcome.extraTurn) {
-          flashBanner('ROLLED 6! BONUS ROLL');
-        }
-        return outcome.state;
-      });
+      const current = offlineGameRef.current;
+      if (!current || current.phase !== 'awaiting_move') return;
+      const outcome = moveOfflineToken(current, tokenId);
+      offlineGameRef.current = outcome.state;
+      setOfflineGame(outcome.state);
+      if (outcome.winner) {
+        window.setTimeout(() => soundFx.win(), 520);
+      } else if (outcome.finishedToken) {
+        flashBanner('HOME! BONUS ROLL');
+      } else if (outcome.captured) {
+        flashBanner('CAPTURED! BONUS ROLL');
+      } else if (outcome.landedSafe) {
+        window.setTimeout(() => soundFx.safe(), 260);
+      } else if (outcome.extraTurn) {
+        flashBanner('ROLLED 6! BONUS ROLL');
+      }
     },
     [flashBanner],
   );

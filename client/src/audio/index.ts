@@ -3,6 +3,6 @@ export {
   subscribeAudioSettings,
   updateAudioSettings,
   type AudioSettings,
-} from './engine/settings.js';
-export { initAudioSystem } from './music/scheduler.js';
-export { soundFx } from './sfx/index.js';
+} from './engine.js';
+export { initAudioSystem } from './music.js';
+export { soundFx } from './sfx.js';

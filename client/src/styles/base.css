@@ -1,3 +1,208 @@
+/* === animations/keyframes/alertEnter.css === */
+@keyframes alert-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* === animations/keyframes/alertShake.css === */
+@keyframes alert-shake {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(-4px);
+  }
+  48% {
+    transform: translateX(3.5px);
+  }
+  74% {
+    transform: translateX(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* === animations/keyframes/confettiFall.css === */
+@keyframes confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(0) rotate(var(--confetti-rot, 0deg));
+  }
+  12% {
+    opacity: 0.92;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(420px) rotate(calc(var(--confetti-rot, 0deg) + 320deg));
+  }
+}
+
+/* === animations/keyframes/crownBounce.css === */
+@keyframes crown-bounce {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(-3deg);
+  }
+}
+
+/* === animations/keyframes/diceReadyPulse.css === */
+@keyframes dice-ready-pulse {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.05);
+  }
+}
+
+/* === animations/keyframes/pawnAura.css === */
+@keyframes pawn-ring-pulse {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.5;
+  }
+}
+
+@keyframes pawn-glow-pulse {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scale(1.14);
+    opacity: 0.12;
+  }
+}
+
+@keyframes pawn-ripple-out {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.75;
+  }
+  75% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+/* === animations/keyframes/pawnHopArc.css === */
+@keyframes pawn-hop-arc {
+  0% {
+    transform: translateY(0) scale(1.12, 0.86);
+  }
+  20% {
+    transform: translateY(-6px) scale(0.89, 1.15);
+  }
+  48% {
+    transform: translateY(-14px) scale(0.96, 1.06);
+  }
+  82% {
+    transform: translateY(0.6px) scale(1.15, 0.84);
+  }
+  93% {
+    transform: translateY(-0.8px) scale(0.98, 1.03);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pawn-shadow-arc {
+  0% {
+    transform: scale(1.1, 1.06);
+    opacity: 0.95;
+  }
+  20% {
+    transform: scale(0.82, 0.78);
+    opacity: 0.65;
+  }
+  48% {
+    transform: scale(0.56, 0.52);
+    opacity: 0.36;
+  }
+  82% {
+    transform: scale(1.14, 1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1, 1);
+    opacity: 0.9;
+  }
+}
+
+/* === animations/keyframes/pawnLegalBreathe.css === */
+@keyframes pawn-legal-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-2.4px) scale(1.015, 1.03);
+  }
+}
+
+/* === animations/keyframes/stageEnter.css === */
+@keyframes stage-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* === animations/keyframes/timerPulse.css === */
+@keyframes timer-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+/* === animations/keyframes/yardGlow.css === */
+@keyframes yard-glow {
+  0%,
+  100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+/* === styles/tokens.css === */
 :root {
   /* Raw light / dark color tokens */
   --bg-canvas-light: #faf6ee;
@@ -249,4 +454,114 @@ input:focus-visible,
   padding: 0;
   border: 0;
   white-space: nowrap;
+}
+
+/* === styles/layout.css === */
+/* =========================================
+   SHARED VIEWPORT-LOCKED SHELL (NO SCROLL)
+   ========================================= */
+.screen-shell {
+  block-size: 100dvh;
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-block-start: max(0.7rem, env(safe-area-inset-top, 0px));
+  padding-block-end: max(0.85rem, env(safe-area-inset-bottom, 0px));
+  padding-inline-start: max(0.85rem, env(safe-area-inset-left, 0px));
+  padding-inline-end: max(0.85rem, env(safe-area-inset-right, 0px));
+  overflow: hidden;
+}
+
+/* =========================================
+   TOP BAR & TACTILE PILL BUTTONS
+   ========================================= */
+.compact-topbar,
+.home-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-block-size: 46px;
+  inline-size: 100%;
+  max-inline-size: 560px;
+  margin-inline: auto;
+}
+
+.topbar-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--ink-on-accent);
+  background: var(--sun);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.top-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: var(--target-size);
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
+}
+
+.top-pill-btn:hover {
+  background: var(--surface-tint);
+}
+
+.top-pill-btn:active {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+}
+
+.top-pill-muted {
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+}
+
+.room-pill-code {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.08em;
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  font-weight: 800;
+}
+
+.icon-pill-btn {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--target-size);
+  min-block-size: var(--target-size);
+  border-radius: 999px;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.icon-pill-btn:hover {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+}
+
+.icon-pill-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }

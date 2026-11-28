@@ -133,7 +133,9 @@ export class AuthController {
                 message: 'Token pair refreshed successfully',
             });
         } catch (error) {
-            clearAuthCookies(res);
+            if (error instanceof UnauthorizedError) {
+                clearAuthCookies(res);
+            }
             next(error);
         }
     };
@@ -293,7 +295,10 @@ export class AuthController {
                     success: true,
                     data: { authenticated: true, user },
                 });
-            } catch {
+            } catch (err) {
+                if (!(err instanceof UnauthorizedError)) {
+                    throw err;
+                }
                 if (hasRefreshCookie) {
                     throw new UnauthorizedError('Access token expired. Please refresh session.', 'TOKEN_EXPIRED');
                 }

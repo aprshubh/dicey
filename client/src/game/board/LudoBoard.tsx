@@ -90,12 +90,21 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
     const advances: Array<{ id: string; from: number; to: number }> = [];
     const captures: Array<{ id: string; from: number; to: number }> = [];
+    const forfeitedSnaps: Record<string, number> = {};
+    let hasForfeitedSnaps = false;
 
     for (const p of currentGame.players) {
+      const isForfeited = p.finishRank === 99;
       for (const t of p.tokens) {
         const cur = visualRef.current[t.id];
         if (cur === undefined) {
           visualRef.current[t.id] = t.progress;
+          continue;
+        }
+        if (isForfeited && t.progress !== cur) {
+          forfeitedSnaps[t.id] = t.progress;
+          visualRef.current[t.id] = t.progress;
+          hasForfeitedSnaps = true;
           continue;
         }
         if (t.progress > cur) {
@@ -104,6 +113,10 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           captures.push({ id: t.id, from: cur, to: t.progress });
         }
       }
+    }
+
+    if (hasForfeitedSnaps) {
+      setVisualProgress((prev) => ({ ...prev, ...forfeitedSnaps }));
     }
 
     if (advances.length === 0 && captures.length === 0) {

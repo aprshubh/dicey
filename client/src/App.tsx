@@ -1,20 +1,18 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { authApi } from './api/auth.js';
 import { ApiError } from './api/client.js';
 import { realtimeClient } from './api/realtime.js';
 import { HomeScreen, type AuthInitStatus } from './screens/HomeScreen.js';
 import type { OfflineSetupConfig } from './engine/offlineLudo.js';
+import { readBrowserLocation, splitUrl, useAppRouter } from './hooks/useAppRouter.js';
 import { useOfflineGame } from './hooks/useOfflineGame.js';
 import { useOnlineRoom } from './hooks/useOnlineRoom.js';
 import {
   DEFAULT_OFFLINE_SETTINGS,
   DEFAULT_ONLINE_CREATE_SETTINGS,
   buildRouteUrl,
-  getRouteTitle,
-  isKnownRoute,
   parseRoute,
   sanitizeRoomCode,
-  type AppRoute,
   type AuthRouteMode,
   type OfflineQuerySettings,
   type OnlineCreateSettings,
@@ -23,9 +21,7 @@ import {
 } from './router/routes.js';
 import {
   SEO_PAGES,
-  applySeoMeta,
   isSeoRoutePath,
-  normalizePathname,
   type SeoPlayAction,
 } from './seo/pages.js';
 import type { IUser, OfflineMode, PlayerColor } from './types.js';
@@ -75,34 +71,15 @@ const MotionModal = lazy(() =>
 export type { AuthInitStatus };
 type Screen = 'home' | 'offline-game' | 'online-lobby' | 'online-game';
 
-interface LocationState {
-  pathname: string;
-  search: string;
-}
-
-function readBrowserLocation(): LocationState {
-  if (typeof window === 'undefined') {
-    return { pathname: '/', search: '' };
-  }
-  return {
-    pathname: normalizePathname(window.location.pathname),
-    search: window.location.search || '',
-  };
-}
-
-function splitUrl(url: string): LocationState {
-  const qIdx = url.indexOf('?');
-  if (qIdx === -1) {
-    return { pathname: normalizePathname(url), search: '' };
-  }
-  return {
-    pathname: normalizePathname(url.slice(0, qIdx)),
-    search: url.slice(qIdx),
-  };
-}
-
 function App() {
-  const [locationState, setLocationState] = useState<LocationState>(readBrowserLocation);
+  const {
+    setLocationState,
+    route,
+    currentFullUrl,
+    pushUrl,
+    replaceUrl,
+    navigateTo,
+  } = useAppRouter();
   const [modalReturnUrl, setModalReturnUrl] = useState<string>('/');
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(getAudioSettings);
   const [themePref, setThemePref] = useState<ThemePreference>(getThemePreference);
@@ -166,59 +143,6 @@ function App() {
     currentUrl: string;
     kind: 'offline' | 'online' | null;
   }>({ active: false, currentUrl: '/', kind: null });
-
-  const route: AppRoute = useMemo(
-    () => parseRoute(locationState.pathname, locationState.search),
-    [locationState.pathname, locationState.search],
-  );
-
-  const currentFullUrl = `${locationState.pathname}${locationState.search}`;
-
-  const pushUrl = useCallback((nextUrl: string, options?: { scrollTop?: boolean }) => {
-    const next = splitUrl(nextUrl);
-    const full = `${next.pathname}${next.search}`;
-    if (typeof window !== 'undefined') {
-      const current = `${normalizePathname(window.location.pathname)}${window.location.search || ''}`;
-      if (current !== full) {
-        window.history.pushState({}, '', full);
-      }
-      if (options?.scrollTop) {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      }
-    }
-    setLocationState(next);
-  }, []);
-
-  const replaceUrl = useCallback((nextUrl: string) => {
-    const next = splitUrl(nextUrl);
-    const full = `${next.pathname}${next.search}`;
-    if (typeof window !== 'undefined') {
-      const current = `${normalizePathname(window.location.pathname)}${window.location.search || ''}`;
-      if (current !== full) {
-        window.history.replaceState({}, '', full);
-      }
-    }
-    setLocationState(next);
-  }, []);
-
-  const navigateTo = useCallback(
-    (nextPath: string) => {
-      pushUrl(nextPath, { scrollTop: true });
-    },
-    [pushUrl],
-  );
-
-  // Normalize unknown paths to '/' on mount or navigation
-  useEffect(() => {
-    if (!isKnownRoute(locationState.pathname)) {
-      replaceUrl('/');
-    }
-  }, [locationState.pathname, replaceUrl]);
-
-  // Apply SEO metadata & document title for every route
-  useEffect(() => {
-    applySeoMeta(locationState.pathname, getRouteTitle(route));
-  }, [locationState.pathname, route]);
 
   // Lazily mount modals when their URL becomes active
   useEffect(() => {
@@ -345,6 +269,7 @@ function App() {
     handleBackHomeFromLobby,
     handleOnlineRoll,
     handleOnlineMove,
+    handleOnlineRematch,
   } = useOnlineRoom({
     screen: onlineScreenForHook,
     setScreen: handleOnlineScreenChange,
@@ -891,6 +816,7 @@ function App() {
           onOpenSettings={handleOpenSettings}
           onExit={() => void handleOnlineLeave()}
           onPlayAgainOffline={handleStartOfflineMatch}
+          onRematchOnline={() => void handleOnlineRematch()}
           onRoll={() => void handleOnlineRoll()}
           onMove={(tokenId) => void handleOnlineMove(tokenId)}
           onAnimatingChange={setIsAnimatingMove}
