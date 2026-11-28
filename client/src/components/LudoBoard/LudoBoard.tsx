@@ -12,6 +12,7 @@ import {
   SAFE_CELLS,
   START_OFFSET,
   TRACK_PATH,
+  getFinishSlotPixelCoords,
 } from './board.constants.js';
 import { getBoardCoords, legalMovesForOnline } from './board.coordinates.js';
 
@@ -105,7 +106,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
     // Find tokens whose target progress changed
     const advances: Array<{ id: string; from: number; to: number }> = [];
-    const captures: Array<{ id: string }> = [];
+    const captures: Array<{ id: string; from: number; to: number }> = [];
 
     for (const p of currentGame.players) {
       for (const t of p.tokens) {
@@ -117,7 +118,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         if (t.progress > cur) {
           advances.push({ id: t.id, from: cur, to: t.progress });
         } else if (t.progress < cur) {
-          captures.push({ id: t.id });
+          captures.push({ id: t.id, from: cur, to: t.progress });
         }
       }
     }
@@ -149,7 +150,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         const tid = window.setTimeout(() => {
           setHoppingTokenId(adv.id);
           setHoppingStep((n) => n + 1);
-          soundFx.step(idx);
+          if (stepProgress >= finishProgress) {
+            soundFx.home();
+          } else {
+            soundFx.step(idx);
+          }
           setVisualProgress((prev) => ({ ...prev, [adv.id]: stepProgress }));
         }, delay);
         timersRef.current.push(tid);
@@ -158,30 +163,59 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       totalDuration = Math.max(totalDuration, steps.length * STEP_MS);
     }
 
+    let maxCaptureEnd = totalDuration + 120;
+
     if (captures.length > 0) {
-      const capTid = window.setTimeout(() => {
+      const captureStartDelay = Math.max(0, totalDuration - 20);
+      const startTid = window.setTimeout(() => {
         soundFx.capture();
         setCapturedTokenIds(new Set(captures.map((c) => c.id)));
-        setVisualProgress((prev) => {
-          const next = { ...prev };
-          for (const cap of captures) next[cap.id] = -1;
-          return next;
+      }, captureStartDelay);
+      timersRef.current.push(startTid);
+
+      for (const cap of captures) {
+        // Walk backwards step-by-step all the way along the track to 0, then into yard (-1)
+        const backSteps: number[] = [];
+        for (let s = cap.from - 1; s >= 0; s -= 1) {
+          backSteps.push(s);
+        }
+        backSteps.push(cap.to); // typically -1 (base yard)
+
+        // Brisk, Ludo-King-like rapid zip back (~45ms/step for short, capped around ~1.15s total for long)
+        const backStepMs = Math.max(24, Math.min(48, Math.round(1150 / Math.max(1, backSteps.length))));
+        const tickStride = backSteps.length > 18 ? 2 : 1;
+
+        backSteps.forEach((stepProgress, idx) => {
+          const delay = captureStartDelay + 90 + idx * backStepMs;
+          const tid = window.setTimeout(() => {
+            setVisualProgress((prev) => ({ ...prev, [cap.id]: stepProgress }));
+            if (stepProgress === cap.to) {
+              soundFx.captureLand();
+            } else if (idx % tickStride === 0) {
+              soundFx.captureStep(idx, backSteps.length);
+            }
+          }, delay);
+          timersRef.current.push(tid);
         });
-      }, Math.max(0, totalDuration - 25));
-      timersRef.current.push(capTid);
+
+        maxCaptureEnd = Math.max(
+          maxCaptureEnd,
+          captureStartDelay + 90 + backSteps.length * backStepMs + 140,
+        );
+      }
     }
 
     const doneTid = window.setTimeout(() => {
       setHoppingTokenId(null);
       setCapturedTokenIds(new Set());
       onAnimatingChange?.(false);
-    }, totalDuration + (captures.length > 0 ? 320 : 120));
+    }, maxCaptureEnd);
     timersRef.current.push(doneTid);
 
     return () => {
       clearTimers();
     };
-  }, [positionsKey, onAnimatingChange]);
+  }, [positionsKey, finishProgress, onAnimatingChange]);
 
   // Ensure parent animating flag resets if board unmounts mid-hop
   useEffect(() => {
@@ -199,7 +233,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           shownProgress < 0
             ? `yard-${player.color}-${tokenIndex}`
             : shownProgress >= finishProgress
-              ? `finish-${player.color}-${tokenIndex}`
+              ? `finish-${player.color}`
               : `cell-${row}-${col}`;
         return {
           player,
@@ -224,11 +258,17 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     return Array.from(map.values())
       .flatMap((group) => {
         const offsets = CLUSTER_OFFSETS[Math.min(4, group.length)] ?? CLUSTER_OFFSETS[4];
-        return group.map((entry, idxInGroup) => ({
-          ...entry,
-          groupSize: group.length,
-          offset: (offsets[idxInGroup] ?? [0, 0]) as [number, number],
-        }));
+        return group.map((entry, idxInGroup) => {
+          const isFinished = entry.shownProgress >= finishProgress;
+          return {
+            ...entry,
+            groupSize: group.length,
+            offset: (offsets[idxInGroup] ?? [0, 0]) as [number, number],
+            finishPixelPos: isFinished
+              ? getFinishSlotPixelCoords(entry.player.color, idxInGroup, group.length)
+              : undefined,
+          };
+        });
       })
       .sort((a, b) => Number(a.selectable) - Number(b.selectable));
   }, [game.players, visualProgress, legal, trackLength, finishProgress]);

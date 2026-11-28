@@ -88,17 +88,17 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
                 <circle
                   cx={sCol * 40}
                   cy={sRow * 40}
-                  r="21"
-                  fill={pal.tint}
+                  r="20.5"
+                  fill="var(--board-socket-outer, #ffffff)"
                   stroke={pal.main}
                   strokeWidth="2.5"
                 />
                 <circle
                   cx={sCol * 40}
                   cy={sRow * 40}
-                  r="15"
-                  fill="#ffffff"
-                  opacity="0.65"
+                  r="14.5"
+                  fill="var(--board-socket-inner, #ffffff)"
+                  opacity="0.85"
                 />
               </g>
             ))}

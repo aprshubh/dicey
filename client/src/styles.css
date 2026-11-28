@@ -1,29 +1,31 @@
 :root {
   /* Raw light / dark color tokens */
   --bg-canvas-light: #faf6ee;
-  --bg-canvas-dark: #12131a;
+  --bg-canvas-dark: #0f1117;
   --bg-dots-light: #d6cfc0;
-  --bg-dots-dark: #282b3a;
+  --bg-dots-dark: #1d2230;
   --surface-light: #ffffff;
-  --surface-dark: #1c1f2b;
+  --surface-dark: #171a24;
   --surface-muted-light: #f4efe4;
-  --surface-muted-dark: #262a39;
+  --surface-muted-dark: #1f2433;
   --surface-tint-light: #fff9e6;
-  --surface-tint-dark: #252838;
+  --surface-tint-dark: #22283a;
   --surface-active-light: #fff3b0;
-  --surface-active-dark: #332f1c;
+  --surface-active-dark: #1f283b;
   --seg-bg-light: #ede7d9;
-  --seg-bg-dark: #151722;
+  --seg-bg-dark: #12151e;
   --ink-light: #111114;
-  --ink-dark: #f4f4f6;
+  --ink-dark: #f1f5f9;
   --ink-soft-light: #3f3f46;
-  --ink-soft-dark: #d1d3de;
+  --ink-soft-dark: #cbd5e1;
   --ink-muted-light: #52525b;
-  --ink-muted-dark: #9ea2b4;
-  --border-ink-light: #111114;
-  --border-ink-dark: #454a63;
-  --shadow-ink-light: #111114;
-  --shadow-ink-dark: #06070b;
+  --ink-muted-dark: #94a3b8;
+  --border-ink-light: #18181b;
+  --border-ink-dark: #38415a;
+  --border-subtle-light: rgba(24, 24, 27, 0.14);
+  --border-subtle-dark: rgba(148, 163, 184, 0.18);
+  --shadow-ink-light: #18181b;
+  --shadow-ink-dark: #05060a;
   --alert-error-bg-light: #ffe4e6;
   --alert-error-bg-dark: #3b1721;
   --alert-error-text-light: #9f1239;
@@ -33,15 +35,21 @@
   --alert-info-text-light: #14532d;
   --alert-info-text-dark: #86efac;
   --board-surface-light: #ffffff;
-  --board-surface-dark: #1b1e29;
+  --board-surface-dark: #161924;
   --board-cell-stroke-light: #cbd5e1;
-  --board-cell-stroke-dark: #353a50;
+  --board-cell-stroke-dark: #323952;
   --board-star-neutral-light: #94a3b8;
-  --board-star-neutral-dark: #6f7690;
+  --board-star-neutral-dark: #8c97b5;
+  --board-socket-outer-light: #f1f5f9;
+  --board-socket-outer-dark: #202536;
+  --board-socket-inner-light: #ffffff;
+  --board-socket-inner-dark: #161924;
+  --pawn-ring-stroke-light: #111114;
+  --pawn-ring-stroke-dark: #f1f5f9;
   --scrollbar-track-light: #ede7d9;
-  --scrollbar-track-dark: #151722;
+  --scrollbar-track-dark: #12151e;
   --scrollbar-thumb-light: #6b6b76;
-  --scrollbar-thumb-dark: #686e8a;
+  --scrollbar-thumb-dark: #586280;
 
   /* Default (light) fallback tokens for browsers without light-dark() */
   --bg-canvas: var(--bg-canvas-light);
@@ -56,6 +64,7 @@
   --ink-muted: var(--ink-muted-light);
   --ink-on-accent: #111114;
   --border-ink: var(--border-ink-light);
+  --border-subtle: var(--border-subtle-light);
   --shadow-ink: var(--shadow-ink-light);
   --alert-error-bg: var(--alert-error-bg-light);
   --alert-error-text: var(--alert-error-text-light);
@@ -64,6 +73,9 @@
   --board-surface: var(--board-surface-light);
   --board-cell-stroke: var(--board-cell-stroke-light);
   --board-star-neutral: var(--board-star-neutral-light);
+  --board-socket-outer: var(--board-socket-outer-light);
+  --board-socket-inner: var(--board-socket-inner-light);
+  --pawn-ring-stroke: var(--pawn-ring-stroke-light);
   --scrollbar-track: var(--scrollbar-track-light);
   --scrollbar-thumb: var(--scrollbar-thumb-light);
 
@@ -80,6 +92,7 @@
     --ink-soft: var(--ink-soft-dark);
     --ink-muted: var(--ink-muted-dark);
     --border-ink: var(--border-ink-dark);
+    --border-subtle: var(--border-subtle-dark);
     --shadow-ink: var(--shadow-ink-dark);
     --alert-error-bg: var(--alert-error-bg-dark);
     --alert-error-text: var(--alert-error-text-dark);
@@ -88,6 +101,9 @@
     --board-surface: var(--board-surface-dark);
     --board-cell-stroke: var(--board-cell-stroke-dark);
     --board-star-neutral: var(--board-star-neutral-dark);
+    --board-socket-outer: var(--board-socket-outer-dark);
+    --board-socket-inner: var(--board-socket-inner-dark);
+    --pawn-ring-stroke: var(--pawn-ring-stroke-dark);
     --scrollbar-track: var(--scrollbar-track-dark);
     --scrollbar-thumb: var(--scrollbar-thumb-dark);
   }
@@ -105,6 +121,7 @@
     --ink-soft: light-dark(var(--ink-soft-light), var(--ink-soft-dark));
     --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
     --border-ink: light-dark(var(--border-ink-light), var(--border-ink-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
     --shadow-ink: light-dark(var(--shadow-ink-light), var(--shadow-ink-dark));
     --alert-error-bg: light-dark(var(--alert-error-bg-light), var(--alert-error-bg-dark));
     --alert-error-text: light-dark(var(--alert-error-text-light), var(--alert-error-text-dark));
@@ -113,6 +130,9 @@
     --board-surface: light-dark(var(--board-surface-light), var(--board-surface-dark));
     --board-cell-stroke: light-dark(var(--board-cell-stroke-light), var(--board-cell-stroke-dark));
     --board-star-neutral: light-dark(var(--board-star-neutral-light), var(--board-star-neutral-dark));
+    --board-socket-outer: light-dark(var(--board-socket-outer-light), var(--board-socket-outer-dark));
+    --board-socket-inner: light-dark(var(--board-socket-inner-light), var(--board-socket-inner-dark));
+    --pawn-ring-stroke: light-dark(var(--pawn-ring-stroke-light), var(--pawn-ring-stroke-dark));
     --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
     --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
   }
@@ -135,9 +155,9 @@
   --sun: #ffc933;
   --mint: #2ec971;
   --danger: #e11d48;
-  --shadow-sm: 2.5px 2.5px 0 var(--shadow-ink);
-  --shadow-md: 4px 4px 0 var(--shadow-ink);
-  --shadow-lg: 6px 6px 0 var(--shadow-ink);
+  --shadow-sm: 2px 2px 0 var(--shadow-ink);
+  --shadow-md: 3px 3px 0 var(--shadow-ink);
+  --shadow-lg: 4px 4px 0 var(--shadow-ink);
   --target-size: 38px;
   --board-size: min(calc(100vw - 20px), calc(100dvh - 210px), 530px);
   --die-size: 36px;
@@ -201,9 +221,19 @@ input {
 
 button:focus-visible,
 input:focus-visible,
-[role='button']:focus-visible {
-  outline: 3px solid var(--cobalt);
+[role='button']:not(.pawn-group):focus-visible {
+  outline: 2.5px solid var(--cobalt);
   outline-offset: 2px;
+}
+
+.pawn-group:focus,
+.pawn-group:focus-visible {
+  outline: none;
+}
+
+.pawn-group:focus-visible .pawn-pulse-ring {
+  stroke: var(--cobalt);
+  stroke-width: 4;
 }
 
 .visually-hidden {
@@ -256,7 +286,7 @@ input:focus-visible,
   letter-spacing: 0.12em;
   color: var(--ink-on-accent);
   background: var(--sun);
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   box-shadow: var(--shadow-sm);
   padding: 0.25rem 0.7rem;
   border-radius: 999px;
@@ -270,7 +300,7 @@ input:focus-visible,
   min-block-size: var(--target-size);
   padding: 0.35rem 0.85rem;
   border-radius: 999px;
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.8rem;
@@ -286,7 +316,7 @@ input:focus-visible,
 }
 
 .top-pill-btn:active {
-  transform: translate(2px, 2px);
+  transform: translate(1.5px, 1.5px);
   box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
@@ -309,7 +339,7 @@ input:focus-visible,
   min-inline-size: var(--target-size);
   min-block-size: var(--target-size);
   border-radius: 999px;
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
@@ -362,7 +392,7 @@ input:focus-visible,
 .seo-card,
 .seo-mini-card {
   background: var(--surface);
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   border-radius: 1rem;
   box-shadow: var(--shadow-sm);
   padding: 1rem 1.1rem;
@@ -408,7 +438,7 @@ input:focus-visible,
 }
 
 .seo-faq-item {
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   border-radius: 0.75rem;
   background: var(--surface-tint);
   padding: 0.65rem 0.85rem;
@@ -440,13 +470,13 @@ input:focus-visible,
   min-block-size: 36px;
   padding: 0.35rem 0.78rem;
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface-tint);
   color: var(--ink);
   font-size: 0.8rem;
   font-weight: 700;
   text-decoration: none;
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
@@ -456,7 +486,7 @@ input:focus-visible,
 
 .seo-guide-chip:active {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 0.5px 0.5px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .seo-guide-chip:focus-visible {
@@ -591,8 +621,8 @@ a.top-pill-btn {
   border-radius: 16px;
   padding: 6px;
   background: var(--surface);
-  border: 2.5px solid var(--ink);
-  box-shadow: 4px 4px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-md);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 5px;
@@ -602,7 +632,7 @@ a.top-pill-btn {
 
 .emblem-q {
   border-radius: 6px;
-  border: 1.5px solid var(--ink);
+  border: 1px solid rgba(17, 17, 20, 0.35);
 }
 
 .q-red {
@@ -673,8 +703,8 @@ a.top-pill-btn {
   inline-size: 100%;
   padding: 1.2rem 1.25rem;
   border-radius: 1.25rem;
-  border: 2.5px solid var(--ink);
-  box-shadow: 5px 5px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-md);
   text-align: start;
   cursor: pointer;
   display: flex;
@@ -698,8 +728,8 @@ a.top-pill-btn {
 }
 
 .bento-hero:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 2px 2px 0 var(--ink);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
 }
 
 .bento-hero-top {
@@ -765,8 +795,8 @@ a.top-pill-btn {
   min-block-size: 142px;
   padding: 1rem;
   border-radius: 1.25rem;
-  border: 2.5px solid var(--ink);
-  box-shadow: 4px 4px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-md);
   text-align: start;
   cursor: pointer;
   display: flex;
@@ -776,8 +806,8 @@ a.top-pill-btn {
 }
 
 .bento-tile:active {
-  transform: translate(2.5px, 2.5px);
-  box-shadow: 1.5px 1.5px 0 var(--ink);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
 }
 
 .mode-computer {
@@ -853,10 +883,10 @@ a.top-pill-btn {
   padding: 0.38rem 0.52rem;
   border-radius: 1rem;
   background: var(--surface);
-  border: 2px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
   min-block-size: 58px;
-  transition: transform 0.2s var(--ease-out), background-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform 0.2s var(--ease-out), background-color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 .player-tray-empty {
@@ -871,7 +901,8 @@ a.top-pill-btn {
 
 .tray-active {
   background: var(--surface-active);
-  box-shadow: 4px 4px 0 var(--ink);
+  border-color: var(--tray-color, var(--border-ink));
+  box-shadow: 0 0 0 1.5px var(--tray-color, var(--border-ink)), var(--shadow-sm);
 }
 
 .tray-info {
@@ -942,13 +973,14 @@ a.top-pill-btn {
   inline-size: 9px;
   block-size: 9px;
   border-radius: 50%;
-  border: 1.8px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: transparent;
   transition: background-color 0.2s ease, transform 0.22s var(--ease-out);
 }
 
 .home-dot.filled {
   background: var(--dot-color);
+  border-color: var(--dot-color);
   transform: scale(1.12);
 }
 
@@ -961,7 +993,7 @@ a.top-pill-btn {
   inline-size: 48px;
   block-size: 48px;
   border-radius: 13px;
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface-muted);
   display: grid;
   place-items: center;
@@ -978,16 +1010,16 @@ a.top-pill-btn {
 .dice-tray-btn.can-roll {
   cursor: pointer;
   background: var(--lime);
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
 .dice-tray-btn.can-roll:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0.5px 0.5px 0 var(--ink);
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .dice-tray-btn.is-six {
-  box-shadow: 0 0 0 2px var(--sun), 3px 3px 0 var(--ink);
+  box-shadow: 0 0 0 2px var(--sun), var(--shadow-sm);
 }
 
 .dice-shadow {
@@ -1030,7 +1062,7 @@ a.top-pill-btn {
   position: absolute;
   inset: 0;
   border-radius: 6px;
-  border: 2px solid var(--ink);
+  border: 1.5px solid #18181b;
   background: linear-gradient(145deg, #ffffff 0%, #f3eee2 100%);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
@@ -1103,11 +1135,11 @@ a.top-pill-btn {
 .board-frame {
   inline-size: var(--board-size);
   block-size: var(--board-size);
-  border-radius: 18px;
-  padding: 5px;
-  background: var(--ink);
-  border: 2.5px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
+  border-radius: 16px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-md);
   @media (prefers-reduced-motion: no-preference) {
     animation: stage-enter 0.28s var(--ease-out) both;
   }
@@ -1144,7 +1176,7 @@ a.top-pill-btn {
 
 .pawn-group.pawn-captured {
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.34s var(--ease-out);
+    transition: transform 0.045s linear;
   }
 }
 
@@ -1274,12 +1306,12 @@ a.top-pill-btn {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  border: 2.5px solid var(--ink);
-  border-radius: 1.35rem;
+  border: 1.5px solid var(--border-ink);
+  border-radius: 1.25rem;
   background: var(--bg-canvas);
   color: var(--ink);
-  padding: 1.25rem;
-  box-shadow: 7px 7px 0 var(--ink);
+  padding: 1.2rem;
+  box-shadow: var(--shadow-lg);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1303,13 +1335,13 @@ a.top-pill-btn {
   min-inline-size: var(--target-size);
   min-block-size: var(--target-size);
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.95rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
@@ -1320,7 +1352,7 @@ a.top-pill-btn {
 
 .icon-close-btn:active {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 0.5px 0.5px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 /* =========================================
@@ -1333,7 +1365,7 @@ a.top-pill-btn {
   padding: 0.28rem;
   border-radius: 0.9rem;
   background: var(--seg-bg);
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
 }
 
 .segmented-tabs-3 {
@@ -1342,7 +1374,7 @@ a.top-pill-btn {
 
 .seg-tab {
   min-block-size: var(--target-size);
-  border: 2px solid transparent;
+  border: 1.5px solid transparent;
   border-radius: 0.65rem;
   background: transparent;
   color: var(--ink-muted);
@@ -1403,13 +1435,13 @@ a.top-pill-btn {
   min-block-size: 48px;
   padding: 0.65rem 0.9rem;
   border-radius: 0.8rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-size: max(1rem, 1em);
   font-weight: 600;
-  box-shadow: 2.5px 2.5px 0 var(--ink);
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.14s ease;
 }
 
 .field-compact {
@@ -1418,13 +1450,14 @@ a.top-pill-btn {
 }
 
 .field-input::placeholder {
-  color: #a1a1aa;
+  color: var(--ink-muted);
 }
 
 .field-input:focus {
   outline: none;
+  border-color: var(--cobalt);
   background: var(--surface-tint);
-  box-shadow: 3.5px 3.5px 0 var(--ink);
+  box-shadow: 0 0 0 2px rgba(34, 167, 242, 0.22);
 }
 
 .field-input:user-invalid {
@@ -1453,7 +1486,7 @@ a.top-pill-btn {
 .btn-gold {
   min-block-size: 50px;
   padding: 0.75rem 1.25rem;
-  border: 2.5px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   border-radius: 0.95rem;
   background: var(--lime);
   color: var(--ink-on-accent);
@@ -1471,8 +1504,8 @@ a.top-pill-btn {
 }
 
 .btn-gold:active:not(:disabled) {
-  transform: translate(2.5px, 2.5px);
-  box-shadow: 1.5px 1.5px 0 var(--ink);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
 }
 
 .btn-gold:disabled {
@@ -1484,13 +1517,13 @@ a.top-pill-btn {
   min-block-size: 48px;
   padding: 0.7rem 1.2rem;
   border-radius: 0.95rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.92rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
@@ -1499,8 +1532,8 @@ a.top-pill-btn {
 }
 
 .btn-outline:active {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--ink);
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .btn-full {
@@ -1511,13 +1544,13 @@ a.top-pill-btn {
   min-block-size: 36px;
   padding: 0.3rem 0.75rem;
   border-radius: 0.65rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--sun);
-  color: var(--ink);
+  color: var(--ink-on-accent);
   font-size: 0.78rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
 .form-alert {
@@ -1525,8 +1558,8 @@ a.top-pill-btn {
   border-radius: 0.8rem;
   font-size: 0.82rem;
   font-weight: 700;
-  border: 2px solid var(--ink);
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
   @media (prefers-reduced-motion: no-preference) {
     animation: alert-enter 0.2s var(--ease-out) both;
   }
@@ -1581,13 +1614,13 @@ a.top-pill-btn {
 .count-pill {
   min-block-size: 46px;
   border-radius: 0.8rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-weight: 700;
   font-size: 0.88rem;
   cursor: pointer;
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
 }
 
@@ -1599,7 +1632,7 @@ a.top-pill-btn {
 
 .count-pill:active {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 1px 1px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .color-picker-row {
@@ -1612,7 +1645,7 @@ a.top-pill-btn {
 .color-swatch {
   block-size: 48px;
   border-radius: 0.85rem;
-  border: 2.5px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--swatch);
   color: #ffffff;
   font-size: 1.2rem;
@@ -1620,19 +1653,19 @@ a.top-pill-btn {
   cursor: pointer;
   display: grid;
   place-items: center;
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease;
 }
 
 .color-swatch.selected {
-  box-shadow: 4px 4px 0 var(--ink);
-  outline: 3px solid var(--ink);
+  box-shadow: var(--shadow-md);
+  outline: 2.5px solid var(--ink);
   outline-offset: 2px;
 }
 
 .color-swatch:active {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 1.5px 1.5px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .names-grid {
@@ -1657,10 +1690,10 @@ a.top-pill-btn {
 .glass-card {
   inline-size: min(100%, 400px);
   padding: 1.25rem;
-  border-radius: 1.35rem;
+  border-radius: 1.25rem;
   background: var(--surface);
-  border: 2.5px solid var(--ink);
-  box-shadow: var(--shadow-lg);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -1680,7 +1713,7 @@ a.top-pill-btn {
   block-size: 36px;
   border-radius: 50%;
   background: var(--coral);
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   color: #ffffff;
   font-weight: 800;
   display: grid;
@@ -1738,7 +1771,7 @@ a.top-pill-btn {
   padding: 0.55rem 0.75rem;
   border-radius: 0.8rem;
   background: var(--bg-canvas);
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   font-size: 0.9rem;
   color: var(--ink-muted);
 }
@@ -1753,7 +1786,7 @@ a.top-pill-btn {
   inline-size: 12px;
   block-size: 12px;
   border-radius: 50%;
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   flex: none;
 }
 
@@ -1783,15 +1816,64 @@ a.top-pill-btn {
 /* =========================================
    WINNER CELEBRATION OVERLAY
    ========================================= */
+.winner-backdrop {
+  overflow: hidden;
+}
+
 .winner-card {
-  inline-size: min(90vw, 346px);
-  padding: 1.75rem 1.45rem;
-  border-radius: 1.5rem;
-  border: 3px solid var(--ink);
+  position: relative;
+  inline-size: min(92vw, 370px);
+  padding: 1.65rem 1.35rem 1.4rem;
+  border-radius: 1.35rem;
+  border: 1.5px solid var(--border-ink);
   text-align: center;
-  box-shadow: 8px 8px 0 var(--ink);
+  box-shadow: var(--shadow-lg);
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
+  overflow: hidden;
+}
+
+.confetti-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -16px;
+  inline-size: var(--confetti-size, 8px);
+  block-size: calc(var(--confetti-size, 8px) * 1.5);
+  border-radius: 2px;
+  background: var(--confetti-color, var(--lime));
+  opacity: 0;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: confetti-fall 2.6s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+  }
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(0) rotate(var(--confetti-rot, 0deg));
+  }
+  12% {
+    opacity: 0.92;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(420px) rotate(calc(var(--confetti-rot, 0deg) + 320deg));
+  }
+}
+
+.winner-card > *:not(.confetti-layer) {
+  position: relative;
+  z-index: 1;
 }
 
 .winner-crown {
@@ -1800,9 +1882,9 @@ a.top-pill-btn {
   inline-size: 64px;
   block-size: 64px;
   border-radius: 18px;
-  background: var(--ink);
-  border: 2.5px solid var(--ink);
-  box-shadow: 4px 4px 0 var(--lime);
+  background: #111114;
+  border: 2px solid var(--win-accent, var(--lime));
+  box-shadow: 0 4px 18px color-mix(in oklab, var(--win-accent, var(--lime)) 40%, transparent);
   @media (prefers-reduced-motion: no-preference) {
     animation: crown-bounce 2s ease-in-out 0.3s infinite;
   }
@@ -1876,10 +1958,78 @@ a.top-pill-btn {
 
 .winner-name {
   font-size: 1.7rem;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: -0.03em;
   color: var(--ink);
-  margin-block-end: 0.55rem;
+  margin-block-end: 0.1rem;
+}
+
+.winner-standings {
+  list-style: none;
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  margin-block: 0.35rem 0.65rem;
+}
+
+.winner-standing-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.75rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.winner-standing-row.is-winner {
+  background: var(--surface-active);
+  border-color: var(--lime);
+  font-weight: 800;
+}
+
+.standing-rank {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  min-inline-size: 1.6rem;
+  text-align: start;
+}
+
+.standing-dot {
+  inline-size: 11px;
+  block-size: 11px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-ink);
+  flex: none;
+}
+
+.standing-name {
+  flex: 1;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.standing-score {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  flex: none;
+}
+
+.winner-standing-row.is-winner .standing-score {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
 }
 
 .winner-actions {
@@ -1950,7 +2100,7 @@ a.top-pill-btn {
 }
 
 .online-user-btn {
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--bg-canvas);
   border-radius: 0.9rem;
   padding: 0.55rem 0.75rem;
@@ -1958,7 +2108,7 @@ a.top-pill-btn {
   cursor: pointer;
   inline-size: 100%;
   text-align: start;
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
 .online-user-btn:hover {
@@ -1980,8 +2130,8 @@ a.top-pill-btn {
   padding: 0.8rem;
   border-radius: 1rem;
   background: var(--surface);
-  border: 2px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
 }
 
 .profile-avatar-lg {
@@ -1989,7 +2139,7 @@ a.top-pill-btn {
   block-size: 48px;
   border-radius: 50%;
   background: var(--coral);
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   color: #ffffff;
   font-size: 1.3rem;
   font-weight: 800;
@@ -2044,8 +2194,8 @@ a.top-pill-btn {
   padding: 0.65rem 0.5rem;
   border-radius: 0.85rem;
   background: var(--surface);
-  border: 2px solid var(--ink);
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -2074,13 +2224,13 @@ a.top-pill-btn {
   min-block-size: 46px;
   padding: 0.6rem 0.9rem;
   border-radius: 0.85rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.1s ease, box-shadow 0.1s ease;
 }
 
@@ -2090,7 +2240,7 @@ a.top-pill-btn {
 
 .profile-action-row:active {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 1px 1px 0 var(--ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .profile-inline-actions {
@@ -2113,13 +2263,13 @@ a.top-pill-btn {
   min-block-size: 46px;
   padding: 0.65rem 1rem;
   border-radius: 0.9rem;
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--alert-error-bg);
   color: var(--alert-error-text);
   font-size: 0.92rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 3px 3px 0 var(--shadow-ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.1s ease, box-shadow 0.1s ease;
 }
 
@@ -2129,8 +2279,8 @@ a.top-pill-btn {
 }
 
 .btn-danger-outline:active {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--ink);
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 /* =========================================
@@ -2232,7 +2382,7 @@ a.top-pill-btn {
   block-size: 19px;
   padding-inline: 4px;
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--coral);
   color: #ffffff;
   font-family: 'JetBrains Mono', monospace;
@@ -2252,14 +2402,19 @@ a.top-pill-btn {
   min-inline-size: 64px;
   padding: 0.36rem 0.62rem;
   border-radius: 0.85rem;
-  border: 2px solid var(--ink);
-  border-inline-start: 4.5px solid var(--bubble-accent, var(--ink));
+  border: 1.5px solid var(--border-ink);
+  border-inline-start: 4px solid var(--bubble-accent, var(--border-ink));
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 2.5px 2.5px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   text-align: start;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.chat-bubble-row-top {
+  inset-block-end: auto;
+  inset-block-start: calc(100% + 8px);
 }
 
 .chat-bubble-left {
@@ -2274,12 +2429,22 @@ a.top-pill-btn {
   content: '';
   position: absolute;
   inset-block-start: calc(100% - 1px);
-  inline-size: 10px;
-  block-size: 10px;
+  inline-size: 9px;
+  block-size: 9px;
   background: var(--surface);
-  border-inline-end: 2px solid var(--ink);
-  border-block-end: 2px solid var(--ink);
-  transform: rotate(45deg) translateY(-5px);
+  border-inline-end: 1.5px solid var(--border-ink);
+  border-block-end: 1.5px solid var(--border-ink);
+  transform: rotate(45deg) translateY(-4.5px);
+}
+
+.chat-bubble-row-top::after {
+  inset-block-start: auto;
+  inset-block-end: calc(100% - 1px);
+  border-inline-end: 0;
+  border-block-end: 0;
+  border-inline-start: 1.5px solid var(--border-ink);
+  border-block-start: 1.5px solid var(--border-ink);
+  transform: rotate(45deg) translateY(4.5px);
 }
 
 .chat-bubble-left::after {
@@ -2305,7 +2470,10 @@ a.top-pill-btn {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(17, 17, 20, 0.42);
+  background: rgba(9, 11, 18, 0.56);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -2323,21 +2491,22 @@ a.top-pill-btn {
   max-block-size: min(76dvh, 520px);
   display: flex;
   flex-direction: column;
-  border-radius: 1.3rem;
-  border: 2.5px solid var(--ink);
+  border-radius: 1.2rem;
+  border: 1.5px solid var(--border-ink);
   background: var(--bg-canvas);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 
 .chat-drawer-header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  padding: 0.75rem 0.9rem;
+  padding: 0.7rem 0.9rem;
   background: var(--surface);
-  border-block-end: 2px solid var(--ink);
+  border-block-end: 1px solid var(--border-subtle);
 }
 
 .chat-drawer-heading {
@@ -2366,9 +2535,10 @@ a.top-pill-btn {
 }
 
 .chat-messages-list {
-  flex: 1;
-  min-block-size: 160px;
+  flex: 1 1 200px;
+  min-block-size: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.75rem;
   display: flex;
   flex-direction: column;
@@ -2401,10 +2571,10 @@ a.top-pill-btn {
 .chat-msg-bubble {
   max-inline-size: 82%;
   padding: 0.45rem 0.68rem;
-  border-radius: 0.95rem;
-  border: 2px solid var(--ink);
+  border-radius: 0.9rem;
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 0.16rem;
@@ -2424,8 +2594,8 @@ a.top-pill-btn {
   inline-size: 8px;
   block-size: 8px;
   border-radius: 50%;
-  border: 1.5px solid var(--ink);
-  background: var(--msg-accent, var(--ink));
+  border: 1px solid var(--border-ink);
+  background: var(--msg-accent, var(--cobalt));
   flex: none;
 }
 
@@ -2452,23 +2622,25 @@ a.top-pill-btn {
 }
 
 .chat-error-banner {
+  flex: none;
   margin-inline: 0.75rem;
   margin-block-end: 0.45rem;
   padding: 0.4rem 0.65rem;
   border-radius: 0.65rem;
-  border: 2px solid var(--ink);
-  background: #ffe4e6;
-  color: #9f1239;
+  border: 1.5px solid var(--border-ink);
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
   font-size: 0.76rem;
   font-weight: 700;
 }
 
 .chat-quick-row {
+  flex: none;
   display: flex;
-  gap: 0.38rem;
+  gap: 0.4rem;
   overflow-x: auto;
-  padding: 0.45rem 0.75rem;
-  border-block-start: 2px solid var(--ink);
+  padding: 0.5rem 0.75rem;
+  border-block-start: 1px solid var(--border-subtle);
   background: var(--surface);
   scrollbar-width: none;
 }
@@ -2479,25 +2651,24 @@ a.top-pill-btn {
 
 .chat-quick-chip {
   flex: none;
-  padding: 0.28rem 0.6rem;
+  padding: 0.3rem 0.62rem;
   border-radius: 999px;
-  border: 1.8px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--bg-canvas);
   color: var(--ink);
   font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 1.5px 1.5px 0 var(--ink);
-  transition: transform 0.1s var(--ease-press), background-color 0.12s ease;
+  transition: transform 0.1s var(--ease-press), background-color 0.12s ease, color 0.12s ease;
 }
 
 .chat-quick-chip:hover:not(:disabled) {
   background: var(--lime);
+  color: var(--ink-on-accent);
 }
 
 .chat-quick-chip:active:not(:disabled) {
-  transform: translate(1px, 1px);
-  box-shadow: 0.5px 0.5px 0 var(--ink);
+  transform: scale(0.96);
 }
 
 .chat-quick-chip:disabled {
@@ -2506,12 +2677,13 @@ a.top-pill-btn {
 }
 
 .chat-input-form {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.6rem 0.75rem;
+  padding: 0.58rem 0.75rem;
   background: var(--surface);
-  border-block-start: 1.5px solid rgba(17, 17, 20, 0.15);
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .chat-input {
@@ -2520,7 +2692,7 @@ a.top-pill-btn {
   min-block-size: 40px;
   padding: 0.45rem 0.75rem;
   border-radius: 0.75rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--bg-canvas);
   color: var(--ink);
   font-size: 0.88rem;
@@ -2528,6 +2700,8 @@ a.top-pill-btn {
 }
 
 .chat-input:focus {
+  outline: none;
+  border-color: var(--cobalt);
   background: var(--surface);
 }
 
@@ -2536,19 +2710,19 @@ a.top-pill-btn {
   min-block-size: 40px;
   padding: 0.45rem 0.95rem;
   border-radius: 0.75rem;
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--lime);
   color: var(--ink-on-accent);
   font-size: 0.84rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 2.5px 2.5px 0 var(--shadow-ink);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.1s var(--ease-press), box-shadow 0.1s ease;
 }
 
 .chat-send-btn:active:not(:disabled) {
   transform: translate(1.5px, 1.5px);
-  box-shadow: 1px 1px 0 var(--shadow-ink);
+  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
 }
 
 .chat-send-btn:disabled {
@@ -2583,16 +2757,39 @@ a.top-pill-btn {
   gap: 0.75rem;
   padding: 0.62rem 0.82rem;
   border-radius: 0.85rem;
-  border: 2px solid var(--border-ink);
+  border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 2.5px 2.5px 0 var(--shadow-ink);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
 .settings-switch-row.is-disabled {
   opacity: 0.52;
+}
+
+.settings-subpicker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.52rem 0.72rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface-muted);
+  transition: opacity 0.15s ease;
+}
+
+.settings-subpicker.is-disabled {
+  opacity: 0.52;
+}
+
+.settings-subpicker-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
 }
 
 .settings-switch-copy {

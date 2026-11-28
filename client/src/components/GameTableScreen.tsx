@@ -144,7 +144,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return Boolean(user && currentPlayer.id === user.id && !onlineBusy);
   };
 
-  const renderTraySlot = (color: PlayerColor, align: 'left' | 'right') => {
+  const renderTraySlot = (color: PlayerColor, align: 'left' | 'right', rowPosition: 'top' | 'bottom') => {
     const player: GamePlayer | undefined = activeGame?.players.find((p) => p.color === color);
     const isTurn = Boolean(
       player && currentPlayer?.id === player.id && activeGame?.phase !== 'finished',
@@ -162,6 +162,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       <PlayerTray
         color={color}
         align={align}
+        rowPosition={rowPosition}
         player={player}
         isTurn={isTurn}
         canRoll={canRollForColor(color)}
@@ -182,15 +183,70 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     );
   };
 
-  const winnerPlayer =
-    activeGame?.phase === 'finished' && activeGame.winnerId
-      ? activeGame.players.find((p) => p.id === activeGame.winnerId) ?? null
-      : null;
+  const isMatchFinished = activeGame?.phase === 'finished';
+
+  const winnerPlayer = useMemo(() => {
+    if (!activeGame || !isMatchFinished) return null;
+    if (activeGame.winnerId) {
+      const byId = activeGame.players.find((p) => p.id === activeGame.winnerId);
+      if (byId) return byId;
+    }
+    if (activeGame.teamMode && activeGame.winnerTeamId) {
+      const byTeam = activeGame.players.find((p) => p.teamId === activeGame.winnerTeamId);
+      if (byTeam) return byTeam;
+    }
+    return (
+      activeGame.players.find((p) => p.finishRank === 1) ??
+      activeGame.players[0] ??
+      null
+    );
+  }, [activeGame, isMatchFinished]);
 
   const winningTeamPlayers =
-    activeGame?.phase === 'finished' && activeGame.teamMode && activeGame.winnerTeamId
+    isMatchFinished && activeGame?.teamMode && activeGame.winnerTeamId
       ? activeGame.players.filter((p) => p.teamId === activeGame.winnerTeamId)
       : [];
+
+  const standings = useMemo(() => {
+    if (!activeGame || !isMatchFinished) return [];
+    return [...activeGame.players].sort((a, b) => {
+      const aWon = activeGame.teamMode && activeGame.winnerTeamId
+        ? a.teamId === activeGame.winnerTeamId
+        : a.id === winnerPlayer?.id;
+      const bWon = activeGame.teamMode && activeGame.winnerTeamId
+        ? b.teamId === activeGame.winnerTeamId
+        : b.id === winnerPlayer?.id;
+      if (aWon !== bWon) return aWon ? -1 : 1;
+
+      const aRank = a.finishRank ?? 50;
+      const bRank = b.finishRank ?? 50;
+      if (aRank !== bRank) return aRank - bRank;
+
+      const aHome = a.tokens.filter((t) => t.progress >= finishProgress).length;
+      const bHome = b.tokens.filter((t) => t.progress >= finishProgress).length;
+      if (aHome !== bHome) return bHome - aHome;
+
+      const aProg = a.tokens.reduce((sum, t) => sum + Math.max(0, t.progress), 0);
+      const bProg = b.tokens.reduce((sum, t) => sum + Math.max(0, t.progress), 0);
+      return bProg - aProg;
+    });
+  }, [activeGame, isMatchFinished, winnerPlayer?.id, finishProgress]);
+
+  const showWinnerModal = Boolean(isMatchFinished && winnerPlayer && !isAnimatingMove);
+
+  const confettiPieces = useMemo(
+    () =>
+      Array.from({ length: 28 }, (_, i) => ({
+        id: i,
+        left: `${(i * 3.7 + (i % 3) * 2.1) % 98}%`,
+        delay: `${(i % 7) * 0.14}s`,
+        duration: `${2.2 + (i % 5) * 0.35}s`,
+        color: ['#c8ff00', '#ff5c6c', '#22a7f2', '#ffc933', '#2ec971'][i % 5],
+        rot: `${(i * 37) % 360}deg`,
+        size: i % 3 === 0 ? 10 : 7,
+      })),
+    [],
+  );
 
   const modeSummary = [
     activeGame?.teamMode ? '2v2' : null,
@@ -327,8 +383,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       <section className="arena-layout">
         {/* Top Row: Rotated Top-Left & Top-Right */}
         <div className="trays-row">
-          {renderTraySlot(boardCorners.topLeft, 'left')}
-          {renderTraySlot(boardCorners.topRight, 'right')}
+          {renderTraySlot(boardCorners.topLeft, 'left', 'top')}
+          {renderTraySlot(boardCorners.topRight, 'right', 'top')}
         </div>
 
         {/* Center Board + Floating Banner */}
@@ -365,8 +421,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
         {/* Bottom Row: Rotated Bottom-Left (Your Color!) & Bottom-Right */}
         <div className="trays-row">
-          {renderTraySlot(boardCorners.bottomLeft, 'left')}
-          {renderTraySlot(boardCorners.bottomRight, 'right')}
+          {renderTraySlot(boardCorners.bottomLeft, 'left', 'bottom')}
+          {renderTraySlot(boardCorners.bottomRight, 'right', 'bottom')}
         </div>
       </section>
 
@@ -385,35 +441,94 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
       {/* Winner Celebration Overlay */}
       <Modal
-        open={Boolean(winnerPlayer)}
+        open={showWinnerModal}
         dismissible={false}
         ariaLabel="Match finished"
         className="winner-card"
+        backdropClassName="winner-backdrop"
         cardVariants={victoryCardVariants}
       >
         {winnerPlayer && (
           <>
-            <div className="winner-crown" aria-hidden="true">
-              <svg width="44" height="44" viewBox="0 0 24 24" fill="#c8ff00" stroke="#111114" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <div className="confetti-layer" aria-hidden="true">
+              {confettiPieces.map((piece) => (
+                <span
+                  key={piece.id}
+                  className="confetti-piece"
+                  style={
+                    {
+                      left: piece.left,
+                      animationDelay: piece.delay,
+                      animationDuration: piece.duration,
+                      '--confetti-color': piece.color,
+                      '--confetti-rot': piece.rot,
+                      '--confetti-size': `${piece.size}px`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+
+            <div
+              className="winner-crown"
+              style={{ '--win-accent': COLOR_PALETTE[winnerPlayer.color].main } as React.CSSProperties}
+              aria-hidden="true"
+            >
+              <svg width="42" height="42" viewBox="0 0 24 24" fill="#c8ff00" stroke="#111114" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14" />
               </svg>
             </div>
             <p className="winner-kicker">
-              {activeGame?.teamMode && activeGame.winnerTeamId ? 'TEAM VICTORY' : 'VICTORY'}
+              {activeGame?.teamMode && activeGame.winnerTeamId ? 'TEAM VICTORY' : 'CHAMPION'}
             </p>
             <h2
               className="winner-name"
               style={{ '--win-accent': COLOR_PALETTE[winnerPlayer.color].main } as React.CSSProperties}
             >
               {activeGame?.teamMode && activeGame.winnerTeamId
-                ? `${activeGame.winnerTeamId === 1 ? 'Team A' : 'Team B'} Wins!`
-                : `${winnerPlayer.name} Wins!`}
+                ? `${activeGame.winnerTeamId === 1 ? 'Team A' : 'Team B'} Won!`
+                : `${winnerPlayer.name} Won!`}
             </h2>
-            {winningTeamPlayers.length > 0 && (
+            {winningTeamPlayers.length > 0 ? (
               <p className="winner-subtitle">
                 {winningTeamPlayers.map((p) => p.name).join(' & ')}
               </p>
+            ) : (
+              <p className="winner-subtitle">
+                {COLOR_PALETTE[winnerPlayer.color].label} takes the crown!
+              </p>
             )}
+
+            {standings.length > 0 && (
+              <ol className="winner-standings" aria-label="Final standings">
+                {standings.map((player, idx) => {
+                  const homeCount = player.tokens.filter((t) => t.progress >= finishProgress).length;
+                  const targetCount = activeGame?.tokensToWin ?? 4;
+                  const isWinnerRow = idx === 0 || (
+                    Boolean(activeGame?.teamMode && activeGame.winnerTeamId) &&
+                    player.teamId === activeGame?.winnerTeamId
+                  );
+                  return (
+                    <li
+                      key={player.id}
+                      className={`winner-standing-row ${isWinnerRow ? 'is-winner' : ''}`}
+                    >
+                      <span className="standing-rank">#{idx + 1}</span>
+                      <span
+                        className="standing-dot"
+                        style={{ background: COLOR_PALETTE[player.color].main }}
+                        aria-hidden="true"
+                      />
+                      <span className="standing-name">{player.name}</span>
+                      <span className="standing-score">
+                        {isWinnerRow ? 'WINNER' : `${homeCount}/${targetCount} Home`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
             <div className="winner-actions">
               {isOfflineScreen && lastOfflineConfig && (
                 <button

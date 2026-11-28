@@ -1,8 +1,12 @@
 import React, { useId } from 'react';
 import { Modal } from '../motion/index.js';
 import {
+  MUSIC_TRACK_OPTIONS,
+  SOUND_PACK_OPTIONS,
   soundFx,
   type AudioSettings,
+  type MusicTrackId,
+  type SoundPackId,
 } from '../utils/sound.js';
 import {
   getSystemTheme,
@@ -72,7 +76,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onChangeTheme(pref);
   };
 
-  const handleToggle = (key: keyof AudioSettings, next: boolean) => {
+  const handleToggle = (key: 'master' | 'music' | 'dice' | 'pieceMove' | 'touch' | 'chat', next: boolean) => {
     onUpdateAudio({ [key]: next });
     if (!next) return;
     if (key === 'master' || key === 'touch') {
@@ -84,6 +88,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } else if (key === 'chat') {
       soundFx.chatMessage();
     }
+  };
+
+  const handleTrackPick = (musicTrack: MusicTrackId) => {
+    onUpdateAudio({ musicTrack, music: true, master: true });
+    soundFx.click();
+  };
+
+  const handlePackPick = (soundPack: SoundPackId) => {
+    onUpdateAudio({ soundPack });
+    soundFx.step(3);
   };
 
   return (
@@ -147,11 +161,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <SwitchRow
             id={`${baseId}-music`}
             title="Background Music"
-            description="Calm ambient board-game loop"
+            description="Multi-instrument board-game groove"
             checked={audioSettings.music}
             disabled={!audioSettings.master}
             onChange={(checked) => handleToggle('music', checked)}
           />
+          <div className={`settings-subpicker ${!audioSettings.master || !audioSettings.music ? 'is-disabled' : ''}`}>
+            <span className="settings-subpicker-label">Music Style</span>
+            <div className="segmented-tabs segmented-tabs-3" role="group" aria-label="Background music style">
+              {MUSIC_TRACK_OPTIONS.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  className={`seg-tab ${audioSettings.musicTrack === track.id ? 'active' : ''}`}
+                  aria-pressed={audioSettings.musicTrack === track.id}
+                  disabled={!audioSettings.master}
+                  title={track.description}
+                  onClick={() => handleTrackPick(track.id)}
+                >
+                  {track.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className={`settings-subpicker ${!audioSettings.master ? 'is-disabled' : ''}`}>
+            <span className="settings-subpicker-label">Sound Pack</span>
+            <div className="segmented-tabs segmented-tabs-3" role="group" aria-label="Sound effects pack">
+              {SOUND_PACK_OPTIONS.map((pack) => (
+                <button
+                  key={pack.id}
+                  type="button"
+                  className={`seg-tab ${audioSettings.soundPack === pack.id ? 'active' : ''}`}
+                  aria-pressed={audioSettings.soundPack === pack.id}
+                  disabled={!audioSettings.master}
+                  title={pack.description}
+                  onClick={() => handlePackPick(pack.id)}
+                >
+                  {pack.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <SwitchRow
             id={`${baseId}-dice`}
             title="Dice Sound"

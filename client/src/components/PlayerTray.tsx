@@ -13,6 +13,7 @@ import { COLOR_PALETTE } from './LudoBoard.js';
 interface PlayerTrayProps {
   color: PlayerColor;
   align: 'left' | 'right';
+  rowPosition?: 'top' | 'bottom';
   player?: GamePlayer;
   isTurn: boolean;
   canRoll: boolean;
@@ -32,6 +33,7 @@ interface PlayerTrayProps {
 export const PlayerTray: React.FC<PlayerTrayProps> = ({
   color,
   align,
+  rowPosition = 'bottom',
   player,
   isTurn,
   canRoll,
@@ -102,11 +104,11 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
           <motion.button
             key={chatBubble.id}
             type="button"
-            className={`chat-player-bubble chat-bubble-${align}`}
+            className={`chat-player-bubble chat-bubble-${align} chat-bubble-row-${rowPosition}`}
             style={{ '--bubble-accent': pal.main } as React.CSSProperties}
             onClick={onChatBubbleClick}
             aria-label={`Message from ${player.name}: ${chatBubble.text}`}
-            initial={{ opacity: 0, y: 8, scale: 0.9 }}
+            initial={{ opacity: 0, y: rowPosition === 'top' ? -6 : 6, scale: 0.92 }}
             animate={{
               opacity: 1,
               y: 0,
@@ -115,9 +117,9 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
             }}
             exit={{
               opacity: 0,
-              y: -4,
-              scale: 0.92,
-              transition: { duration: 0.15, ease: EASE_IN },
+              y: rowPosition === 'top' ? -4 : 4,
+              scale: 0.94,
+              transition: { duration: 0.14, ease: EASE_IN },
             }}
           >
             <span className="chat-player-bubble-text">{chatBubble.text}</span>

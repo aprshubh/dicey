@@ -137,9 +137,8 @@ export function useOfflineGame({
         if (!current || current.phase !== 'awaiting_move') return current;
         const outcome = moveOfflineToken(current, tokenId);
         if (outcome.winner) {
-          window.setTimeout(() => soundFx.win(), 350);
+          window.setTimeout(() => soundFx.win(), 520);
         } else if (outcome.finishedToken) {
-          window.setTimeout(() => soundFx.home(), 260);
           flashBanner('HOME! BONUS ROLL');
         } else if (outcome.captured) {
           flashBanner('CAPTURED! BONUS ROLL');

@@ -13,6 +13,7 @@ export interface TokenRenderEntry {
   selectable: boolean;
   groupSize: number;
   offset: [number, number];
+  finishPixelPos?: [number, number];
 }
 
 interface BoardTokensProps {
@@ -38,19 +39,27 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
 }) => {
   return (
     <>
-      {tokens.map(({ player, token, shownProgress, tokenIndex, row, col, selectable, groupSize, offset }) => {
+      {tokens.map(({ player, token, shownProgress, tokenIndex, row, col, selectable, groupSize, offset, finishPixelPos }) => {
         const isYard = shownProgress < 0;
         const isFinished = shownProgress >= finishProgress;
         const [dx, dy] = isYard || isFinished ? [0, 0] : offset;
-        const baseX = isYard ? col * 40 : col * 40 + 20;
-        const baseY = isYard ? row * 40 : row * 40 + 20;
+        const baseX = finishPixelPos ? finishPixelPos[0] : isYard ? col * 40 : col * 40 + 20;
+        const baseY = finishPixelPos ? finishPixelPos[1] : isYard ? row * 40 : row * 40 + 20;
         const x = baseX + dx;
         const y = baseY + dy;
         const isInteractive = selectable && !disabled;
         const isHopping = hoppingTokenId === token.id;
         const isCaptured = capturedTokenIds.has(token.id);
         const pal = COLOR_PALETTE[player.color];
-        const scale = isFinished ? 0.72 : groupSize > 1 && !isInteractive ? 0.8 : isInteractive ? 1.08 : 0.96;
+        const scale = isFinished
+          ? groupSize >= 3
+            ? 0.58
+            : 0.66
+          : groupSize > 1 && !isInteractive
+            ? 0.8
+            : isInteractive
+              ? 1.08
+              : 0.96;
 
         return (
           <g
@@ -67,7 +76,15 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
               .filter(Boolean)
               .join(' ')}
             transform={`translate(${x}, ${y})`}
-            onClick={() => isInteractive && onMove(token.id)}
+            onPointerDown={(e) => {
+              // Prevent pointer tap/click from assigning browser focus box to SVG <g>
+              if (isInteractive) e.preventDefault();
+            }}
+            onClick={(e) => {
+              if (!isInteractive) return;
+              (e.currentTarget as unknown as HTMLElement).blur?.();
+              onMove(token.id);
+            }}
             onKeyDown={(e) => {
               if ((e.key === 'Enter' || e.key === ' ') && isInteractive) {
                 e.preventDefault();
@@ -78,15 +95,15 @@ export const BoardTokens: React.FC<BoardTokensProps> = ({
             {/* Invisible generous tap hitbox on mobile */}
             {isInteractive && <circle cx="0" cy="0" r="24" fill="transparent" />}
 
-            {/* Pulsing acid-lime / ink selection halo */}
+            {/* Pulsing selection halo */}
             {isInteractive && (
               <circle
                 cx="0"
                 cy="0"
                 r="19.5"
                 fill="none"
-                stroke="#111114"
-                strokeWidth="3.5"
+                stroke="var(--pawn-ring-stroke, #111114)"
+                strokeWidth="3.2"
                 strokeDasharray="6 4"
                 className="pawn-pulse-ring"
               />

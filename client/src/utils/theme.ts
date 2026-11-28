@@ -3,7 +3,7 @@ export type ResolvedTheme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'dicey:theme';
 const LIGHT_THEME_COLOR = '#faf6ee';
-const DARK_THEME_COLOR = '#12131a';
+const DARK_THEME_COLOR = '#0f1117';
 
 type ThemeListener = (pref: ThemePreference, resolved: ResolvedTheme) => void;
 

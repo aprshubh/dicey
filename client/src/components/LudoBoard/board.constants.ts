@@ -110,6 +110,47 @@ export const FINISH_POINTS: Record<PlayerColor, [number, number]> = {
   blue: [7.75, 7],
 };
 
+// Relative [dx, dy] offsets from board center (300, 300) for top (green) home triangle
+// Rotated per player color so 1..4 finished tokens all remain cleanly visible side-by-side
+const FINISH_TRIANGLE_OFFSETS: Record<number, Array<[number, number]>> = {
+  1: [[0, -40]],
+  2: [
+    [-14, -42],
+    [14, -42],
+  ],
+  3: [
+    [-21, -45],
+    [0, -39],
+    [21, -45],
+  ],
+  4: [
+    [-27, -47],
+    [-9, -41],
+    [9, -41],
+    [27, -47],
+  ],
+};
+
+export const getFinishSlotPixelCoords = (
+  color: PlayerColor,
+  indexInGroup: number,
+  groupSize: number,
+): [number, number] => {
+  const clampedCount = Math.max(1, Math.min(4, groupSize));
+  const slots = FINISH_TRIANGLE_OFFSETS[clampedCount] ?? FINISH_TRIANGLE_OFFSETS[4];
+  const [dx, dy] = slots[indexInGroup % slots.length] ?? [0, -40];
+  switch (color) {
+    case 'green':
+      return [300 + dx, 300 + dy];
+    case 'yellow':
+      return [300 - dy, 300 + dx];
+    case 'blue':
+      return [300 - dx, 300 - dy];
+    case 'red':
+      return [300 + dy, 300 - dx];
+  }
+};
+
 export const BOARD_PERSPECTIVE: Record<
   PlayerColor,
   {
