@@ -1,12 +1,8 @@
 import React, { useId } from 'react';
 import { Modal } from '../motion/index.js';
 import {
-  MUSIC_TRACK_OPTIONS,
-  SOUND_PACK_OPTIONS,
   soundFx,
   type AudioSettings,
-  type MusicTrackId,
-  type SoundPackId,
 } from '../utils/sound.js';
 import {
   getSystemTheme,
@@ -71,33 +67,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const baseId = useId();
   const systemLabel = getSystemTheme() === 'dark' ? 'Dark' : 'Light';
 
+  const gameEffectsOn = audioSettings.dice || audioSettings.pieceMove;
+  const uiChatOn = audioSettings.touch || audioSettings.chat;
+
   const handleThemePick = (pref: ThemePreference) => {
     soundFx.click();
     onChangeTheme(pref);
-  };
-
-  const handleToggle = (key: 'master' | 'music' | 'dice' | 'pieceMove' | 'touch' | 'chat', next: boolean) => {
-    onUpdateAudio({ [key]: next });
-    if (!next) return;
-    if (key === 'master' || key === 'touch') {
-      soundFx.click();
-    } else if (key === 'dice') {
-      soundFx.diceRoll();
-    } else if (key === 'pieceMove') {
-      soundFx.step(2);
-    } else if (key === 'chat') {
-      soundFx.chatMessage();
-    }
-  };
-
-  const handleTrackPick = (musicTrack: MusicTrackId) => {
-    onUpdateAudio({ musicTrack, music: true, master: true });
-    soundFx.click();
-  };
-
-  const handlePackPick = (soundPack: SoundPackId) => {
-    onUpdateAudio({ soundPack });
-    soundFx.step(3);
   };
 
   return (
@@ -122,15 +97,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="segmented-tabs segmented-tabs-3" role="group" aria-label="Color theme">
           <button
             type="button"
-            className={`seg-tab ${themePref === 'system' ? 'active' : ''}`}
-            aria-pressed={themePref === 'system'}
-            onClick={() => handleThemePick('system')}
-            title={`Follow system (${systemLabel})`}
-          >
-            Auto ({systemLabel})
-          </button>
-          <button
-            type="button"
             className={`seg-tab ${themePref === 'light' ? 'active' : ''}`}
             aria-pressed={themePref === 'light'}
             onClick={() => handleThemePick('light')}
@@ -145,94 +111,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             Dark
           </button>
+          <button
+            type="button"
+            className={`seg-tab ${themePref === 'system' ? 'active' : ''}`}
+            aria-pressed={themePref === 'system'}
+            onClick={() => handleThemePick('system')}
+            title={`Follow system (${systemLabel})`}
+          >
+            Auto
+          </button>
         </div>
       </section>
 
-      <section className="settings-section" aria-label="Audio and music">
-        <p className="setup-label">Audio &amp; Music</p>
-        <div className="settings-list">
+      <section className="settings-section" aria-label="Sound and music">
+        <p className="setup-label">Sound</p>
+        <div className="settings-card">
           <SwitchRow
             id={`${baseId}-master`}
             title="All Sound"
-            description="Master switch for music and all effects"
+            description="Master switch for music and effects"
             checked={audioSettings.master}
-            onChange={(checked) => handleToggle('master', checked)}
+            onChange={(checked) => {
+              onUpdateAudio({ master: checked });
+              if (checked) soundFx.click();
+            }}
           />
           <SwitchRow
             id={`${baseId}-music`}
             title="Background Music"
-            description="Multi-instrument board-game groove"
+            description="Ambient board-game soundtrack"
             checked={audioSettings.music}
             disabled={!audioSettings.master}
-            onChange={(checked) => handleToggle('music', checked)}
-          />
-          <div className={`settings-subpicker ${!audioSettings.master || !audioSettings.music ? 'is-disabled' : ''}`}>
-            <span className="settings-subpicker-label">Music Style</span>
-            <div className="segmented-tabs segmented-tabs-3" role="group" aria-label="Background music style">
-              {MUSIC_TRACK_OPTIONS.map((track) => (
-                <button
-                  key={track.id}
-                  type="button"
-                  className={`seg-tab ${audioSettings.musicTrack === track.id ? 'active' : ''}`}
-                  aria-pressed={audioSettings.musicTrack === track.id}
-                  disabled={!audioSettings.master}
-                  title={track.description}
-                  onClick={() => handleTrackPick(track.id)}
-                >
-                  {track.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={`settings-subpicker ${!audioSettings.master ? 'is-disabled' : ''}`}>
-            <span className="settings-subpicker-label">Sound Pack</span>
-            <div className="segmented-tabs segmented-tabs-3" role="group" aria-label="Sound effects pack">
-              {SOUND_PACK_OPTIONS.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  className={`seg-tab ${audioSettings.soundPack === pack.id ? 'active' : ''}`}
-                  aria-pressed={audioSettings.soundPack === pack.id}
-                  disabled={!audioSettings.master}
-                  title={pack.description}
-                  onClick={() => handlePackPick(pack.id)}
-                >
-                  {pack.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <SwitchRow
-            id={`${baseId}-dice`}
-            title="Dice Sound"
-            description="Dice roll rattle, 6 chime & turn cues"
-            checked={audioSettings.dice}
-            disabled={!audioSettings.master}
-            onChange={(checked) => handleToggle('dice', checked)}
+            onChange={(checked) => {
+              onUpdateAudio({ music: checked, musicTrack: 'royal' });
+            }}
           />
           <SwitchRow
-            id={`${baseId}-piece`}
-            title="Piece Movement"
-            description="Token hops, captures, safe star & win"
-            checked={audioSettings.pieceMove}
+            id={`${baseId}-sfx`}
+            title="Game Effects"
+            description="Dice rolls, token hops, captures & win"
+            checked={gameEffectsOn}
             disabled={!audioSettings.master}
-            onChange={(checked) => handleToggle('pieceMove', checked)}
+            onChange={(checked) => {
+              onUpdateAudio({ dice: checked, pieceMove: checked, soundPack: 'royal' });
+              if (checked) soundFx.step(2);
+            }}
           />
           <SwitchRow
-            id={`${baseId}-touch`}
-            title="Touch & UI"
-            description="Button taps and menu clicks"
-            checked={audioSettings.touch}
+            id={`${baseId}-ui`}
+            title="UI & Chat"
+            description="Button taps and chat notifications"
+            checked={uiChatOn}
             disabled={!audioSettings.master}
-            onChange={(checked) => handleToggle('touch', checked)}
-          />
-          <SwitchRow
-            id={`${baseId}-chat`}
-            title="Chat Alerts"
-            description="Notification pop for room messages"
-            checked={audioSettings.chat}
-            disabled={!audioSettings.master}
-            onChange={(checked) => handleToggle('chat', checked)}
+            onChange={(checked) => {
+              onUpdateAudio({ touch: checked, chat: checked });
+              if (checked) soundFx.click();
+            }}
           />
         </div>
       </section>

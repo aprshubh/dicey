@@ -1,7 +1,6 @@
 import React from 'react';
 import type { PlayerColor } from '../../types.js';
 import {
-  BASE_SLOTS,
   BOARD_BASES,
   COLOR_PALETTE,
   HOME_PATHS,
@@ -46,9 +45,7 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
     <>
       {/* 4 Corner Yards */}
       {BOARD_BASES.map((base) => {
-        const pal = COLOR_PALETTE[base.color];
         const isTurn = activeColor === base.color && !isGameFinished;
-        const slots = BASE_SLOTS[base.color];
         return (
           <g key={base.color}>
             <rect
@@ -72,7 +69,7 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
                 className="yard-turn-glow"
               />
             )}
-            {/* Inner court */}
+            {/* Open inner court (no socket circles so 3D pawns stand freely) */}
             <rect
               x={base.x + 34}
               y={base.y + 34}
@@ -82,26 +79,6 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
               fill="var(--board-surface, #ffffff)"
               filter="url(#yard-card-shadow)"
             />
-            {/* 4 Token sockets */}
-            {slots.map(([sRow, sCol], idx) => (
-              <g key={`${base.color}-socket-${idx}`}>
-                <circle
-                  cx={sCol * 40}
-                  cy={sRow * 40}
-                  r="20.5"
-                  fill="var(--board-socket-outer, #ffffff)"
-                  stroke={pal.main}
-                  strokeWidth="2.5"
-                />
-                <circle
-                  cx={sCol * 40}
-                  cy={sRow * 40}
-                  r="14.5"
-                  fill="var(--board-socket-inner, #ffffff)"
-                  opacity="0.85"
-                />
-              </g>
-            ))}
           </g>
         );
       })}
@@ -166,26 +143,55 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
           ))
       )}
 
-      {/* Center Finish Crown (240..360) */}
+      {/* Center Finish Crown (240..360) — clean borderless gradients with crisp inner dividers */}
       <g>
-        <polygon points="240,240 360,240 300,300" fill={COLOR_PALETTE.green.main} stroke="#111114" strokeWidth="2.5" />
-        <polygon points="360,240 360,360 300,300" fill={COLOR_PALETTE.yellow.main} stroke="#111114" strokeWidth="2.5" />
-        <polygon points="360,360 240,360 300,300" fill={COLOR_PALETTE.blue.main} stroke="#111114" strokeWidth="2.5" />
-        <polygon points="240,360 240,240 300,300" fill={COLOR_PALETTE.red.main} stroke="#111114" strokeWidth="2.5" />
-        <circle cx="300" cy="300" r="22" fill="#111114" stroke="#c8ff00" strokeWidth="3" />
-        {renderStar(300, 300, '#c8ff00', 'center-crown-star')}
+        <polygon points="240,240 360,240 300,300" fill="url(#grad-green)" />
+        <polygon points="360,240 360,360 300,300" fill="url(#grad-yellow)" />
+        <polygon points="360,360 240,360 300,300" fill="url(#grad-blue)" />
+        <polygon points="240,360 240,240 300,300" fill="url(#grad-red)" />
+        {/* Crisp subtle diagonal dividers (no miter corner spikes) */}
+        <line x1="241" y1="241" x2="359" y2="359" stroke="#ffffff" strokeOpacity="0.55" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="359" y1="241" x2="241" y2="359" stroke="#ffffff" strokeOpacity="0.55" strokeWidth="1.5" strokeLinecap="round" />
+        {/* Clean outer frame aligned with grid cells */}
+        <rect
+          x="240"
+          y="240"
+          width="120"
+          height="120"
+          fill="none"
+          stroke="var(--board-cell-stroke, #cbd5e1)"
+          strokeWidth="1.2"
+        />
+        {/* Clean glossy trophy medallion */}
+        <circle
+          cx="300"
+          cy="300"
+          r="21"
+          fill="var(--board-surface, #ffffff)"
+          filter="url(#yard-card-shadow)"
+        />
+        <circle
+          cx="300"
+          cy="300"
+          r="17"
+          fill="none"
+          stroke="#ffc933"
+          strokeWidth="2"
+          opacity="0.85"
+        />
+        {renderStar(300, 300, '#f5b800', 'center-crown-star')}
       </g>
 
-      {/* Outer board border */}
+      {/* Subtle inner board edge (outer Neo-Brutalist border lives on .board-frame) */}
       <rect
-        x="1"
-        y="1"
-        width="598"
-        height="598"
-        rx="16"
+        x="0.75"
+        y="0.75"
+        width="598.5"
+        height="598.5"
+        rx="14"
         fill="none"
-        stroke="#111114"
-        strokeWidth="3"
+        stroke="var(--border-subtle, rgba(24, 24, 27, 0.14))"
+        strokeWidth="1.5"
         pointerEvents="none"
       />
     </>

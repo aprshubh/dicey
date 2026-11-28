@@ -6,12 +6,12 @@ import { BoardGrid } from './BoardGrid.js';
 import { BoardTokens, type TokenRenderEntry } from './BoardTokens.js';
 import {
   BOARD_PERSPECTIVE,
-  CLUSTER_OFFSETS,
   COLOR_PALETTE,
   HOME_PATHS,
   SAFE_CELLS,
   START_OFFSET,
   TRACK_PATH,
+  getClusterOffset,
   getFinishSlotPixelCoords,
 } from './board.constants.js';
 import { getBoardCoords, legalMovesForOnline } from './board.coordinates.js';
@@ -144,7 +144,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         }
       }
 
-      const STEP_MS = 195;
+      const STEP_MS = 255;
       steps.forEach((stepProgress, idx) => {
         const delay = idx * STEP_MS;
         const tid = window.setTimeout(() => {
@@ -255,23 +255,52 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       map.set(item.cellKey, list);
     }
 
+    const getScreenY = (bx: number, by: number): number => {
+      switch (((rotation % 360) + 360) % 360) {
+        case 90:
+          return bx;
+        case 180:
+          return 600 - by;
+        case 270:
+          return 600 - bx;
+        default:
+          return by;
+      }
+    };
+
     return Array.from(map.values())
-      .flatMap((group) => {
-        const offsets = CLUSTER_OFFSETS[Math.min(4, group.length)] ?? CLUSTER_OFFSETS[4];
-        return group.map((entry, idxInGroup) => {
+      .flatMap((group) =>
+        group.map((entry, idxInGroup) => {
           const isFinished = entry.shownProgress >= finishProgress;
+          const isYard = entry.shownProgress < 0;
+          const offset = isYard || isFinished
+            ? ([0, 0] as [number, number])
+            : getClusterOffset(idxInGroup, group.length, rotation);
+          const finishPixelPos = isFinished
+            ? getFinishSlotPixelCoords(entry.player.color, idxInGroup, group.length)
+            : undefined;
+          const baseX = finishPixelPos ? finishPixelPos[0] : isYard ? entry.col * 40 : entry.col * 40 + 20;
+          const baseY = finishPixelPos ? finishPixelPos[1] : isYard ? entry.row * 40 : entry.row * 40 + 20;
           return {
             ...entry,
             groupSize: group.length,
-            offset: (offsets[idxInGroup] ?? [0, 0]) as [number, number],
-            finishPixelPos: isFinished
-              ? getFinishSlotPixelCoords(entry.player.color, idxInGroup, group.length)
-              : undefined,
+            offset,
+            finishPixelPos,
+            _screenY: getScreenY(baseX + offset[0], baseY + offset[1]),
           };
-        });
-      })
-      .sort((a, b) => Number(a.selectable) - Number(b.selectable));
-  }, [game.players, visualProgress, legal, trackLength, finishProgress]);
+        })
+      )
+      .sort((a, b) => {
+        // Hopping token always renders on top so it arcs cleanly over other pawns
+        const aHop = a.token.id === hoppingTokenId ? 1 : 0;
+        const bHop = b.token.id === hoppingTokenId ? 1 : 0;
+        if (aHop !== bHop) return aHop - bHop;
+        // Selectable tokens render above non-selectable so taps always hit legal moves
+        if (a.selectable !== b.selectable) return Number(a.selectable) - Number(b.selectable);
+        // Depth-sort by screen-space Y so closer 3D pawns overlap further ones naturally
+        return a._screenY - b._screenY;
+      });
+  }, [game.players, visualProgress, legal, trackLength, finishProgress, rotation, hoppingTokenId]);
 
   return (
     <div className="board-frame">
@@ -283,18 +312,50 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       >
         <defs>
           <filter id="pawn-shadow" x="-35%" y="-35%" width="170%" height="170%">
-            <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#091026" floodOpacity="0.42" />
+            <feDropShadow dx="0" dy="1.4" stdDeviation="1.35" floodColor="#111114" floodOpacity="0.3" />
           </filter>
           <filter id="yard-card-shadow" x="-10%" y="-10%" width="120%" height="120%">
             <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000000" floodOpacity="0.16" />
           </filter>
-          {(Object.keys(COLOR_PALETTE) as PlayerColor[]).map((c) => (
-            <linearGradient key={c} id={`grad-${c}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={COLOR_PALETTE[c].light} />
-              <stop offset="45%" stopColor={COLOR_PALETTE[c].main} />
-              <stop offset="100%" stopColor={COLOR_PALETTE[c].dark} />
-            </linearGradient>
-          ))}
+          <radialGradient id="pawn-shadow-grad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#111114" stopOpacity="0.42" />
+            <stop offset="62%" stopColor="#111114" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#111114" stopOpacity="0" />
+          </radialGradient>
+          {(Object.keys(COLOR_PALETTE) as PlayerColor[]).map((c) => {
+            const pal = COLOR_PALETTE[c];
+            return (
+              <React.Fragment key={c}>
+                <linearGradient id={`grad-${c}`} x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor={pal.light} />
+                  <stop offset="45%" stopColor={pal.main} />
+                  <stop offset="100%" stopColor={pal.dark} />
+                </linearGradient>
+                {/* 3D spherical head gradient with upper-left specular focal point */}
+                <radialGradient id={`pawn-head-${c}`} cx="38%" cy="32%" r="68%" fx="30%" fy="24%">
+                  <stop offset="0%" stopColor={pal.highlight} />
+                  <stop offset="28%" stopColor={pal.light} />
+                  <stop offset="68%" stopColor={pal.main} />
+                  <stop offset="100%" stopColor={pal.dark} />
+                </radialGradient>
+                {/* 3D cylindrical conical body gradient */}
+                <linearGradient id={`pawn-body-${c}`} x1="0%" y1="0%" x2="100%" y2="12%">
+                  <stop offset="0%" stopColor={pal.dark} />
+                  <stop offset="26%" stopColor={pal.light} />
+                  <stop offset="56%" stopColor={pal.main} />
+                  <stop offset="86%" stopColor={pal.dark} />
+                  <stop offset="100%" stopColor={pal.deep} />
+                </linearGradient>
+                {/* Grounded pedestal skirt gradient */}
+                <linearGradient id={`pawn-base-${c}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor={pal.deep} />
+                  <stop offset="32%" stopColor={pal.main} />
+                  <stop offset="72%" stopColor={pal.dark} />
+                  <stop offset="100%" stopColor={pal.deep} />
+                </linearGradient>
+              </React.Fragment>
+            );
+          })}
         </defs>
 
         {/* Crisp themed board base */}

@@ -245,7 +245,7 @@ interface MusicTrackDef {
   percMode: 'tabla' | 'lofi' | 'wood';
 }
 
-// 1. Royal Groove (Default — Ludo King-inspired joyful festive groove, D major, ~102 BPM)
+// Single unified background music track (Ludo-style festive groove, D major, ~102 BPM)
 const ROYAL_TRACK: MusicTrackDef = {
   stepSec: 0.294,
   totalSteps: 32,
@@ -269,64 +269,6 @@ const ROYAL_TRACK: MusicTrackDef = {
   ],
   leadMode: 'santoor',
   percMode: 'tabla',
-};
-
-// 2. Chill Lo-Fi (Warm Rhodes chords + soft lo-fi beat, C major / Fmaj7, ~80 BPM)
-const LOFI_TRACK: MusicTrackDef = {
-  stepSec: 0.375,
-  totalSteps: 32,
-  chords: [
-    [174.61, 220.0, 261.63, 329.63], // Fmaj7
-    [164.81, 196.0, 246.94, 293.66], // Em7
-    [146.83, 174.61, 220.0, 261.63], // Dm7
-    [130.81, 196.0, 246.94, 293.66], // Cmaj9
-  ],
-  bass: [
-    87.31, null, null, null, null, null, 87.31, null,
-    82.41, null, null, null, null, null, 98.0, null,
-    73.42, null, null, null, null, null, 87.31, null,
-    65.41, null, null, null, 98.0, null, null, null,
-  ],
-  melody: [
-    523.25, null, null, 659.25, null, 587.33, null, null,
-    493.88, null, null, 587.33, null, 440.0, null, null,
-    440.0, null, 523.25, null, 587.33, null, 523.25, null,
-    392.0, null, null, 493.88, null, null, 392.0, null,
-  ],
-  leadMode: 'rhodes',
-  percMode: 'lofi',
-};
-
-// 3. Upbeat Board (Playful bouncy kalimba & woodblock groove, G major, ~112 BPM)
-const ARCADE_TRACK: MusicTrackDef = {
-  stepSec: 0.268,
-  totalSteps: 32,
-  chords: [
-    [196.0, 246.94, 293.66], // G
-    [164.81, 196.0, 246.94], // Em
-    [130.81, 164.81, 196.0, 246.94], // Cmaj7
-    [146.83, 185.0, 220.0, 293.66], // D
-  ],
-  bass: [
-    98.0, null, 146.83, null, 98.0, null, 123.47, null,
-    82.41, null, 123.47, null, 82.41, null, 98.0, null,
-    130.81, null, 196.0, null, 130.81, null, 164.81, null,
-    146.83, null, 220.0, null, 146.83, null, 110.0, null,
-  ],
-  melody: [
-    392.0, 493.88, 587.33, null, 783.99, null, 659.25, 587.33,
-    493.88, null, 587.33, 659.25, null, 493.88, null, null,
-    523.25, 659.25, 783.99, null, 659.25, 587.33, 523.25, null,
-    587.33, null, 739.99, null, 587.33, null, 493.88, null,
-  ],
-  leadMode: 'kalimba',
-  percMode: 'wood',
-};
-
-const MUSIC_TRACKS: Record<MusicTrackId, MusicTrackDef> = {
-  royal: ROYAL_TRACK,
-  lofi: LOFI_TRACK,
-  arcade: ARCADE_TRACK,
 };
 
 const playMusicBass = (ctx: AudioContext, dest: AudioNode, freq: number, time: number, dur: number, tight: boolean) => {
@@ -560,7 +502,8 @@ const pumpMusicScheduler = () => {
   if (!nodes || nodes.ctx.state !== 'running') return;
 
   const { ctx, musicIn } = nodes;
-  const track = MUSIC_TRACKS[audioSettings.musicTrack] ?? ROYAL_TRACK;
+  // Single unified ambient background track
+  const track = ROYAL_TRACK;
 
   if (nextStepTime < ctx.currentTime - 0.1) {
     nextStepTime = ctx.currentTime + 0.04;

@@ -92,7 +92,7 @@ interface Dice3DProps {
   onRoll: () => void;
 }
 
-const ROLL_DURATION = 0.6;
+const ROLL_DURATION = 0.82;
 const HOP_TIMES = [0, 0.26, 0.5, 0.72, 0.86, 1];
 
 export const Dice3D: React.FC<Dice3DProps> = ({

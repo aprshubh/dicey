@@ -10,14 +10,14 @@ type ThemeListener = (pref: ThemePreference, resolved: ResolvedTheme) => void;
 const listeners = new Set<ThemeListener>();
 
 const readStoredPreference = (): ThemePreference => {
-  if (typeof window === 'undefined') return 'system';
+  if (typeof window === 'undefined') return 'light';
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') return saved;
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
   } catch {
     // ignore storage access failures
   }
-  return 'system';
+  return 'light';
 };
 
 export const getSystemTheme = (): ResolvedTheme => {
@@ -90,11 +90,7 @@ export const setThemePreference = (next: ThemePreference) => {
   currentPreference = next;
   if (typeof window !== 'undefined') {
     try {
-      if (next === 'system') {
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(THEME_STORAGE_KEY, next);
-      }
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
       // ignore storage errors; still apply theme to page
     }

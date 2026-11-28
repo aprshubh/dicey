@@ -5,36 +5,46 @@ export const COLOR_PALETTE: Record<
   {
     main: string;
     dark: string;
+    deep: string;
     light: string;
+    highlight: string;
     tint: string;
     label: string;
   }
 > = {
   red: {
     main: '#ff5c6c',
-    dark: '#d93648',
-    light: '#ff8a96',
+    dark: '#d42e40',
+    deep: '#991b2b',
+    light: '#ff8f9b',
+    highlight: '#ffd6db',
     tint: '#ffe8eb',
     label: 'Coral Red',
   },
   green: {
     main: '#2ec971',
-    dark: '#1b9a52',
-    light: '#64e39b',
+    dark: '#18964e',
+    deep: '#0e6634',
+    light: '#6ae69f',
+    highlight: '#c9ffe0',
     tint: '#e1faec',
     label: 'Mint Green',
   },
   yellow: {
     main: '#ffc933',
-    dark: '#d99e00',
-    light: '#ffdf75',
+    dark: '#d69700',
+    deep: '#996800',
+    light: '#ffe27d',
+    highlight: '#fff6cc',
     tint: '#fff7d6',
     label: 'Sun Yellow',
   },
   blue: {
     main: '#22a7f2',
-    dark: '#007acc',
-    light: '#5cc4ff',
+    dark: '#0076c7',
+    deep: '#004e8a',
+    light: '#66c9ff',
+    highlight: '#cceeff',
     tint: '#e0f4ff',
     label: 'Sky Blue',
   },
@@ -170,20 +180,90 @@ export const BOARD_PERSPECTIVE: Record<
 export const CLUSTER_OFFSETS: Record<number, Array<[number, number]>> = {
   1: [[0, 0]],
   2: [
-    [-7, -4],
-    [7, 4],
+    [-8, 0.5],
+    [8, 4.5],
   ],
   3: [
-    [0, -7],
-    [-7.5, 5.5],
-    [7.5, 5.5],
+    [0, -2.5],
+    [-8.5, 6.5],
+    [8.5, 6.5],
   ],
   4: [
-    [-6.5, -6.5],
-    [6.5, -6.5],
-    [-6.5, 6.5],
-    [6.5, 6.5],
+    [-8, -2.5],
+    [8, -2.5],
+    [-8, 7],
+    [8, 7],
   ],
+  5: [
+    [-9, -3],
+    [9, -3],
+    [0, 2],
+    [-9, 8],
+    [9, 8],
+  ],
+  6: [
+    [-10, -3],
+    [0, -3],
+    [10, -3],
+    [-10, 7.5],
+    [0, 7.5],
+    [10, 7.5],
+  ],
+  7: [
+    [0, -4.5],
+    [-10, 0],
+    [10, 0],
+    [0, 4],
+    [-10, 8.5],
+    [10, 8.5],
+    [0, 10.5],
+  ],
+  8: [
+    [-10, -4],
+    [0, -4],
+    [10, -4],
+    [-10, 2.5],
+    [10, 2.5],
+    [-10, 9],
+    [0, 9],
+    [10, 9],
+  ],
+};
+
+/**
+ * Computes screen-aligned cluster offset rotated into board space so stacked pawns
+ * always fan out cleanly regardless of board perspective rotation (0/90/180/270).
+ */
+export const getClusterOffset = (
+  indexInGroup: number,
+  groupSize: number,
+  rotation: number,
+): [number, number] => {
+  if (groupSize <= 1) return [0, 0];
+  let sx = 0;
+  let sy = 0;
+  const preset = CLUSTER_OFFSETS[groupSize];
+  if (preset && preset[indexInGroup]) {
+    [sx, sy] = preset[indexInGroup];
+  } else {
+    // Deterministic radial fallback for 9+ tokens on a single safe square
+    const angle = (indexInGroup / Math.max(1, groupSize)) * Math.PI * 2 - Math.PI / 2;
+    const radius = 11;
+    sx = Math.cos(angle) * radius;
+    sy = Math.sin(angle) * radius;
+  }
+
+  // Rotate screen-space offset by -rotation into board-space coordinates
+  switch (((rotation % 360) + 360) % 360) {
+    case 90:
+      return [sy, -sx];
+    case 180:
+      return [-sx, -sy];
+    case 270:
+      return [-sy, sx];
+    default:
+      return [sx, sy];
+  }
 };
 
 export const BOARD_BASES: Array<{ color: PlayerColor; x: number; y: number }> = [
