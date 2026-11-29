@@ -9,10 +9,12 @@ const router = Router();
 
 const createRoomSchema = z.object({
     body: z.object({
+        gameType: z.enum(['ludo', 'snakes_and_ladders']).optional(),
         maxPlayers: z.number().int().min(2).max(4).optional(),
         isPrivate: z.boolean().optional(),
         teamMode: z.boolean().optional(),
         tokensToWin: z.union([z.literal(1), z.literal(4)]).optional(),
+        snlEntryRule: z.enum(['classic', 'open_on_six']).optional(),
     }),
 });
 

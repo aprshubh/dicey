@@ -1,5 +1,12 @@
 import { request } from './client.ts';
-import type { PublicRoomSummary, RoomDocument, TokensToWin, UserMatchStats } from '../types.ts';
+import type {
+  GameType,
+  PublicRoomSummary,
+  RoomDocument,
+  SnlEntryRule,
+  TokensToWin,
+  UserMatchStats,
+} from '../types.ts';
 
 interface RoomResponse {
   success: boolean;
@@ -22,10 +29,12 @@ export const syncServerClock = (serverTime?: string): void => {
 export const getServerNowMs = (): number => Date.now() + serverClockOffsetMs;
 
 export interface CreateRoomOptions {
+  gameType?: GameType;
   maxPlayers?: number;
   isPrivate?: boolean;
   teamMode?: boolean;
   tokensToWin?: TokensToWin;
+  snlEntryRule?: SnlEntryRule;
 }
 
 export const roomsApi = {

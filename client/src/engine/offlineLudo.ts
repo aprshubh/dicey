@@ -1,4 +1,13 @@
-import type { GamePlayer, GameState, OfflineMode, PlayerColor, TeamId, TokensToWin } from '../types.ts';
+import type {
+  GamePlayer,
+  GameState,
+  GameType,
+  OfflineMode,
+  PlayerColor,
+  SnlEntryRule,
+  TeamId,
+  TokensToWin,
+} from '../types.ts';
 
 export const BOARD_TRACK_CELLS = 52;
 export const OFFLINE_TRACK_LENGTH = 51; // 0..50 = 51 outer steps, turning directly into colored home lane
@@ -22,12 +31,14 @@ export const START_OFFSETS: Record<PlayerColor, number> = {
 export const SAFE_GLOBAL_CELLS = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
 export interface OfflineSetupConfig {
+  gameType?: GameType;
   mode: OfflineMode;
   playerCount: 2 | 3 | 4;
   humanColor: PlayerColor;
   playerNames: string[];
   teamMode?: boolean;
   tokensToWin?: TokensToWin;
+  snlEntryRule?: SnlEntryRule;
 }
 
 export const teamForColor = (color: PlayerColor): TeamId =>

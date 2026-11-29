@@ -6,11 +6,13 @@ import { Dice3D } from '../../game/index.js';
 import type {
   ChatNotificationBubble,
   GamePlayer,
+  GameType,
   PlayerColor,
   TokensToWin,
 } from '../../types.js';
 
 interface PlayerTrayProps {
+  gameType?: GameType;
   color: PlayerColor;
   align: 'left' | 'right';
   rowPosition?: 'top' | 'bottom';
@@ -31,6 +33,7 @@ interface PlayerTrayProps {
 }
 
 export const PlayerTray: React.FC<PlayerTrayProps> = ({
+  gameType = 'ludo',
   color,
   align,
   rowPosition = 'bottom',
@@ -54,6 +57,8 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
   }
 
   const pal = COLOR_PALETTE[color];
+  const isSnl = gameType === 'snakes_and_ladders';
+  const snlSquare = isSnl ? Math.max(0, player.tokens[0]?.progress ?? 0) : 0;
   const homeCount = player.tokens.filter((t) => t.progress >= finishProgress).length;
   const dotIndices = Array.from({ length: tokensToWin }, (_, i) => i);
 
@@ -82,15 +87,30 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
           <span className={`tray-timer ${secondsLeft <= 8 ? 'low' : ''}`}>{secondsLeft}s</span>
         )}
       </div>
-      <div className="tray-home-dots" aria-label={`${homeCount} of ${tokensToWin} home`}>
-        {dotIndices.map((i) => (
-          <span
-            key={i}
-            className={`home-dot ${i < homeCount ? 'filled' : ''}`}
-            style={{ '--dot-color': pal.main } as React.CSSProperties}
-          />
-        ))}
-      </div>
+      {isSnl ? (
+        <div className="tray-snl-progress" aria-label={`Square ${snlSquare} of 100`}>
+          <span className="snl-sq-pill">Sq {snlSquare}/100</span>
+          <span className="snl-bar-track" aria-hidden="true">
+            <span
+              className="snl-bar-fill"
+              style={{
+                width: `${Math.min(100, snlSquare)}%`,
+                backgroundColor: pal.main,
+              }}
+            />
+          </span>
+        </div>
+      ) : (
+        <div className="tray-home-dots" aria-label={`${homeCount} of ${tokensToWin} home`}>
+          {dotIndices.map((i) => (
+            <span
+              key={i}
+              className={`home-dot ${i < homeCount ? 'filled' : ''}`}
+              style={{ '--dot-color': pal.main } as React.CSSProperties}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 

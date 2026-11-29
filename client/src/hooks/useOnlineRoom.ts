@@ -358,26 +358,47 @@ export function useOnlineRoom({
         );
       }
       if (rolled && active) {
-        const threeSixes =
-          rolled === 6 &&
-          prevConsecutiveSixes >= 2 &&
-          updated.game?.phase === 'awaiting_roll' &&
-          updated.game.players[updated.game.currentPlayerIndex]?.id !== active.id;
-        if (threeSixes) {
-          soundFx.forfeit();
-          flashBanner('THREE 6s — TURN LOST');
-        } else if (updated.game?.phase === 'awaiting_roll') {
-          const keptTurn =
-            updated.game.players[updated.game.currentPlayerIndex]?.id === active.id;
-          if (rolled === 6 && keptTurn) {
+        if (updated.game?.gameType === 'snakes_and_ladders') {
+          const snlMove = updated.game.lastSnlMove;
+          if (snlMove?.trigger === 'forfeit') {
+            soundFx.forfeit();
+            flashBanner('THREE 6s — TURN LOST');
+          } else if (snlMove?.trigger === 'ladder') {
+            if (rolled === 6) soundFx.six();
+            flashBanner(`LADDER! ${snlMove.steppedTo} → ${snlMove.finalTo}`);
+          } else if (snlMove?.trigger === 'snake') {
+            if (rolled === 6) soundFx.six();
+            flashBanner(`SNAKE BITE! ${snlMove.steppedTo} → ${snlMove.finalTo}`);
+          } else if (snlMove?.trigger === 'overshoot') {
+            flashBanner(`NEED EXACT ${100 - snlMove.from} TO WIN`);
+          } else if (snlMove?.trigger === 'locked') {
+            flashBanner('NEED 1 OR 6 TO ENTER');
+          } else if (rolled === 6 && updated.game.phase !== 'finished') {
             soundFx.six();
-            flashBanner('NO MOVES — ROLL AGAIN');
-          } else {
-            soundFx.noMoves();
-            flashBanner('NO MOVES');
+            flashBanner('ROLLED 6! BONUS ROLL');
           }
-        } else if (rolled === 6) {
-          soundFx.six();
+        } else {
+          const threeSixes =
+            rolled === 6 &&
+            prevConsecutiveSixes >= 2 &&
+            updated.game?.phase === 'awaiting_roll' &&
+            updated.game.players[updated.game.currentPlayerIndex]?.id !== active.id;
+          if (threeSixes) {
+            soundFx.forfeit();
+            flashBanner('THREE 6s — TURN LOST');
+          } else if (updated.game?.phase === 'awaiting_roll') {
+            const keptTurn =
+              updated.game.players[updated.game.currentPlayerIndex]?.id === active.id;
+            if (rolled === 6 && keptTurn) {
+              soundFx.six();
+              flashBanner('NO MOVES — ROLL AGAIN');
+            } else {
+              soundFx.noMoves();
+              flashBanner('NO MOVES');
+            }
+          } else if (rolled === 6) {
+            soundFx.six();
+          }
         }
       }
       const buffered = takeBufferedWsRoom();

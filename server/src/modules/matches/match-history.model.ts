@@ -3,6 +3,7 @@ import mongoose, { Schema } from 'mongoose';
 const matchHistorySchema = new Schema({
     roomId: { type: String, required: true, unique: true },
     ownerId: { type: String, required: true, index: true },
+    gameType: { type: String, enum: ['ludo', 'snakes_and_ladders'], default: 'ludo', index: true },
     players: [{
         userId: { type: String, required: true },
         name: { type: String, required: true },

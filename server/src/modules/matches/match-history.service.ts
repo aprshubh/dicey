@@ -25,6 +25,7 @@ export const toHistoryRecord = (room: RoomDocument) => {
     return {
         roomId: getMatchHistoryId(room),
         ownerId: room.ownerId,
+        gameType: room.gameType ?? room.game.gameType ?? 'ludo',
         players: room.game.players.map(({ id, name, color, teamId }) => ({
             userId: id,
             name,
@@ -74,6 +75,7 @@ export const flushPendingMatchHistory = async (): Promise<void> => {
             const record = JSON.parse(raw) as {
                 roomId: string;
                 ownerId: string;
+                gameType?: 'ludo' | 'snakes_and_ladders';
                 players: Array<{ userId: string; name: string; color: PlayerColor; teamId?: 1 | 2 }>;
                 winnerId: string;
                 winnerIds?: string[];
@@ -86,6 +88,7 @@ export const flushPendingMatchHistory = async (): Promise<void> => {
             };
             await writeHistory({
                 ...record,
+                gameType: record.gameType ?? 'ludo',
                 winnerIds: record.winnerIds ?? [record.winnerId],
                 winnerTeamId: record.winnerTeamId ?? null,
                 teamMode: Boolean(record.teamMode),

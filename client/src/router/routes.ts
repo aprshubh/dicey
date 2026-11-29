@@ -1,5 +1,5 @@
 import { isSeoRoutePath, normalizePathname, type SeoRoutePath } from '../seo/pages.js';
-import type { OfflineMode, PlayerColor, TokensToWin } from '../types.js';
+import type { GameType, OfflineMode, PlayerColor, SnlEntryRule, TokensToWin } from '../types.js';
 
 export type AuthRouteMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
 export type ProfileSection = 'overview' | 'edit-name' | 'change-password';
@@ -7,16 +7,20 @@ export type OnlineLobbyTab = 'create' | 'join';
 export type MatchFormat = 'solo' | '2v2';
 
 export interface OfflineQuerySettings {
+  gameType: GameType;
   teamMode: boolean;
   tokensToWin: TokensToWin;
   playerCount: 2 | 3 | 4;
   humanColor: PlayerColor;
+  snlEntryRule: SnlEntryRule;
 }
 
 export interface OnlineCreateSettings {
+  gameType: GameType;
   teamMode: boolean;
   tokensToWin: TokensToWin;
   seats: 2 | 3 | 4;
+  snlEntryRule: SnlEntryRule;
 }
 
 export type AppRoute =
@@ -34,17 +38,32 @@ const VALID_COLORS: ReadonlySet<PlayerColor> = new Set(['red', 'green', 'yellow'
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 
 export const DEFAULT_OFFLINE_SETTINGS: OfflineQuerySettings = {
+  gameType: 'ludo',
   teamMode: false,
   tokensToWin: 4,
   playerCount: 2,
   humanColor: 'red',
+  snlEntryRule: 'classic',
 };
 
 export const DEFAULT_ONLINE_CREATE_SETTINGS: OnlineCreateSettings = {
+  gameType: 'ludo',
   teamMode: false,
   tokensToWin: 4,
   seats: 4,
+  snlEntryRule: 'classic',
 };
+
+function parseGameType(raw: string | null): GameType {
+  if (raw === 'snakes-and-ladders' || raw === 'snakes_and_ladders' || raw === 'snl') {
+    return 'snakes_and_ladders';
+  }
+  return 'ludo';
+}
+
+function parseSnlEntryRule(raw: string | null): SnlEntryRule {
+  return raw === 'open-on-six' || raw === 'open_on_six' ? 'open_on_six' : 'classic';
+}
 
 function parsePlayerCount(raw: string | null, fallback: 2 | 3 | 4): 2 | 3 | 4 {
   if (raw === '2') return 2;
@@ -81,18 +100,24 @@ export function sanitizeRoomCode(raw: string | null | undefined): string {
 }
 
 function parseOfflineSettings(params: URLSearchParams): OfflineQuerySettings {
-  const teamMode = parseTeamMode(params.get('format'));
-  const tokensToWin = parseTokensToWin(params.get('win'));
+  const gameType = parseGameType(params.get('game'));
+  const isSnl = gameType === 'snakes_and_ladders';
+  const teamMode = isSnl ? false : parseTeamMode(params.get('format'));
+  const tokensToWin = isSnl ? 1 : parseTokensToWin(params.get('win'));
   const playerCount = teamMode ? 4 : parsePlayerCount(params.get('players'), 2);
   const humanColor = parseColor(params.get('color'));
-  return { teamMode, tokensToWin, playerCount, humanColor };
+  const snlEntryRule = parseSnlEntryRule(params.get('entry'));
+  return { gameType, teamMode, tokensToWin, playerCount, humanColor, snlEntryRule };
 }
 
 function parseOnlineCreateSettings(params: URLSearchParams): OnlineCreateSettings {
-  const teamMode = parseTeamMode(params.get('format'));
-  const tokensToWin = parseTokensToWin(params.get('win'));
+  const gameType = parseGameType(params.get('game'));
+  const isSnl = gameType === 'snakes_and_ladders';
+  const teamMode = isSnl ? false : parseTeamMode(params.get('format'));
+  const tokensToWin = isSnl ? 1 : parseTokensToWin(params.get('win'));
   const seats = teamMode ? 4 : parsePlayerCount(params.get('players'), 4);
-  return { teamMode, tokensToWin, seats };
+  const snlEntryRule = parseSnlEntryRule(params.get('entry'));
+  return { gameType, teamMode, tokensToWin, seats, snlEntryRule };
 }
 
 export function parseRoute(pathname: string, search = ''): AppRoute {
@@ -242,11 +267,18 @@ export function isKnownRoute(pathname: string): boolean {
 
 function buildOfflineQuery(mode: OfflineMode, settings: OfflineQuerySettings): string {
   const params = new URLSearchParams();
-  if (settings.teamMode) {
-    params.set('format', '2v2');
-  }
-  if (settings.tokensToWin !== DEFAULT_OFFLINE_SETTINGS.tokensToWin) {
-    params.set('win', String(settings.tokensToWin));
+  if (settings.gameType === 'snakes_and_ladders') {
+    params.set('game', 'snakes-and-ladders');
+    if (settings.snlEntryRule === 'open_on_six') {
+      params.set('entry', 'open-on-six');
+    }
+  } else {
+    if (settings.teamMode) {
+      params.set('format', '2v2');
+    }
+    if (settings.tokensToWin !== DEFAULT_OFFLINE_SETTINGS.tokensToWin) {
+      params.set('win', String(settings.tokensToWin));
+    }
   }
   if (!settings.teamMode && settings.playerCount !== DEFAULT_OFFLINE_SETTINGS.playerCount) {
     params.set('players', String(settings.playerCount));
@@ -260,11 +292,18 @@ function buildOfflineQuery(mode: OfflineMode, settings: OfflineQuerySettings): s
 
 function buildOnlineCreateQuery(settings: OnlineCreateSettings): string {
   const params = new URLSearchParams();
-  if (settings.teamMode) {
-    params.set('format', '2v2');
-  }
-  if (settings.tokensToWin !== DEFAULT_ONLINE_CREATE_SETTINGS.tokensToWin) {
-    params.set('win', String(settings.tokensToWin));
+  if (settings.gameType === 'snakes_and_ladders') {
+    params.set('game', 'snakes-and-ladders');
+    if (settings.snlEntryRule === 'open_on_six') {
+      params.set('entry', 'open-on-six');
+    }
+  } else {
+    if (settings.teamMode) {
+      params.set('format', '2v2');
+    }
+    if (settings.tokensToWin !== DEFAULT_ONLINE_CREATE_SETTINGS.tokensToWin) {
+      params.set('win', String(settings.tokensToWin));
+    }
   }
   if (!settings.teamMode && settings.seats !== DEFAULT_ONLINE_CREATE_SETTINGS.seats) {
     params.set('players', String(settings.seats));

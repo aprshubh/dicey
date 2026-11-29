@@ -12,7 +12,7 @@ import { PlayerTray } from '../components/hud/PlayerTray.js';
 import { RoomChatPanel } from '../components/hud/RoomChatPanel.js';
 import { Modal } from '../components/ui/Modal.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
-import { BOARD_PERSPECTIVE, LudoBoard, legalMovesForOnline } from '../game/index.js';
+import { BOARD_PERSPECTIVE, LudoBoard, SNL_BOARD_SIZE, SnlBoard, legalMovesForOnline } from '../game/index.js';
 import { useRoomChat } from '../hooks/useRoomChat.js';
 import type {
   GamePlayer,
@@ -98,8 +98,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     };
   }, []);
 
+  const gameType = activeGame?.gameType ?? room?.gameType ?? lastOfflineConfig?.gameType ?? 'ludo';
+  const isSnl = gameType === 'snakes_and_ladders';
   const trackLength = OFFLINE_TRACK_LENGTH;
-  const finishProgress = OFFLINE_FINISH_PROGRESS;
+  const finishProgress = isSnl ? SNL_BOARD_SIZE : OFFLINE_FINISH_PROGRESS;
 
   // Rotate board & corner trays so the local player's color is always at bottom-left
   const perspectiveColor: PlayerColor = useMemo(() => {
@@ -159,6 +161,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
     return (
       <PlayerTray
+        gameType={gameType}
         color={color}
         align={align}
         rowPosition={rowPosition}
@@ -247,12 +250,19 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     [],
   );
 
-  const modeSummary = [
-    activeGame?.teamMode ? '2v2' : null,
-    activeGame?.tokensToWin === 1 ? '1 GOTI' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const modeSummary = isSnl
+    ? [
+        'SNAKES & LADDERS',
+        activeGame?.snlEntryRule === 'open_on_six' ? 'OPEN ON 6' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : [
+        activeGame?.teamMode ? '2v2' : null,
+        activeGame?.tokensToWin === 1 ? '1 GOTI' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   return (
     <MotionConfig reducedMotion="user">
@@ -389,15 +399,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         {/* Center Board + Floating Banner */}
         <div className="board-stage">
           {activeGame && (
-            <LudoBoard
-              game={activeGame}
-              legal={legalMoves}
-              disabled={isRolling || isAnimatingMove || (!isOfflineScreen && onlineBusy)}
-              trackLength={trackLength}
-              perspectiveColor={perspectiveColor}
-              onMove={onMove}
-              onAnimatingChange={onAnimatingChange}
-            />
+            isSnl ? (
+              <SnlBoard
+                game={activeGame}
+                onAnimatingChange={onAnimatingChange}
+              />
+            ) : (
+              <LudoBoard
+                game={activeGame}
+                legal={legalMoves}
+                disabled={isRolling || isAnimatingMove || (!isOfflineScreen && onlineBusy)}
+                trackLength={trackLength}
+                perspectiveColor={perspectiveColor}
+                onMove={onMove}
+                onAnimatingChange={onAnimatingChange}
+              />
+            )
           )}
 
           <AnimatePresence mode="wait">

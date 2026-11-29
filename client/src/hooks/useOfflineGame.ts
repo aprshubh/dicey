@@ -8,6 +8,7 @@ import {
   rollOfflineDice,
   type OfflineSetupConfig,
 } from '../engine/offlineLudo.js';
+import { createOfflineSnlGame, rollOfflineSnlDice } from '../game/index.js';
 import type { GameState, PlayerColor } from '../types.js';
 import { soundFx } from '../audio/index.js';
 
@@ -114,7 +115,21 @@ export function useOfflineGame({
     (config: OfflineSetupConfig) => {
       soundFx.click();
       cancelOfflinePendingRoll();
-      const newGame = createOfflineGame(config);
+      const isSnl = config.gameType === 'snakes_and_ladders';
+      const newGame = isSnl
+        ? createOfflineSnlGame({
+            mode: config.mode,
+            playerCount: config.playerCount,
+            humanColor: config.humanColor,
+            snlEntryRule: config.snlEntryRule ?? 'classic',
+          })
+        : createOfflineGame(config);
+      if (isSnl && config.mode === 'pass-and-play' && Array.isArray(config.playerNames)) {
+        newGame.players.forEach((p, idx) => {
+          const custom = config.playerNames[idx]?.trim();
+          if (custom) p.name = custom;
+        });
+      }
       offlineGameIdRef.current = newGame.id;
       setLastOfflineConfig(config);
       setOfflineGame(newGame);
@@ -167,6 +182,35 @@ export function useOfflineGame({
     const gameSnapshot = offlineGame;
     const expectedGameId = gameSnapshot.id;
     const activePlayer = gameSnapshot.players[gameSnapshot.currentPlayerIndex];
+    const isSnl = gameSnapshot.gameType === 'snakes_and_ladders';
+
+    if (isSnl) {
+      const snlResult = rollOfflineSnlDice(gameSnapshot);
+      setLastDiceByColor((prev) => ({ ...prev, [activePlayer.color]: snlResult.dice }));
+      setIsOfflineRolling(true);
+      soundFx.diceRoll();
+
+      if (offlineRollTimerRef.current !== null) {
+        window.clearTimeout(offlineRollTimerRef.current);
+      }
+      offlineRollTimerRef.current = window.setTimeout(() => {
+        offlineRollTimerRef.current = null;
+        if (offlineGameIdRef.current !== expectedGameId) return;
+
+        setIsOfflineRolling(false);
+
+        if (snlResult.dice === 6 && snlResult.trigger !== 'forfeit') {
+          soundFx.six();
+        }
+        if (snlResult.banner) {
+          flashBanner(snlResult.banner);
+        }
+
+        setOfflineGame(snlResult.state);
+      }, 1300);
+      return;
+    }
+
     const result = rollOfflineDice(gameSnapshot);
 
     // Publish the target face immediately so the 3D die decelerates straight onto it

@@ -102,6 +102,23 @@ export const soundFx = {
     tone('dice', 255, 0.075, 'sine', 0.048, 0, 200);
   },
 
+  ladderClimb: () => {
+    duckMusic(0.65, 0.4);
+    const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    notes.forEach((n, idx) => {
+      const delay = idx * 0.068;
+      tone('pieceMove', n, 0.12, 'triangle', 0.078, delay);
+      tone('pieceMove', n * 2, 0.06, 'sine', 0.024, delay);
+    });
+  },
+
+  snakeBite: () => {
+    duckMusic(0.75, 0.35);
+    noiseBurst('pieceMove', 0.14, 3400, 1.8, 0.065, 0);
+    tone('pieceMove', 620, 0.24, 'sawtooth', 0.055, 0.02, 180);
+    tone('pieceMove', 420, 0.36, 'triangle', 0.082, 0.1, 110);
+  },
+
   chatMessage: () => {
     tone('chat', 640, 0.06, 'sine', 0.052, 0, 760);
     tone('chat', 880, 0.11, 'sine', 0.058, 0.055, 960);

@@ -4,14 +4,15 @@ import { redisClient } from '../../config/redis.js';
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/index.js';
 import User from '../auth/auth.model.js';
 import {
-    createGame,
-    moveToken,
-    rollDice,
+    createGameByType,
+    forfeitPlayerByType,
+    handleTurnTimeoutByType,
+    moveTokenByType,
+    resolveGameType,
+    rollDiceByType,
     rollSecureDice,
-    handleTurnTimeout,
-    forfeitPlayer,
-} from '../game/game.engine.js';
-import type { PlayerColor, TokensToWin } from '../game/game.types.js';
+} from '../game/index.js';
+import type { GameType, PlayerColor, SnlEntryRule, TokensToWin } from '../game/game.types.js';
 import { persistCompletedMatch } from '../matches/match-history.service.js';
 import {
     OPPOSITE_COLOR,
@@ -63,10 +64,22 @@ const assertMember = (room: RoomDocument, userId: string): void => {
 export class RoomService {
     public async createRoom(
         user: { userId: string; email: string },
-        options: { maxPlayers?: number; isPrivate?: boolean; teamMode?: boolean; tokensToWin?: TokensToWin } = {},
+        options: {
+            gameType?: GameType;
+            maxPlayers?: number;
+            isPrivate?: boolean;
+            teamMode?: boolean;
+            tokensToWin?: TokensToWin;
+            snlEntryRule?: SnlEntryRule;
+        } = {},
     ): Promise<RoomDocument> {
-        const teamMode = Boolean(options.teamMode);
-        const tokensToWin: TokensToWin = options.tokensToWin ?? 4;
+        const gameType = resolveGameType(options.gameType);
+        const isSnl = gameType === 'snakes_and_ladders';
+        const teamMode = isSnl ? false : Boolean(options.teamMode);
+        const tokensToWin: TokensToWin = isSnl ? 1 : (options.tokensToWin ?? 4);
+        const snlEntryRule: SnlEntryRule | undefined = isSnl
+            ? (options.snlEntryRule === 'open_on_six' ? 'open_on_six' : 'classic')
+            : undefined;
         const maxPlayers = options.maxPlayers ?? 4;
         if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 4) {
             throw new AppError('maxPlayers must be between 2 and 4.', 400, 'INVALID_ROOM_SIZE');
@@ -74,7 +87,7 @@ export class RoomService {
         if (teamMode && maxPlayers !== 4) {
             throw new AppError('Team mode requires 4 players.', 400, 'INVALID_TEAM_MODE');
         }
-        if (tokensToWin !== 1 && tokensToWin !== 4) {
+        if (!isSnl && tokensToWin !== 1 && tokensToWin !== 4) {
             throw new AppError('tokensToWin must be 1 or 4.', 400, 'INVALID_WIN_MODE');
         }
 
@@ -87,11 +100,13 @@ export class RoomService {
                 id,
                 code,
                 ownerId: user.userId,
+                gameType,
                 status: 'waiting',
                 maxPlayers,
                 isPrivate: options.isPrivate ?? true,
                 teamMode,
                 tokensToWin,
+                ...(snlEntryRule ? { snlEntryRule } : {}),
                 players: [makePlayer(user.userId, playerName, ROOM_COLORS[0])],
                 game: null,
                 revision: 1,
@@ -185,13 +200,13 @@ export class RoomService {
                 room.players[1].color = oppositeColor;
             }
         }
-        room.game = createGame(
+        room.game = createGameByType(
+            room.gameType,
             room.players.map(({ id, name, color }) => ({ id, name, color })),
-            undefined,
-            undefined,
             {
                 teamMode: Boolean(room.teamMode),
                 tokensToWin: room.tokensToWin ?? 4,
+                snlEntryRule: room.snlEntryRule,
             },
         );
         room.status = 'playing';
@@ -209,7 +224,7 @@ export class RoomService {
         if (!Number.isFinite(deadlineMs) || Date.now() < deadlineMs) return;
 
         const expectedRoomRevision = room.revision;
-        const result = handleTurnTimeout(room.game);
+        const result = handleTurnTimeoutByType(room.game);
         room.game = result.state;
         if (result.state.phase === 'finished') room.status = 'finished';
         room.revision += 1;
@@ -226,13 +241,14 @@ export class RoomService {
         if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
         await this.enforceTurnDeadline(room);
 
-        const result = rollDice(room.game, userId, rollSecureDice());
+        const result = rollDiceByType(room.game, userId, rollSecureDice());
         const expectedRoomRevision = room.revision;
         room.game = result.state;
         if (result.state.phase === 'finished') room.status = 'finished';
         room.revision += 1;
         room.updatedAt = new Date().toISOString();
         await saveRoom(room, expectedRoomRevision);
+        if (room.status === 'finished') await persistCompletedMatch(room);
         return room;
     }
 
@@ -248,7 +264,7 @@ export class RoomService {
         if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
         await this.enforceTurnDeadline(room);
 
-        const result = moveToken(room.game, userId, tokenId);
+        const result = moveTokenByType(room.game, userId, tokenId);
         const expectedRoomRevision = room.revision;
         room.game = result.state;
         if (result.state.phase === 'finished') room.status = 'finished';
@@ -269,7 +285,7 @@ export class RoomService {
         if (room.status !== 'playing' || !room.game) throw new ConflictError('Game is not active.');
         if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
 
-        const result = handleTurnTimeout(room.game);
+        const result = handleTurnTimeoutByType(room.game);
         const expectedRoomRevision = room.revision;
         room.game = result.state;
         if (result.state.phase === 'finished') room.status = 'finished';
@@ -324,7 +340,7 @@ export class RoomService {
                 return room;
             }
             const expectedRevision = room.revision;
-            const result = forfeitPlayer(room.game, userId);
+            const result = forfeitPlayerByType(room.game, userId);
             room.game = result.state;
             if (result.state.phase === 'finished') {
                 room.status = 'finished';
@@ -396,11 +412,13 @@ export class RoomService {
                 rooms.push({
                     id: room.id,
                     code: room.code,
+                    gameType: resolveGameType(room.gameType),
                     ownerName: owner?.name ?? 'Player',
                     playerCount: room.players.length,
                     maxPlayers: room.maxPlayers,
                     teamMode: Boolean(room.teamMode),
                     tokensToWin: room.tokensToWin ?? 4,
+                    ...(room.snlEntryRule ? { snlEntryRule: room.snlEntryRule } : {}),
                     createdAt: room.createdAt,
                 });
                 if (rooms.length >= safeLimit) break;
@@ -459,13 +477,13 @@ export class RoomService {
                 }
                 room.round = (room.round ?? 1) + 1;
                 room.rematchVotes = [];
-                room.game = createGame(
+                room.game = createGameByType(
+                    room.gameType,
                     room.players.map(({ id, name, color }) => ({ id, name, color })),
-                    undefined,
-                    undefined,
                     {
                         teamMode: Boolean(room.teamMode),
                         tokensToWin: room.tokensToWin ?? 4,
+                        snlEntryRule: room.snlEntryRule,
                     },
                 );
                 room.status = 'playing';
@@ -509,7 +527,7 @@ export class RoomService {
             return false;
         }
         const expectedRoomRevision = room.revision;
-        const result = handleTurnTimeout(room.game);
+        const result = handleTurnTimeoutByType(room.game);
         room.game = result.state;
         if (result.state.phase === 'finished') room.status = 'finished';
         room.revision += 1;

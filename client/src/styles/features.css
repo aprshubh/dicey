@@ -737,3 +737,105 @@
   outline: 3px solid var(--cobalt);
   outline-offset: 3px;
 }
+
+
+/* ============================================================================
+   Game Switcher (Home Screen) & Snakes & Ladders Board / HUD
+   ============================================================================ */
+.game-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  max-width: 440px;
+  margin: 14px auto 0;
+}
+
+.game-switch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 2.5px solid var(--ink, #111114);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #111114);
+  box-shadow: 0 3px 0 var(--ink, #111114);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.game-switch-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--ink, #111114);
+}
+
+.game-switch-btn.active {
+  background: var(--accent, #c8ff00);
+  color: #111114;
+  box-shadow: 0 4px 0 #111114;
+}
+
+.game-switch-title {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+}
+
+.game-switch-sub {
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.78;
+}
+
+.tray-snl-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.snl-sq-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  opacity: 0.88;
+}
+
+.snl-bar-track {
+  position: relative;
+  flex: 1;
+  min-width: 34px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(17, 17, 20, 0.14);
+  overflow: hidden;
+}
+
+.snl-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+[data-theme='dark'] .snl-bar-track {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+[data-theme='dark'] .snl-board-wrap {
+  --snl-tile-a: #24262f;
+  --snl-tile-b: #2b2d38;
+  --snl-tile-c: #1f2a27;
+  --snl-tile-d: #1f2633;
+  --snl-tile-e: #2c2330;
+  --snl-tile-ladder: #1a3326;
+  --snl-tile-snake: #381e22;
+  --snl-grid-stroke: rgba(255, 255, 255, 0.12);
+  --snl-num-color: rgba(255, 255, 255, 0.76);
+}

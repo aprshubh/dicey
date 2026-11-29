@@ -1,3 +1,5 @@
+export type GameType = 'ludo' | 'snakes_and_ladders';
+export type SnlEntryRule = 'classic' | 'open_on_six';
 export type PlayerColor = 'red' | 'green' | 'yellow' | 'blue';
 
 export type OfflineMode = 'vs-computer' | 'pass-and-play';
@@ -40,18 +42,31 @@ export interface LastDiceRoll {
   rollId: number;
 }
 
+export interface SnlMoveTransition {
+  playerId: string;
+  tokenId: string;
+  from: number;
+  steppedTo: number;
+  finalTo: number;
+  trigger: 'none' | 'ladder' | 'snake' | 'overshoot' | 'locked' | 'forfeit';
+  rollId: number;
+}
+
 export interface GameState {
   id: string;
+  gameType?: GameType;
   players: GamePlayer[];
   currentPlayerIndex: number;
   phase: 'awaiting_roll' | 'awaiting_move' | 'finished';
   diceValue: number | null;
   lastRoll?: LastDiceRoll | null;
+  lastSnlMove?: SnlMoveTransition | null;
   consecutiveSixes: number;
   winnerId: string | null;
   winnerTeamId?: TeamId | null;
   teamMode?: boolean;
   tokensToWin?: TokensToWin;
+  snlEntryRule?: SnlEntryRule;
   revision: number;
   turnExpiresAt?: string | null;
 }
@@ -67,11 +82,13 @@ export interface RoomDocument {
   id: string;
   code: string;
   ownerId: string;
+  gameType?: GameType;
   status: 'waiting' | 'playing' | 'finished';
   maxPlayers: number;
   isPrivate: boolean;
   teamMode?: boolean;
   tokensToWin?: TokensToWin;
+  snlEntryRule?: SnlEntryRule;
   players: RoomPlayer[];
   game: GameState | null;
   startedAt?: string;
@@ -85,11 +102,13 @@ export interface RoomDocument {
 export interface PublicRoomSummary {
   id: string;
   code: string;
+  gameType?: GameType;
   ownerName: string;
   playerCount: number;
   maxPlayers: number;
   teamMode: boolean;
   tokensToWin: TokensToWin;
+  snlEntryRule?: SnlEntryRule;
   createdAt: string;
 }
 

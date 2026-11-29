@@ -24,7 +24,7 @@ import {
   isSeoRoutePath,
   type SeoPlayAction,
 } from './seo/pages.js';
-import type { IUser, OfflineMode, PlayerColor } from './types.js';
+import type { GameType, IUser, OfflineMode, PlayerColor } from './types.js';
 import {
   getAudioSettings,
   initAudioSystem,
@@ -124,6 +124,7 @@ function App() {
   const [setupMounted, setSetupMounted] = useState(false);
 
   // Remember last setup/lobby preferences so modal transitions keep smooth defaults
+  const [selectedGame, setSelectedGame] = useState<GameType>('ludo');
   const [lastSetupMode, setLastSetupMode] = useState<OfflineMode>('vs-computer');
   const [lastSetupSettings, setLastSetupSettings] =
     useState<OfflineQuerySettings>(DEFAULT_OFFLINE_SETTINGS);
@@ -489,13 +490,18 @@ function App() {
       buildRouteUrl({
         kind: 'offline-setup',
         mode,
-        settings: DEFAULT_OFFLINE_SETTINGS,
+        settings: {
+          ...DEFAULT_OFFLINE_SETTINGS,
+          gameType: selectedGame,
+          tokensToWin: selectedGame === 'snakes_and_ladders' ? 1 : DEFAULT_OFFLINE_SETTINGS.tokensToWin,
+        },
       }),
     );
   };
 
   const handleOfflineSettingsChange = useCallback(
     (mode: OfflineMode, settings: OfflineQuerySettings) => {
+      setSelectedGame(settings.gameType);
       setLastSetupSettings(settings);
       replaceUrl(buildRouteUrl({ kind: 'offline-setup', mode, settings }));
     },
@@ -503,15 +509,20 @@ function App() {
   );
 
   const handleStartOfflineMatch = (config: OfflineSetupConfig) => {
+    const gameType = config.gameType ?? selectedGame;
+    const isSnl = gameType === 'snakes_and_ladders';
     const settings: OfflineQuerySettings = {
-      teamMode: Boolean(config.teamMode),
-      tokensToWin: config.tokensToWin ?? 4,
-      playerCount: config.teamMode ? 4 : config.playerCount,
+      gameType,
+      teamMode: isSnl ? false : Boolean(config.teamMode),
+      tokensToWin: isSnl ? 1 : (config.tokensToWin ?? 4),
+      playerCount: !isSnl && config.teamMode ? 4 : config.playerCount,
       humanColor: config.humanColor ?? 'red',
+      snlEntryRule: config.snlEntryRule ?? 'classic',
     };
+    setSelectedGame(gameType);
     setLastSetupMode(config.mode);
     setLastSetupSettings(settings);
-    startOfflineMatch(config);
+    startOfflineMatch({ ...config, gameType });
     pushUrl(buildRouteUrl({ kind: 'offline-game', mode: config.mode, settings }));
   };
 
@@ -527,7 +538,11 @@ function App() {
     const onlineUrl = buildRouteUrl({
       kind: 'online-lobby',
       tab: 'create',
-      settings: lastOnlineCreateSettings,
+      settings: {
+        ...lastOnlineCreateSettings,
+        gameType: selectedGame,
+        teamMode: selectedGame === 'snakes_and_ladders' ? false : lastOnlineCreateSettings.teamMode,
+      },
     });
     if (user) {
       pushUrl(onlineUrl);
@@ -912,6 +927,8 @@ function App() {
     <HomeScreen
       user={user}
       authStatus={authStatus}
+      selectedGame={selectedGame}
+      onSelectGame={setSelectedGame}
       soundOn={soundOn}
       onToggleSound={toggleSound}
       onOpenSettings={handleOpenSettings}

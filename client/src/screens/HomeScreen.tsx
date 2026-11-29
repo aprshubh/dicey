@@ -1,6 +1,6 @@
 import React from 'react';
 import { SEO_ROUTE_LIST } from '../seo/pages.js';
-import type { IUser, OfflineMode } from '../types.js';
+import type { GameType, IUser, OfflineMode } from '../types.js';
 import { soundFx } from '../audio/index.js';
 
 export type AuthInitStatus = 'initializing' | 'authenticated' | 'unauthenticated' | 'failed';
@@ -8,6 +8,8 @@ export type AuthInitStatus = 'initializing' | 'authenticated' | 'unauthenticated
 interface HomeScreenProps {
   user: IUser | null;
   authStatus: AuthInitStatus;
+  selectedGame: GameType;
+  onSelectGame: (game: GameType) => void;
   soundOn: boolean;
   onToggleSound: () => void;
   onOpenSettings: () => void;
@@ -23,6 +25,8 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   user,
   authStatus,
+  selectedGame,
+  onSelectGame,
   soundOn,
   onToggleSound,
   onOpenSettings,
@@ -144,8 +148,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <h1 className="brand-title">DICEY</h1>
               <span className="brand-badge">ARCADE</span>
             </div>
-            <p className="brand-sub">DROP A 6 OR CRY.</p>
+            <p className="brand-sub">
+              {selectedGame === 'snakes_and_ladders'
+                ? 'CLIMB HIGH. DODGE THE BITE.'
+                : 'DROP A 6 OR CRY.'}
+            </p>
           </div>
+        </div>
+
+        <div className="game-switcher" role="group" aria-label="Select game">
+          <button
+            type="button"
+            className={`game-switch-btn ${selectedGame === 'ludo' ? 'active' : ''}`}
+            aria-pressed={selectedGame === 'ludo'}
+            onClick={() => {
+              soundFx.click();
+              onSelectGame('ludo');
+            }}
+          >
+            <span className="game-switch-title">LUDO</span>
+            <span className="game-switch-sub">Classic · 2v2</span>
+          </button>
+          <button
+            type="button"
+            className={`game-switch-btn ${selectedGame === 'snakes_and_ladders' ? 'active' : ''}`}
+            aria-pressed={selectedGame === 'snakes_and_ladders'}
+            onClick={() => {
+              soundFx.click();
+              onSelectGame('snakes_and_ladders');
+            }}
+          >
+            <span className="game-switch-title">SNAKES &amp; LADDERS</span>
+            <span className="game-switch-sub">1–100 · Saamp Seedhi</span>
+          </button>
         </div>
       </section>
 
