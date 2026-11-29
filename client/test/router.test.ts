@@ -27,10 +27,12 @@ test('parses and serializes offline setup and game routes with clean non-default
     kind: 'offline-setup',
     mode: 'vs-computer',
     settings: {
+      gameType: 'ludo',
       teamMode: false,
       tokensToWin: 4,
       playerCount: 2,
       humanColor: 'red',
+      snlEntryRule: 'classic',
     },
   });
   // Default settings produce a clean URL with no noisy query params
@@ -41,10 +43,12 @@ test('parses and serializes offline setup and game routes with clean non-default
     kind: 'offline-setup',
     mode: 'vs-computer',
     settings: {
+      gameType: 'ludo',
       teamMode: true,
       tokensToWin: 1,
       playerCount: 4, // forced to 4 in 2v2 mode
       humanColor: 'green',
+      snlEntryRule: 'classic',
     },
   });
   assert.equal(buildRouteUrl(parsed), '/play/vs-computer?format=2v2&win=1&color=green');
@@ -54,13 +58,36 @@ test('parses and serializes offline setup and game routes with clean non-default
     kind: 'offline-game',
     mode: 'pass-and-play',
     settings: {
+      gameType: 'ludo',
       teamMode: false,
       tokensToWin: 4,
       playerCount: 3,
       humanColor: 'red',
+      snlEntryRule: 'classic',
     },
   });
   assert.equal(buildRouteUrl(passAndPlay), '/play/pass-and-play/game?players=3');
+
+  const snlOffline = parseRoute(
+    '/play/vs-computer',
+    '?game=snakes-and-ladders&entry=open-on-six&players=3&color=blue',
+  );
+  assert.deepEqual(snlOffline, {
+    kind: 'offline-setup',
+    mode: 'vs-computer',
+    settings: {
+      gameType: 'snakes_and_ladders',
+      teamMode: false,
+      tokensToWin: 1,
+      playerCount: 3,
+      humanColor: 'blue',
+      snlEntryRule: 'open_on_six',
+    },
+  });
+  assert.equal(
+    buildRouteUrl(snlOffline),
+    '/play/vs-computer?game=snakes-and-ladders&entry=open-on-six&players=3&color=blue',
+  );
 });
 
 test('parses and serializes online lobby and shareable room routes', () => {
@@ -71,9 +98,32 @@ test('parses and serializes online lobby and shareable room routes', () => {
   assert.deepEqual(create, {
     kind: 'online-lobby',
     tab: 'create',
-    settings: { teamMode: true, tokensToWin: 1, seats: 4 },
+    settings: {
+      gameType: 'ludo',
+      teamMode: true,
+      tokensToWin: 1,
+      seats: 4,
+      snlEntryRule: 'classic',
+    },
   });
   assert.equal(buildRouteUrl(create), '/online/create?format=2v2&win=1');
+
+  const createSnl = parseRoute('/online/create', '?game=snakes-and-ladders&entry=open-on-six&players=2');
+  assert.deepEqual(createSnl, {
+    kind: 'online-lobby',
+    tab: 'create',
+    settings: {
+      gameType: 'snakes_and_ladders',
+      teamMode: false,
+      tokensToWin: 1,
+      seats: 2,
+      snlEntryRule: 'open_on_six',
+    },
+  });
+  assert.equal(
+    buildRouteUrl(createSnl),
+    '/online/create?game=snakes-and-ladders&entry=open-on-six&players=2',
+  );
 
   const join = parseRoute('/online/join', '?code=a1b2c3');
   assert.deepEqual(join, {
