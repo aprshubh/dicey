@@ -415,6 +415,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             isSnl ? (
               <SnlBoard
                 game={activeGame}
+                isDiceRolling={isRolling || (!isOfflineScreen && opponentRollingColor !== null)}
                 onAnimatingChange={onAnimatingChange}
               />
             ) : (

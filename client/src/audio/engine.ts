@@ -118,20 +118,20 @@ export const ensureAudioNodes = (): AudioGraphNodes | null => {
   if (!audioCtx) {
     audioCtx = new Ctor();
     const compressor = audioCtx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-16, audioCtx.currentTime);
-    compressor.knee.setValueAtTime(24, audioCtx.currentTime);
-    compressor.ratio.setValueAtTime(3.2, audioCtx.currentTime);
-    compressor.attack.setValueAtTime(0.008, audioCtx.currentTime);
-    compressor.release.setValueAtTime(0.18, audioCtx.currentTime);
+    compressor.threshold.setValueAtTime(-10, audioCtx.currentTime);
+    compressor.knee.setValueAtTime(16, audioCtx.currentTime);
+    compressor.ratio.setValueAtTime(4.0, audioCtx.currentTime);
+    compressor.attack.setValueAtTime(0.006, audioCtx.currentTime);
+    compressor.release.setValueAtTime(0.16, audioCtx.currentTime);
 
-    // Warm lowpass on the SFX bus rolls off harsh >2.2kHz digital edge so effects stay plush
+    // Warm lowpass on the SFX bus rolls off harsh >3.6kHz digital edge while keeping SFX clear & punchy
     const sfxWarmFilter = audioCtx.createBiquadFilter();
     sfxWarmFilter.type = 'lowpass';
-    sfxWarmFilter.frequency.setValueAtTime(2200, audioCtx.currentTime);
+    sfxWarmFilter.frequency.setValueAtTime(3600, audioCtx.currentTime);
     sfxWarmFilter.Q.setValueAtTime(0.55, audioCtx.currentTime);
 
     masterGain = audioCtx.createGain();
-    masterGain.gain.setValueAtTime(0.72, audioCtx.currentTime);
+    masterGain.gain.setValueAtTime(3.2, audioCtx.currentTime);
     masterGain.connect(sfxWarmFilter);
     sfxWarmFilter.connect(compressor);
 

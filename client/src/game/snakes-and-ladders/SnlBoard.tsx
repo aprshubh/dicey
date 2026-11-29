@@ -17,6 +17,7 @@ import { SnakesOverlay } from './SnakesOverlay.js';
 
 export interface SnlBoardProps {
   game: GameState;
+  isDiceRolling?: boolean;
   onAnimatingChange?: (animating: boolean) => void;
 }
 
@@ -105,7 +106,11 @@ const computeSnlPoses = (
   return poses;
 };
 
-export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) => {
+export const SnlBoard: React.FC<SnlBoardProps> = ({
+  game,
+  isDiceRolling = false,
+  onAnimatingChange,
+}) => {
   const [visualProgress, setVisualProgress] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
     for (const p of game.players) {
@@ -200,6 +205,19 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
 
     if (!move || move.rollId === lastAnimatedRollIdRef.current) {
       syncAll();
+      return;
+    }
+
+    // Never start moving the pawn while a dice roll animation is still in flight
+    if (isDiceRolling) {
+      const holdMap: Record<string, number> = {};
+      for (const p of game.players) {
+        for (const t of p.tokens) {
+          holdMap[t.id] = t.id === move.tokenId ? move.from : t.progress;
+        }
+      }
+      visualRef.current = holdMap;
+      setVisualProgress(holdMap);
       return;
     }
 
@@ -449,7 +467,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       if (rafId !== null) cancelAnimationFrame(rafId);
       resetMoverNodes();
     };
-  }, [game.lastSnlMove, game.players, getTrayDockSvgPoint]);
+  }, [game.lastSnlMove, game.players, isDiceRolling, getTrayDockSvgPoint]);
 
   const renderedPawns = useMemo(() => {
     const bySquare = new Map<

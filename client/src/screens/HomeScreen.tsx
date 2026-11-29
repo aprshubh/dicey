@@ -125,7 +125,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }}
               >
                 <span className="mini-avatar">{user.name.charAt(0).toUpperCase()}</span>
-                <span className="pill-name">{user.username ? `@${user.username}` : user.name}</span>
+                <span className="pill-name">{user.name}</span>
               </button>
               <button
                 type="button"

@@ -1,11 +1,12 @@
 import React from 'react';
 import { COLOR_PALETTE } from '../../constants/colors.js';
 import type { PlayerColor } from '../../types.js';
-import { BOARD_BASES, HOME_PATHS, SAFE_CELLS, TRACK_PATH } from './board.constants.js';
+import { BASE_SLOTS, BOARD_BASES, HOME_PATHS, SAFE_CELLS, TRACK_PATH } from './board.constants.js';
 
 interface BoardGridProps {
   activeColor?: PlayerColor;
   isGameFinished: boolean;
+  rotation?: number;
 }
 
 const renderStar = (cx: number, cy: number, fill: string, key: string) => (
@@ -34,12 +35,18 @@ const renderEntryArrow = (
   />
 );
 
-export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinished }) => {
+export const BoardGrid: React.FC<BoardGridProps> = ({
+  activeColor,
+  isGameFinished,
+  rotation = 0,
+}) => {
   return (
     <>
       {/* 4 Corner Yards */}
       {BOARD_BASES.map((base) => {
         const isTurn = activeColor === base.color && !isGameFinished;
+        const pal = COLOR_PALETTE[base.color];
+        const slots = BASE_SLOTS[base.color];
         return (
           <g key={base.color}>
             <rect
@@ -72,6 +79,40 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ activeColor, isGameFinishe
               fill="var(--board-surface, #ffffff)"
               filter="url(#yard-card-shadow)"
             />
+            {/* Permanent upright oval pawn docks in all 4 corner yards regardless of player count */}
+            {slots.map(([slotRow, slotCol], slotIdx) => {
+              const cx = slotCol * 40;
+              const cy = slotRow * 40;
+              return (
+                <g
+                  key={`${base.color}-slot-${slotIdx}`}
+                  transform={rotation ? `rotate(${-rotation} ${cx} ${cy})` : undefined}
+                  pointerEvents="none"
+                >
+                  <rect
+                    x={cx - 25}
+                    y={cy - 33}
+                    width="50"
+                    height="56"
+                    rx="25"
+                    ry="25"
+                    fill={pal.main}
+                    fillOpacity="0.11"
+                    stroke={pal.main}
+                    strokeOpacity="0.58"
+                    strokeWidth="2.2"
+                  />
+                  <ellipse
+                    cx={cx}
+                    cy={cy + 8.5}
+                    rx="14.5"
+                    ry="6"
+                    fill={pal.main}
+                    fillOpacity="0.14"
+                  />
+                </g>
+              );
+            })}
           </g>
         );
       })}

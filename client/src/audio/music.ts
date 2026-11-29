@@ -182,7 +182,7 @@ const playMusicPercussion = (
   }
 };
 
-const MUSIC_TARGET_GAIN = 0.38;
+const MUSIC_TARGET_GAIN = 1.15;
 const LOOKAHEAD_SEC = 0.16;
 const SCHEDULER_INTERVAL_MS = 55;
 

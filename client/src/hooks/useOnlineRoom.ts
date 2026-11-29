@@ -68,6 +68,8 @@ export function useOnlineRoom({
   const roomRef = useRef<RoomDocument | null>(null);
   const isRollingRef = useRef<boolean>(false);
   const pendingWsRoomRef = useRef<RoomDocument | null>(null);
+  const isOpponentSnlRollingRef = useRef<boolean>(false);
+  const pendingOpponentRoomRef = useRef<RoomDocument | null>(null);
   const onlineSessionGenRef = useRef<number>(0);
   const wasReconnectingRef = useRef<boolean>(false);
   const autoMovedRevisionRef = useRef<number | null>(null);
@@ -166,6 +168,47 @@ export function useOnlineRoom({
           }
           return;
         }
+        // If an opponent's S&L dice roll is currently tumbling, buffer newer WS updates until it settles
+        if (isOpponentSnlRollingRef.current) {
+          const buffered = pendingOpponentRoomRef.current;
+          if (!buffered || event.room.revision >= buffered.revision) {
+            pendingOpponentRoomRef.current = event.room;
+          }
+          return;
+        }
+        // For opponent S&L rolls, animate the dice tumble first and apply the piece move only after dice settles
+        const incomingRoll = event.room.game?.lastRoll;
+        if (
+          event.room.game?.gameType === 'snakes_and_ladders' &&
+          incomingRoll &&
+          incomingRoll.rollId > lastSeenRollIdRef.current &&
+          (!user || incomingRoll.playerId !== user.id)
+        ) {
+          lastSeenRollIdRef.current = incomingRoll.rollId;
+          isOpponentSnlRollingRef.current = true;
+          pendingOpponentRoomRef.current = event.room;
+          if (opponentRollTimerRef.current !== null) {
+            window.clearTimeout(opponentRollTimerRef.current);
+          }
+          setLastDiceByColor((prev) => ({ ...prev, [incomingRoll.color]: incomingRoll.value }));
+          setOpponentRollingColor(incomingRoll.color);
+          soundFx.diceRoll();
+          opponentRollTimerRef.current = window.setTimeout(() => {
+            opponentRollTimerRef.current = null;
+            isOpponentSnlRollingRef.current = false;
+            setOpponentRollingColor(null);
+            if (incomingRoll.value === 6) soundFx.six();
+            const delayed = pendingOpponentRoomRef.current;
+            pendingOpponentRoomRef.current = null;
+            if (delayed && activeRoomIdRef.current === subscribedRoomId) {
+              applyRoomUpdate(delayed, subscribedRoomId);
+              if ((delayed.status === 'playing' || delayed.status === 'finished') && delayed.game) {
+                setScreen('online-game');
+              }
+            }
+          }, DICE_SETTLE_MS);
+          return;
+        }
         applyRoomUpdate(event.room, subscribedRoomId);
         if (
           activeRoomIdRef.current === subscribedRoomId &&
@@ -183,7 +226,7 @@ export function useOnlineRoom({
       unsub();
       realtimeClient.disconnect();
     };
-  }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate, setScreen]);
+  }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate, setScreen, setLastDiceByColor]);
 
   // Sync opponents' dice rolls online so everyone sees the die tumble and land on their rolled number
   useEffect(() => {
@@ -296,6 +339,12 @@ export function useOnlineRoom({
     onlineSessionGenRef.current += 1;
     lastSeenRollIdRef.current = 0;
     autoMovedRevisionRef.current = null;
+    isOpponentSnlRollingRef.current = false;
+    pendingOpponentRoomRef.current = null;
+    if (opponentRollTimerRef.current !== null) {
+      window.clearTimeout(opponentRollTimerRef.current);
+      opponentRollTimerRef.current = null;
+    }
     setOpponentRollingColor(null);
     setLastDiceByColor({});
     realtimeClient.disconnect();

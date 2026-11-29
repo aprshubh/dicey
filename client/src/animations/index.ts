@@ -141,7 +141,7 @@ export const victoryCardVariants: Variants = {
 };
 
 export const DICE_ROLL_DURATION = 0.86;
-export const DICE_SETTLE_MS = 900;
+export const DICE_SETTLE_MS = 960;
 export const DICE_HOP_TIMES = [0, 0.36, 0.72, 0.88, 1];
 export const DICE_HOP_EASINGS = ['easeOut', 'easeIn', 'easeOut', 'easeInOut'] as const;
 

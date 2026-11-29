@@ -195,10 +195,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           <section className="glass-card online-card">
             <button type="button" className="online-user-row online-user-btn" onClick={onOpenProfile}>
               <span className="user-avatar-dot">{user.name.charAt(0).toUpperCase()}</span>
-              <span className="online-user-name">
-                {user.name}
-                {user.username ? ` (@${user.username})` : ''}
-              </span>
+              <span className="online-user-name">{user.name}</span>
               <span className="profile-chevron" aria-hidden="true">
                 Profile ›
               </span>

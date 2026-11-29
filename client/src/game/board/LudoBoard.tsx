@@ -730,6 +730,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           <BoardGrid
             activeColor={currentPlayer?.color}
             isGameFinished={game.phase === 'finished'}
+            rotation={rotation}
           />
 
           <PieceLayer
