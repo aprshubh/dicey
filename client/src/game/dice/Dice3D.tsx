@@ -52,6 +52,7 @@ export const Dice3D: React.FC<Dice3DProps> = ({
   const wasRollingRef = useRef(false);
   const rolledValueForCycleRef = useRef<number | null>(null);
   const spinVariantRef = useRef(0);
+  const handledPointerDownRef = useRef(false);
 
   const runTossArc = (variant: number) => {
     if (prefersReducedMotion) return;
@@ -165,7 +166,20 @@ export const Dice3D: React.FC<Dice3DProps> = ({
         .filter(Boolean)
         .join(' ')}
       style={{ '--dice-accent': COLOR_HEX[color] } as React.CSSProperties}
-      onClick={() => canRoll && onRoll()}
+      onPointerDown={(e) => {
+        if (!canRoll) return;
+        if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        e.preventDefault();
+        handledPointerDownRef.current = true;
+        onRoll();
+      }}
+      onClick={() => {
+        if (handledPointerDownRef.current) {
+          handledPointerDownRef.current = false;
+          return;
+        }
+        if (canRoll) onRoll();
+      }}
       disabled={!canRoll}
       aria-label={
         canRoll ? 'Roll dice' : value ? `Dice showing ${value}` : 'Waiting for turn'

@@ -91,7 +91,7 @@ export const subscribeAudioSettings = (listener: AudioSettingsListener): (() => 
   };
 };
 
-// --- Web Audio graph & synth primitives ---
+// --- Web Audio graph & warm synth primitives ---
 
 let audioCtx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
@@ -118,17 +118,24 @@ export const ensureAudioNodes = (): AudioGraphNodes | null => {
   if (!audioCtx) {
     audioCtx = new Ctor();
     const compressor = audioCtx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-14, audioCtx.currentTime);
-    compressor.knee.setValueAtTime(18, audioCtx.currentTime);
-    compressor.ratio.setValueAtTime(4, audioCtx.currentTime);
-    compressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
-    compressor.release.setValueAtTime(0.14, audioCtx.currentTime);
+    compressor.threshold.setValueAtTime(-16, audioCtx.currentTime);
+    compressor.knee.setValueAtTime(24, audioCtx.currentTime);
+    compressor.ratio.setValueAtTime(3.2, audioCtx.currentTime);
+    compressor.attack.setValueAtTime(0.008, audioCtx.currentTime);
+    compressor.release.setValueAtTime(0.18, audioCtx.currentTime);
+
+    // Warm lowpass on the SFX bus rolls off harsh >2.2kHz digital edge so effects stay plush
+    const sfxWarmFilter = audioCtx.createBiquadFilter();
+    sfxWarmFilter.type = 'lowpass';
+    sfxWarmFilter.frequency.setValueAtTime(2200, audioCtx.currentTime);
+    sfxWarmFilter.Q.setValueAtTime(0.55, audioCtx.currentTime);
 
     masterGain = audioCtx.createGain();
-    masterGain.gain.setValueAtTime(0.92, audioCtx.currentTime);
-    masterGain.connect(compressor);
+    masterGain.gain.setValueAtTime(0.72, audioCtx.currentTime);
+    masterGain.connect(sfxWarmFilter);
+    sfxWarmFilter.connect(compressor);
 
-    // Warm music bus with subtle stereo-style room echo for lush acoustic feel
+    // Warm music bus with subtle room echo
     musicBus = audioCtx.createGain();
     musicBus.gain.setValueAtTime(1.0, audioCtx.currentTime);
 
@@ -139,20 +146,20 @@ export const ensureAudioNodes = (): AudioGraphNodes | null => {
     musicGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
 
     const dryGain = audioCtx.createGain();
-    dryGain.gain.setValueAtTime(0.86, audioCtx.currentTime);
+    dryGain.gain.setValueAtTime(0.84, audioCtx.currentTime);
 
     const delay = audioCtx.createDelay(1.0);
     delay.delayTime.setValueAtTime(0.28, audioCtx.currentTime);
 
     const echoFilter = audioCtx.createBiquadFilter();
     echoFilter.type = 'lowpass';
-    echoFilter.frequency.setValueAtTime(1650, audioCtx.currentTime);
+    echoFilter.frequency.setValueAtTime(1350, audioCtx.currentTime);
 
     const feedback = audioCtx.createGain();
-    feedback.gain.setValueAtTime(0.22, audioCtx.currentTime);
+    feedback.gain.setValueAtTime(0.2, audioCtx.currentTime);
 
     const wetGain = audioCtx.createGain();
-    wetGain.gain.setValueAtTime(0.24, audioCtx.currentTime);
+    wetGain.gain.setValueAtTime(0.22, audioCtx.currentTime);
 
     musicBus.connect(dryGain);
     dryGain.connect(musicDuckGain);
@@ -185,29 +192,33 @@ export const ensureAudioNodes = (): AudioGraphNodes | null => {
     : null;
 };
 
+/** Generates warm, pink-tinted velvet noise (avoids harsh white-noise high-frequency hiss). */
 export const getNoiseBuffer = (ctx: AudioContext): AudioBuffer => {
   if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
     return noiseBuffer;
   }
-  const length = Math.floor(ctx.sampleRate * 0.35);
+  const length = Math.floor(ctx.sampleRate * 0.4);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
+  let prev = 0;
   for (let i = 0; i < length; i += 1) {
-    data[i] = Math.random() * 2 - 1;
+    const white = Math.random() * 2 - 1;
+    prev = 0.64 * prev + 0.36 * white;
+    data[i] = prev * 1.45;
   }
   noiseBuffer = buffer;
   return buffer;
 };
 
 /** Smoothly ducks BGM during big game moments (six, capture, home, win). */
-export const duckMusic = (holdSeconds = 0.65, targetLevel = 0.36) => {
+export const duckMusic = (holdSeconds = 0.6, targetLevel = 0.48) => {
   if (!audioCtx || !musicDuckGain || !musicActiveFlag) return;
   const now = audioCtx.currentTime;
   musicDuckGain.gain.cancelScheduledValues(now);
   musicDuckGain.gain.setValueAtTime(Math.max(0.05, musicDuckGain.gain.value), now);
-  musicDuckGain.gain.linearRampToValueAtTime(targetLevel, now + 0.05);
+  musicDuckGain.gain.linearRampToValueAtTime(targetLevel, now + 0.06);
   musicDuckGain.gain.setValueAtTime(targetLevel, now + holdSeconds);
-  musicDuckGain.gain.linearRampToValueAtTime(1.0, now + holdSeconds + 0.45);
+  musicDuckGain.gain.linearRampToValueAtTime(1.0, now + holdSeconds + 0.5);
 };
 
 const getCategoryAudio = (category: SfxCategory): { ctx: AudioContext; out: GainNode } | null => {
@@ -222,7 +233,7 @@ export const tone = (
   freq: number,
   duration: number,
   type: OscillatorType = 'sine',
-  gainPeak = 0.08,
+  gainPeak = 0.05,
   delay = 0,
   endFreq?: number,
 ) => {
@@ -230,23 +241,24 @@ export const tone = (
   if (!audio) return;
   const { ctx, out } = audio;
   const now = ctx.currentTime + delay;
+  const attack = Math.min(0.02, Math.max(0.007, duration * 0.22));
 
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(freq, now);
   if (endFreq !== undefined) {
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + duration);
   }
 
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(gainPeak, now + Math.min(0.012, duration * 0.25));
+  gain.gain.linearRampToValueAtTime(gainPeak, now + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
   osc.connect(gain);
   gain.connect(out);
   osc.start(now);
-  osc.stop(now + duration + 0.02);
+  osc.stop(now + duration + 0.025);
 };
 
 export const noiseBurst = (
@@ -261,6 +273,7 @@ export const noiseBurst = (
   if (!audio) return;
   const { ctx, out } = audio;
   const now = ctx.currentTime + delay;
+  const attack = Math.min(0.01, Math.max(0.005, duration * 0.2));
 
   const src = ctx.createBufferSource();
   src.buffer = getNoiseBuffer(ctx);
@@ -272,14 +285,14 @@ export const noiseBurst = (
 
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.004);
+  gain.gain.linearRampToValueAtTime(gainPeak, now + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
   src.connect(filter);
   filter.connect(gain);
   gain.connect(out);
   src.start(now);
-  src.stop(now + duration + 0.015);
+  src.stop(now + duration + 0.02);
 };
 
 export const sweptNoiseBurst = (
@@ -308,12 +321,12 @@ export const sweptNoiseBurst = (
 
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(gainPeak, now + Math.min(0.045, duration * 0.16));
+  gain.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.055, duration * 0.2));
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
   src.connect(filter);
   filter.connect(gain);
   gain.connect(out);
   src.start(now);
-  src.stop(now + duration + 0.02);
+  src.stop(now + duration + 0.025);
 };

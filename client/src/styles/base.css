@@ -16,15 +16,15 @@
     opacity: 0;
     transform: translateX(0);
   }
-  20% {
+  25% {
     opacity: 1;
-    transform: translateX(-4px);
+    transform: translateX(-3px);
   }
-  48% {
-    transform: translateX(3.5px);
+  55% {
+    transform: translateX(2.5px);
   }
-  74% {
-    transform: translateX(-2px);
+  80% {
+    transform: translateX(-1.2px);
   }
   100% {
     opacity: 1;
@@ -57,7 +57,7 @@
     transform: translateY(0) rotate(0deg);
   }
   50% {
-    transform: translateY(-4px) rotate(-3deg);
+    transform: translateY(-3.5px) rotate(-2.5deg);
   }
 }
 
@@ -65,95 +65,61 @@
 @keyframes dice-ready-pulse {
   0%,
   100% {
-    transform: translateY(0) scale(1);
+    transform: scale(0.96);
+    opacity: 0.5;
   }
   50% {
-    transform: translateY(-2px) scale(1.05);
+    transform: scale(1.08);
+    opacity: 0.72;
   }
 }
 
 /* === animations/keyframes/pawnAura.css === */
+@keyframes pawn-aura-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes pawn-ring-pulse {
   0%,
   100% {
-    transform: scale(0.95);
-    opacity: 0.92;
+    transform: scale(0.96);
+    opacity: 0.88;
   }
   50% {
-    transform: scale(1.1);
-    opacity: 0.5;
+    transform: scale(1.08);
+    opacity: 0.48;
   }
 }
 
 @keyframes pawn-glow-pulse {
   0%,
   100% {
-    transform: scale(0.92);
-    opacity: 0.28;
+    transform: scale(0.94);
+    opacity: 0.24;
   }
   50% {
-    transform: scale(1.14);
-    opacity: 0.12;
+    transform: scale(1.12);
+    opacity: 0.11;
   }
 }
 
 @keyframes pawn-ripple-out {
   0% {
-    transform: scale(0.88);
-    opacity: 0.75;
-  }
-  75% {
-    transform: scale(1.42);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.42);
-    opacity: 0;
-  }
-}
-
-/* === animations/keyframes/pawnHopArc.css === */
-@keyframes pawn-hop-arc {
-  0% {
-    transform: translateY(0) scale(1.12, 0.86);
-  }
-  20% {
-    transform: translateY(-6px) scale(0.89, 1.15);
-  }
-  48% {
-    transform: translateY(-14px) scale(0.96, 1.06);
-  }
-  82% {
-    transform: translateY(0.6px) scale(1.15, 0.84);
-  }
-  93% {
-    transform: translateY(-0.8px) scale(0.98, 1.03);
-  }
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-}
-
-@keyframes pawn-shadow-arc {
-  0% {
-    transform: scale(1.1, 1.06);
-    opacity: 0.95;
-  }
-  20% {
-    transform: scale(0.82, 0.78);
+    transform: scale(0.9);
     opacity: 0.65;
   }
-  48% {
-    transform: scale(0.56, 0.52);
-    opacity: 0.36;
-  }
-  82% {
-    transform: scale(1.14, 1.08);
-    opacity: 1;
+  75% {
+    transform: scale(1.38);
+    opacity: 0;
   }
   100% {
-    transform: scale(1, 1);
-    opacity: 0.9;
+    transform: scale(1.38);
+    opacity: 0;
   }
 }
 
@@ -164,7 +130,7 @@
     transform: translateY(0) scale(1, 1);
   }
   50% {
-    transform: translateY(-2.4px) scale(1.015, 1.03);
+    transform: translateY(-1.8px) scale(1.01, 1.02);
   }
 }
 
@@ -172,7 +138,7 @@
 @keyframes stage-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -187,7 +153,7 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.6;
+    opacity: 0.65;
   }
 }
 
@@ -198,7 +164,7 @@
     opacity: 0.42;
   }
   50% {
-    opacity: 0.95;
+    opacity: 0.9;
   }
 }
 
@@ -256,6 +222,32 @@
   --scrollbar-thumb-light: #6b6b76;
   --scrollbar-thumb-dark: #586280;
 
+  /* Snakes & Ladders board light / dark tokens */
+  --snl-tile-a-light: #fffbeb;
+  --snl-tile-a-dark: #202330;
+  --snl-tile-b-light: #fef3c7;
+  --snl-tile-b-dark: #262938;
+  --snl-tile-c-light: #ecfdf5;
+  --snl-tile-c-dark: #1d2828;
+  --snl-tile-d-light: #eff6ff;
+  --snl-tile-d-dark: #1d2534;
+  --snl-tile-e-light: #fdf2f8;
+  --snl-tile-e-dark: #282130;
+  --snl-tile-ladder-light: #dcfce7;
+  --snl-tile-ladder-dark: #1a3326;
+  --snl-tile-snake-light: #fee2e2;
+  --snl-tile-snake-dark: #381e22;
+  --snl-grid-stroke-light: rgba(17, 17, 20, 0.15);
+  --snl-grid-stroke-dark: rgba(255, 255, 255, 0.12);
+  --snl-num-color-light: rgba(17, 17, 20, 0.65);
+  --snl-num-color-dark: rgba(241, 245, 249, 0.76);
+  --snl-snake-text-light: #991b1b;
+  --snl-snake-text-dark: #fca5a5;
+  --snl-ladder-text-light: #166534;
+  --snl-ladder-text-dark: #86efac;
+  --snl-bar-bg-light: rgba(17, 17, 20, 0.14);
+  --snl-bar-bg-dark: rgba(255, 255, 255, 0.16);
+
   /* Default (light) fallback tokens for browsers without light-dark() */
   --bg-canvas: var(--bg-canvas-light);
   --bg-dots: var(--bg-dots-light);
@@ -283,6 +275,18 @@
   --pawn-ring-stroke: var(--pawn-ring-stroke-light);
   --scrollbar-track: var(--scrollbar-track-light);
   --scrollbar-thumb: var(--scrollbar-thumb-light);
+  --snl-tile-a: var(--snl-tile-a-light);
+  --snl-tile-b: var(--snl-tile-b-light);
+  --snl-tile-c: var(--snl-tile-c-light);
+  --snl-tile-d: var(--snl-tile-d-light);
+  --snl-tile-e: var(--snl-tile-e-light);
+  --snl-tile-ladder: var(--snl-tile-ladder-light);
+  --snl-tile-snake: var(--snl-tile-snake-light);
+  --snl-grid-stroke: var(--snl-grid-stroke-light);
+  --snl-num-color: var(--snl-num-color-light);
+  --snl-snake-text: var(--snl-snake-text-light);
+  --snl-ladder-text: var(--snl-ladder-text-light);
+  --snl-bar-bg: var(--snl-bar-bg-light);
 
   /* Fallback for browsers without light-dark() when OS prefers dark */
   @media (prefers-color-scheme: dark) {
@@ -311,6 +315,18 @@
     --pawn-ring-stroke: var(--pawn-ring-stroke-dark);
     --scrollbar-track: var(--scrollbar-track-dark);
     --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    --snl-tile-a: var(--snl-tile-a-dark);
+    --snl-tile-b: var(--snl-tile-b-dark);
+    --snl-tile-c: var(--snl-tile-c-dark);
+    --snl-tile-d: var(--snl-tile-d-dark);
+    --snl-tile-e: var(--snl-tile-e-dark);
+    --snl-tile-ladder: var(--snl-tile-ladder-dark);
+    --snl-tile-snake: var(--snl-tile-snake-dark);
+    --snl-grid-stroke: var(--snl-grid-stroke-dark);
+    --snl-num-color: var(--snl-num-color-dark);
+    --snl-snake-text: var(--snl-snake-text-dark);
+    --snl-ladder-text: var(--snl-ladder-text-dark);
+    --snl-bar-bg: var(--snl-bar-bg-dark);
   }
 
   /* Modern automatic light-dark() tokens following computed color-scheme */
@@ -340,6 +356,18 @@
     --pawn-ring-stroke: light-dark(var(--pawn-ring-stroke-light), var(--pawn-ring-stroke-dark));
     --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
     --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    --snl-tile-a: light-dark(var(--snl-tile-a-light), var(--snl-tile-a-dark));
+    --snl-tile-b: light-dark(var(--snl-tile-b-light), var(--snl-tile-b-dark));
+    --snl-tile-c: light-dark(var(--snl-tile-c-light), var(--snl-tile-c-dark));
+    --snl-tile-d: light-dark(var(--snl-tile-d-light), var(--snl-tile-d-dark));
+    --snl-tile-e: light-dark(var(--snl-tile-e-light), var(--snl-tile-e-dark));
+    --snl-tile-ladder: light-dark(var(--snl-tile-ladder-light), var(--snl-tile-ladder-dark));
+    --snl-tile-snake: light-dark(var(--snl-tile-snake-light), var(--snl-tile-snake-dark));
+    --snl-grid-stroke: light-dark(var(--snl-grid-stroke-light), var(--snl-grid-stroke-dark));
+    --snl-num-color: light-dark(var(--snl-num-color-light), var(--snl-num-color-dark));
+    --snl-snake-text: light-dark(var(--snl-snake-text-light), var(--snl-snake-text-dark));
+    --snl-ladder-text: light-dark(var(--snl-ladder-text-light), var(--snl-ladder-text-dark));
+    --snl-bar-bg: light-dark(var(--snl-bar-bg-light), var(--snl-bar-bg-dark));
   }
 
   /* Default to light theme; mirror <meta name="color-scheme"> overrides for dark / auto */
@@ -374,10 +402,10 @@
   );
   --die-size: 40px;
   --die-half: 20px;
-  /* Restrained, damped motion curves (zero overshoot on standard controls) */
+  /* Fluid, cushioned motion curves (smooth ease-in-out, zero overshoot/jitter) */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-press: cubic-bezier(0.2, 0, 0, 1);
-  --ease-in-out-smooth: cubic-bezier(0.32, 0.08, 0.24, 1);
+  --ease-press: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-in-out-smooth: cubic-bezier(0.42, 0, 0.22, 1);
 }
 
 @media (pointer: coarse) {
@@ -413,6 +441,7 @@ body {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 h1,
@@ -493,20 +522,27 @@ input:focus-visible,
 }
 
 .topbar-title {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--ink-on-accent);
   background: var(--sun);
   border: 1.5px solid var(--border-ink);
   box-shadow: var(--shadow-sm);
-  padding: 0.25rem 0.7rem;
+  padding: 0.25rem 0.68rem;
   border-radius: 999px;
   text-transform: uppercase;
 }
 
 .top-pill-btn {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -521,16 +557,28 @@ input:focus-visible,
   letter-spacing: 0.02em;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease;
+  transition:
+    transform 0.14s var(--ease-press),
+    box-shadow 0.14s var(--ease-press),
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
-.top-pill-btn:hover {
-  background: var(--surface-tint);
+@media (hover: hover) and (pointer: fine) {
+  .top-pill-btn:hover:not(:disabled) {
+    background: var(--surface-tint);
+  }
+
+  .top-pill-btn.room-pill-code:hover:not(:disabled) {
+    background: #d4ff33;
+  }
 }
 
-.top-pill-btn:active {
-  transform: translate(1.5px, 1.5px);
-  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+@media (prefers-reduced-motion: no-preference) {
+  .top-pill-btn:active:not(:disabled) {
+    transform: translate(1.2px, 1.2px);
+    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+  }
 }
 
 .top-pill-muted {
@@ -539,14 +587,20 @@ input:focus-visible,
 }
 
 .room-pill-code {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: 'JetBrains Mono', monospace;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   background: var(--lime);
   color: var(--ink-on-accent);
   font-weight: 800;
 }
 
 .icon-pill-btn {
+  flex-shrink: 0;
   display: inline-grid;
   place-items: center;
   min-inline-size: var(--target-size);
@@ -557,15 +611,23 @@ input:focus-visible,
   color: var(--ink);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease, background-color 0.14s ease, color 0.14s ease;
+  transition:
+    transform 0.14s var(--ease-press),
+    box-shadow 0.14s var(--ease-press),
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
-.icon-pill-btn:hover {
-  background: var(--lime);
-  color: var(--ink-on-accent);
+@media (hover: hover) and (pointer: fine) {
+  .icon-pill-btn:hover:not(:disabled) {
+    background: var(--lime);
+    color: var(--ink-on-accent);
+  }
 }
 
-.icon-pill-btn:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+@media (prefers-reduced-motion: no-preference) {
+  .icon-pill-btn:active:not(:disabled) {
+    transform: translate(1.5px, 1.5px);
+    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+  }
 }

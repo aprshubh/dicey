@@ -42,6 +42,7 @@ const applyMetaToDocument = (pref: ThemePreference) => {
   csMeta.content = schemeValue;
 
   const resolved = resolveTheme(pref);
+  document.documentElement.dataset.theme = resolved;
   const tcMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (tcMeta) {
     tcMeta.content = resolved === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;

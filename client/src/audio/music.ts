@@ -15,9 +15,9 @@ interface MusicTrackDef {
   melody: ReadonlyArray<number | null>;
 }
 
-// Unified ambient background music track (Ludo-style festive groove, D major, ~102 BPM)
+// Warm ambient background music track (mellow D-major acoustic groove, ~98 BPM)
 const ROYAL_TRACK: MusicTrackDef = {
-  stepSec: 0.294,
+  stepSec: 0.306,
   totalSteps: 32,
   chords: [
     [293.66, 369.99, 440.0], // D
@@ -57,11 +57,11 @@ const playMusicBass = (
   sub.frequency.setValueAtTime(freq, time);
 
   filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(340, time);
-  filter.frequency.exponentialRampToValueAtTime(160, time + dur);
+  filter.frequency.setValueAtTime(300, time);
+  filter.frequency.exponentialRampToValueAtTime(150, time + dur);
 
   gain.gain.setValueAtTime(0.0001, time);
-  gain.gain.linearRampToValueAtTime(0.048, time + 0.018);
+  gain.gain.linearRampToValueAtTime(0.04, time + 0.022);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
 
   osc.connect(filter);
@@ -84,18 +84,18 @@ const playMusicChord = (
 ) => {
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(980, time);
+  filter.frequency.setValueAtTime(820, time);
   filter.connect(dest);
 
   chord.forEach((freq) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    osc.type = 'triangle';
+    osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, time);
 
     gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(0.016, time + 0.24);
+    gain.gain.linearRampToValueAtTime(0.014, time + 0.28);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
 
     osc.connect(gain);
@@ -107,42 +107,29 @@ const playMusicChord = (
 
 const playMusicLead = (ctx: AudioContext, dest: AudioNode, freq: number, time: number) => {
   const osc = ctx.createOscillator();
-  const harmonic = ctx.createOscillator();
   const filter = ctx.createBiquadFilter();
   const gain = ctx.createGain();
-  const harmGain = ctx.createGain();
 
   filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(2200, time);
-  filter.frequency.exponentialRampToValueAtTime(750, time + 0.36);
+  filter.frequency.setValueAtTime(1400, time);
+  filter.frequency.exponentialRampToValueAtTime(560, time + 0.38);
 
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(freq, time);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq * 0.5, time);
 
-  harmonic.type = 'sine';
-  harmonic.frequency.setValueAtTime(freq * 2, time);
-
-  const decay = 0.44;
-  const peak = 0.032;
+  const decay = 0.46;
+  const peak = 0.026;
 
   gain.gain.setValueAtTime(0.0001, time);
-  gain.gain.linearRampToValueAtTime(peak, time + 0.012);
+  gain.gain.linearRampToValueAtTime(peak, time + 0.018);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + decay);
 
-  harmGain.gain.setValueAtTime(0.0001, time);
-  harmGain.gain.linearRampToValueAtTime(peak * 0.34, time + 0.006);
-  harmGain.gain.exponentialRampToValueAtTime(0.0001, time + decay * 0.42);
-
   osc.connect(filter);
-  harmonic.connect(harmGain);
-  harmGain.connect(filter);
   filter.connect(gain);
   gain.connect(dest);
 
   osc.start(time);
-  harmonic.start(time);
   osc.stop(time + decay + 0.05);
-  harmonic.stop(time + decay * 0.45 + 0.03);
 };
 
 const playMusicPercussion = (
@@ -160,7 +147,7 @@ const playMusicPercussion = (
     filter.Q.setValueAtTime(q, time);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.exponentialRampToValueAtTime(peak, time + 0.003);
+    g.gain.linearRampToValueAtTime(peak, time + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
     src.connect(filter);
     filter.connect(g);
@@ -176,7 +163,7 @@ const playMusicPercussion = (
     osc.frequency.setValueAtTime(startFreq, time);
     osc.frequency.exponentialRampToValueAtTime(Math.max(32, endFreq), time + dur);
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(peak, time + 0.006);
+    g.gain.linearRampToValueAtTime(peak, time + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
     osc.connect(g);
     g.connect(dest);
@@ -184,19 +171,18 @@ const playMusicPercussion = (
     osc.stop(time + dur + 0.02);
   };
 
-  // Gentle tabla-inspired groove: warm bayan on 0 & 4, crisp dayan tap on 2 & 6, soft shaker on odds
   if (stepInBar === 0 || stepInBar === 4) {
-    playDrum(155, 84, 0.14, 0.048);
+    playDrum(142, 78, 0.14, 0.036);
   }
   if (stepInBar === 2 || stepInBar === 6) {
-    playDrum(330, 255, 0.065, 0.026);
+    playDrum(280, 215, 0.065, 0.018);
   }
   if (stepInBar % 2 === 1) {
-    playNoise(0.032, 5200, 1.8, 0.012);
+    playNoise(0.03, 2200, 1.3, 0.005);
   }
 };
 
-const MUSIC_TARGET_GAIN = 0.62;
+const MUSIC_TARGET_GAIN = 0.38;
 const LOOKAHEAD_SEC = 0.16;
 const SCHEDULER_INTERVAL_MS = 55;
 
@@ -263,7 +249,7 @@ const startBackgroundMusicLoop = () => {
   const now = ctx.currentTime;
   musicOut.gain.cancelScheduledValues(now);
   musicOut.gain.setValueAtTime(Math.max(0.0001, musicOut.gain.value), now);
-  musicOut.gain.linearRampToValueAtTime(MUSIC_TARGET_GAIN, now + 0.25);
+  musicOut.gain.linearRampToValueAtTime(MUSIC_TARGET_GAIN, now + 0.35);
 
   if (musicActive) {
     pumpMusicScheduler();
@@ -288,7 +274,7 @@ const stopBackgroundMusicLoop = () => {
     const now = existing.ctx.currentTime;
     existing.musicGain.gain.cancelScheduledValues(now);
     existing.musicGain.gain.setValueAtTime(Math.max(0.0001, existing.musicGain.gain.value), now);
-    existing.musicGain.gain.linearRampToValueAtTime(0.0001, now + 0.16);
+    existing.musicGain.gain.linearRampToValueAtTime(0.0001, now + 0.22);
   }
 };
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DICE_SETTLE_MS } from '../animations/index.js';
 import {
   chooseBotMove,
   createOfflineGame,
@@ -152,17 +153,22 @@ export function useOfflineGame({
     (tokenId: string) => {
       const current = offlineGameRef.current;
       if (!current || current.phase !== 'awaiting_move') return;
+      const prevToken = current.players.flatMap((p) => p.tokens).find((t) => t.id === tokenId);
+      const stepCount = prevToken ? (prevToken.progress < 0 ? 1 : current.diceValue ?? 1) : 1;
+      const moveDurationMs = stepCount === 1 ? 260 : stepCount * 212;
+
       const outcome = moveOfflineToken(current, tokenId);
+      if (outcome.state === current) return;
       offlineGameRef.current = outcome.state;
       setOfflineGame(outcome.state);
       if (outcome.winner) {
-        window.setTimeout(() => soundFx.win(), 520);
+        window.setTimeout(() => soundFx.win(), moveDurationMs + 120);
       } else if (outcome.finishedToken) {
         flashBanner('HOME! BONUS ROLL');
       } else if (outcome.captured) {
         flashBanner('CAPTURED! BONUS ROLL');
       } else if (outcome.landedSafe) {
-        window.setTimeout(() => soundFx.safe(), 260);
+        window.setTimeout(() => soundFx.safe(), Math.max(180, moveDurationMs - 30));
       } else if (outcome.extraTurn) {
         flashBanner('ROLLED 6! BONUS ROLL');
       }
@@ -207,7 +213,7 @@ export function useOfflineGame({
         }
 
         setOfflineGame(snlResult.state);
-      }, 1300);
+      }, DICE_SETTLE_MS);
       return;
     }
 
@@ -241,7 +247,7 @@ export function useOfflineGame({
       }
 
       setOfflineGame(result.state);
-    }, 1300);
+    }, DICE_SETTLE_MS);
   }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner]);
 
   // Offline Bot turn & Human single-move auto-play
@@ -254,13 +260,13 @@ export function useOfflineGame({
 
     if (current.isBot) {
       if (offlineGame.phase === 'awaiting_roll') {
-        const tid = window.setTimeout(() => triggerOfflineRoll(), 850);
+        const tid = window.setTimeout(() => triggerOfflineRoll(), 520);
         return () => window.clearTimeout(tid);
       }
       if (offlineGame.phase === 'awaiting_move') {
         const chosen = chooseBotMove(offlineGame);
         if (chosen) {
-          const tid = window.setTimeout(() => executeOfflineMove(chosen), 750);
+          const tid = window.setTimeout(() => executeOfflineMove(chosen), 420);
           return () => window.clearTimeout(tid);
         }
       }
@@ -274,7 +280,7 @@ export function useOfflineGame({
       const legalTokens = (controllable?.tokens ?? []).filter((t) => legalIds.includes(t.id));
       const allInYard = legalTokens.length > 0 && legalTokens.every((t) => t.progress === -1);
       if (legalIds.length === 1 || allInYard) {
-        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 600);
+        const tid = window.setTimeout(() => executeOfflineMove(legalIds[0]), 280);
         return () => window.clearTimeout(tid);
       }
     }

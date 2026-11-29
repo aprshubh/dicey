@@ -10,7 +10,7 @@ import { squareToGrid } from './snl.coordinates.js';
 /**
  * 10x10 zig-zag Snakes & Ladders board grid (600x600 viewBox).
  * Uses warm classic board tones with subtle highlights for Start (1), Finish (100),
- * ladder bases, and snake heads.
+ * ladder bases, and snake heads in both light and dark themes.
  */
 const TILE_PALETTE = [
   'var(--snl-tile-a, #fffbeb)',
@@ -70,9 +70,9 @@ export const SnlGrid: React.FC = () => {
                   : isStart
                     ? '#14532d'
                     : isSnakeHead
-                      ? '#991b1b'
+                      ? 'var(--snl-snake-text, #991b1b)'
                       : isLadderBase
-                        ? '#166534'
+                        ? 'var(--snl-ladder-text, #166534)'
                         : 'var(--snl-num-color, rgba(17, 17, 20, 0.65))'
               }
             >

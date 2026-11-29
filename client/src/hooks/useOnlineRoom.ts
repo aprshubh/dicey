@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DICE_SETTLE_MS } from '../animations/index.js';
 import { realtimeClient } from '../api/realtime.js';
 import { getServerNowMs, roomsApi, type CreateRoomOptions } from '../api/rooms.js';
-import { getControllablePlayer, getLegalTokenIdsForGame } from '../engine/offlineLudo.js';
+import {
+  getControllablePlayer,
+  getLegalTokenIdsForGame,
+  moveOfflineToken,
+} from '../engine/offlineLudo.js';
 import type {
   IUser,
   PlayerColor,
@@ -138,7 +143,6 @@ export function useOnlineRoom({
           wasReconnectingRef.current = true;
         } else if (event.connectionStatus === 'connected' && wasReconnectingRef.current) {
           wasReconnectingRef.current = false;
-          // Recover any missed state after a transient disconnect
           void roomsApi
             .getRoom(subscribedRoomId)
             .then((fresh) => {
@@ -157,7 +161,7 @@ export function useOnlineRoom({
       }
 
       if (event.room?.id === subscribedRoomId) {
-        // Don't spoil/interrupt our own 600ms dice tumble with an early WS broadcast
+        // Don't spoil/interrupt our own dice tumble with an early WS broadcast
         if (isRollingRef.current) {
           const buffered = pendingWsRoomRef.current;
           if (!buffered || event.room.revision >= buffered.revision) {
@@ -200,7 +204,6 @@ export function useOnlineRoom({
     if (opponentRollTimerRef.current !== null) {
       window.clearTimeout(opponentRollTimerRef.current);
     }
-    // Set target face immediately so opponent's 3D cube spins directly onto their rolled value
     setLastDiceByColor((prev) => ({ ...prev, [roll.color]: roll.value }));
     setOpponentRollingColor(roll.color);
     soundFx.diceRoll();
@@ -208,7 +211,7 @@ export function useOnlineRoom({
       opponentRollTimerRef.current = null;
       setOpponentRollingColor(null);
       if (roll.value === 6) soundFx.six();
-    }, 1300);
+    }, DICE_SETTLE_MS);
   }, [screen, room?.game?.lastRoll, user, setLastDiceByColor]);
 
   // Online turn countdown (clock-skew-corrected via serverTime — M8)
@@ -340,9 +343,7 @@ export function useOnlineRoom({
     setOnlineBusy(true);
     soundFx.diceRoll();
     try {
-      // Feed the rolled value to the 3D die as soon as the server responds,
-      // while letting the roll deceleration finish cleanly (~1300ms total)
-      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 1300));
+      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, DICE_SETTLE_MS));
       const updated = await roomsApi.rollDice(targetRoomId, currentRoom.revision);
       if (activeRoomIdRef.current !== targetRoomId) return;
       const rolled = updated.game?.lastRoll?.value ?? updated.game?.diceValue ?? null;
@@ -431,11 +432,40 @@ export function useOnlineRoom({
       const currentRoom = roomRef.current;
       if (!currentRoom?.game || onlineBusy) return;
       const targetRoomId = currentRoom.id;
+      const baseRevision = currentRoom.revision;
       const activeBefore = currentRoom.game.players[currentRoom.game.currentPlayerIndex];
       const rolledBefore = currentRoom.game.diceValue;
       setOnlineBusy(true);
+
+      // Optimistic 0ms token glide so online taps respond instantly without waiting on HTTP RTT
+      if (currentRoom.game.gameType !== 'snakes_and_ladders') {
+        const prevToken = currentRoom.game.players
+          .flatMap((p) => p.tokens)
+          .find((t) => t.id === tokenId);
+        const stepCount = prevToken ? (prevToken.progress < 0 ? 1 : rolledBefore ?? 1) : 1;
+        const moveDurationMs = stepCount === 1 ? 260 : stepCount * 212;
+        const optimistic = moveOfflineToken(currentRoom.game, tokenId);
+        if (optimistic.state !== currentRoom.game) {
+          if (optimistic.landedSafe && !optimistic.winner) {
+            window.setTimeout(() => soundFx.safe(), Math.max(180, moveDurationMs - 30));
+          }
+          setRoom((prev) => {
+            if (!prev || prev.id !== targetRoomId || prev.revision !== baseRevision) return prev;
+            return {
+              ...prev,
+              game: {
+                ...optimistic.state,
+                revision: prev.game?.revision ?? baseRevision,
+                turnExpiresAt: prev.game?.turnExpiresAt ?? null,
+                lastRoll: prev.game?.lastRoll,
+              },
+            };
+          });
+        }
+      }
+
       try {
-        const updated = await roomsApi.moveToken(targetRoomId, tokenId, currentRoom.revision);
+        const updated = await roomsApi.moveToken(targetRoomId, tokenId, baseRevision);
         if (activeRoomIdRef.current !== targetRoomId) return;
         if (updated.game && activeBefore && updated.game.phase !== 'finished') {
           const activeAfter = updated.game.players[updated.game.currentPlayerIndex];
@@ -491,7 +521,7 @@ export function useOnlineRoom({
       const tid = window.setTimeout(() => {
         autoMovedRevisionRef.current = targetRevision;
         void handleOnlineMove(targetTokenId);
-      }, 600);
+      }, 280);
       return () => window.clearTimeout(tid);
     }
   }, [

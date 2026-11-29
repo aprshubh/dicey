@@ -1,8 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { easeInOutCubic, hermiteStep } from '../../animations/index.js';
 import { soundFx } from '../../audio/index.js';
 import { OFFLINE_TRACK_LENGTH } from '../../engine/offlineLudo.js';
 import type { GameState, PlayerColor } from '../../types.js';
-import { PawnDefs, PieceLayer, type TokenRenderEntry } from '../piece/index.js';
+import {
+  PawnDefs,
+  PieceLayer,
+  getPieceScale,
+  type PieceDomNodes,
+  type TokenRenderEntry,
+} from '../piece/index.js';
 import { BoardGrid } from './BoardGrid.js';
 import {
   BOARD_PERSPECTIVE,
@@ -12,9 +19,6 @@ import {
 import { getBoardCoords, legalMovesForOnline } from './board.coordinates.js';
 
 export { BOARD_PERSPECTIVE, legalMovesForOnline };
-
-const easeInOutQuad = (t: number): number =>
-  t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
 const samplePolyline = (
   points: Array<[number, number]>,
@@ -40,6 +44,64 @@ const samplePolyline = (
   const p0 = points[lo];
   const p1 = points[lo + 1];
   return [p0[0] + (p1[0] - p0[0]) * localT, p0[1] + (p1[1] - p0[1]) * localT];
+};
+
+interface TokenPose {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+const computePosesForProgressMap = (
+  game: GameState,
+  progressMap: Record<string, number>,
+  trackLength: number,
+  finishProgress: number,
+  rotation: number,
+): Map<string, TokenPose> => {
+  const rawItems = game.players.flatMap((player) =>
+    player.tokens.map((token, tokenIndex) => {
+      const prog = progressMap[token.id] ?? token.progress;
+      const [row, col] = getBoardCoords(player.color, prog, tokenIndex, trackLength);
+      const cellKey =
+        prog < 0
+          ? `yard-${player.color}-${tokenIndex}`
+          : prog >= finishProgress
+            ? `finish-${player.color}`
+            : `cell-${row}-${col}`;
+      return { player, token, prog, tokenIndex, row, col, cellKey };
+    }),
+  );
+
+  const byCell = new Map<string, typeof rawItems>();
+  for (const item of rawItems) {
+    const list = byCell.get(item.cellKey) ?? [];
+    list.push(item);
+    byCell.set(item.cellKey, list);
+  }
+
+  const poses = new Map<string, TokenPose>();
+  for (const group of byCell.values()) {
+    group.forEach((entry, idxInGroup) => {
+      const isYard = entry.prog < 0;
+      const isFinished = entry.prog >= finishProgress;
+      const offset =
+        isYard || isFinished
+          ? ([0, 0] as [number, number])
+          : getClusterOffset(idxInGroup, group.length, rotation);
+      const finishPixelPos = isFinished
+        ? getFinishSlotPixelCoords(entry.player.color, idxInGroup, group.length)
+        : undefined;
+      const baseX = finishPixelPos ? finishPixelPos[0] : isYard ? entry.col * 40 : entry.col * 40 + 20;
+      const baseY = finishPixelPos ? finishPixelPos[1] : isYard ? entry.row * 40 : entry.row * 40 + 20;
+      poses.set(entry.token.id, {
+        x: baseX + offset[0],
+        y: baseY + offset[1],
+        scale: getPieceScale(isYard, isFinished, group.length, false),
+      });
+    });
+  }
+  return poses;
 };
 
 export interface LudoBoardProps {
@@ -72,43 +134,87 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     }
     return init;
   });
-  const [hoppingTokenId, setHoppingTokenId] = useState<string | null>(null);
-  const [hoppingStep, setHoppingStep] = useState<number>(0);
-  const [capturedTokenIds, setCapturedTokenIds] = useState<Set<string>>(() => new Set());
-  const [captureGlidePos, setCaptureGlidePos] = useState<Record<string, [number, number]>>({});
+  const [movingTokenIds, setMovingTokenIds] = useState<Set<string>>(() => new Set());
+
   const visualRef = useRef<Record<string, number>>(visualProgress);
   const gameRef = useRef<GameState>(game);
   const gameIdRef = useRef<string>(game.id);
+  const rotationRef = useRef<number>(rotation);
+  const pieceNodesRef = useRef<Map<string, PieceDomNodes>>(new Map());
+  const lastSettledPoseRef = useRef<Map<string, TokenPose>>(new Map());
+  const rafIdRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
-  const rafIdsRef = useRef<number[]>([]);
 
   gameRef.current = game;
+  rotationRef.current = rotation;
+
+  const handleRegisterNodes = useCallback((tokenId: string, nodes: PieceDomNodes | null) => {
+    if (nodes) {
+      pieceNodesRef.current.set(tokenId, nodes);
+    } else {
+      pieceNodesRef.current.delete(tokenId);
+    }
+  }, []);
 
   const positionsKey = useMemo(
     () =>
       `${game.id}|${game.players
-        .map((p) => `${p.id}:${p.tokens.map((t) => t.progress).join(',')}`)
+        .map((p) => `${p.id}:${p.finishRank ?? ''}:${p.tokens.map((t) => t.progress).join(',')}`)
         .join('|')}`,
     [game.id, game.players],
   );
+
+  // Synchronously detect tokens about to animate on Frame 0 so painter's order and CSS classes
+  // never flicker or re-sort mid-flight.
+  const effectiveMovingIds = useMemo<ReadonlySet<string>>(() => {
+    const set = new Set(movingTokenIds);
+    if (gameIdRef.current === game.id) {
+      for (const p of game.players) {
+        if (p.finishRank === 99) continue;
+        for (const t of p.tokens) {
+          const cur = visualProgress[t.id];
+          if (cur !== undefined && cur !== t.progress) {
+            set.add(t.id);
+          }
+        }
+      }
+    }
+    return set;
+  }, [movingTokenIds, game.id, game.players, visualProgress]);
 
   useEffect(() => {
     visualRef.current = visualProgress;
   }, [visualProgress]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const currentGame = gameRef.current;
+    const activeRot = rotationRef.current;
     let cancelled = false;
-    const clearTimers = () => {
+
+    const resetNodeOverrides = (ids?: Iterable<string>) => {
+      const targets = ids ?? pieceNodesRef.current.keys();
+      for (const id of targets) {
+        const nodes = pieceNodesRef.current.get(id);
+        if (!nodes) continue;
+        nodes.bodyEl.style.transform = '';
+        nodes.shadowEl.style.transform = '';
+        nodes.shadowEl.style.opacity = '';
+      }
+    };
+
+    const clearAnimations = () => {
       cancelled = true;
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
       timersRef.current.forEach((id) => window.clearTimeout(id));
       timersRef.current = [];
-      rafIdsRef.current.forEach((id) => cancelAnimationFrame(id));
-      rafIdsRef.current = [];
     };
 
     if (gameIdRef.current !== currentGame.id) {
-      clearTimers();
+      clearAnimations();
+      resetNodeOverrides();
       gameIdRef.current = currentGame.id;
       const fresh: Record<string, number> = {};
       for (const p of currentGame.players) {
@@ -116,14 +222,18 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       }
       visualRef.current = fresh;
       setVisualProgress(fresh);
-      setHoppingTokenId(null);
-      setCapturedTokenIds(new Set());
-      setCaptureGlidePos({});
+      setMovingTokenIds(new Set());
       onAnimatingChange?.(false);
       return;
     }
 
-    const advances: Array<{ id: string; from: number; to: number }> = [];
+    const advances: Array<{
+      id: string;
+      color: PlayerColor;
+      tokenIndex: number;
+      from: number;
+      to: number;
+    }> = [];
     const captures: Array<{
       id: string;
       color: PlayerColor;
@@ -131,8 +241,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       from: number;
       to: number;
     }> = [];
-    const forfeitedSnaps: Record<string, number> = {};
-    let hasForfeitedSnaps = false;
+    const immediateSnaps: Record<string, number> = {};
+    let hasImmediateSnaps = false;
 
     for (const p of currentGame.players) {
       const isForfeited = p.finishRank === 99;
@@ -140,151 +250,349 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         const cur = visualRef.current[t.id];
         if (cur === undefined) {
           visualRef.current[t.id] = t.progress;
+          immediateSnaps[t.id] = t.progress;
+          hasImmediateSnaps = true;
           return;
         }
         if (isForfeited && t.progress !== cur) {
-          forfeitedSnaps[t.id] = t.progress;
+          immediateSnaps[t.id] = t.progress;
           visualRef.current[t.id] = t.progress;
-          hasForfeitedSnaps = true;
+          hasImmediateSnaps = true;
           return;
         }
         if (t.progress > cur) {
-          advances.push({ id: t.id, from: cur, to: t.progress });
+          advances.push({ id: t.id, color: p.color, tokenIndex, from: cur, to: t.progress });
         } else if (t.progress < cur) {
-          captures.push({
-            id: t.id,
-            color: p.color,
-            tokenIndex,
-            from: cur,
-            to: t.progress,
-          });
+          captures.push({ id: t.id, color: p.color, tokenIndex, from: cur, to: t.progress });
         }
       });
     }
 
-    if (hasForfeitedSnaps) {
-      setVisualProgress((prev) => ({ ...prev, ...forfeitedSnaps }));
+    if (hasImmediateSnaps) {
+      setVisualProgress((prev) => ({ ...prev, ...immediateSnaps }));
     }
 
     if (advances.length === 0 && captures.length === 0) {
-      setHoppingTokenId(null);
+      setMovingTokenIds((prev) => (prev.size === 0 ? prev : new Set()));
       onAnimatingChange?.(false);
       return;
     }
 
-    clearTimers();
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    const finalProgressMap: Record<string, number> = {};
+    for (const p of currentGame.players) {
+      for (const t of p.tokens) finalProgressMap[t.id] = t.progress;
+    }
+
+    if (prefersReducedMotion) {
+      clearAnimations();
+      cancelled = false;
+      onAnimatingChange?.(true);
+      if (advances.some((a) => a.to >= finishProgress)) {
+        soundFx.home();
+      } else if (advances.length > 0) {
+        soundFx.step(0);
+      }
+      if (captures.length > 0) {
+        soundFx.capture(0.45);
+      }
+      visualRef.current = finalProgressMap;
+      setVisualProgress(finalProgressMap);
+      setMovingTokenIds(new Set());
+      const tid = window.setTimeout(() => {
+        if (!cancelled) onAnimatingChange?.(false);
+      }, 180);
+      timersRef.current.push(tid);
+      return () => clearAnimations();
+    }
+
+    clearAnimations();
     cancelled = false;
+
+    const currentPoses = computePosesForProgressMap(
+      currentGame,
+      visualRef.current,
+      trackLength,
+      finishProgress,
+      activeRot,
+    );
+    const targetPoses = computePosesForProgressMap(
+      currentGame,
+      finalProgressMap,
+      trackLength,
+      finishProgress,
+      activeRot,
+    );
+
+    const activeIds = new Set<string>([
+      ...advances.map((a) => a.id),
+      ...captures.map((c) => c.id),
+    ]);
+    setMovingTokenIds(activeIds);
     onAnimatingChange?.(true);
 
-    let totalDuration = 0;
+    // Update stationary neighbors immediately if an advancing piece leaves their cluster
+    if (advances.length > 0) {
+      const postAdvanceMap: Record<string, number> = { ...visualRef.current };
+      for (const adv of advances) postAdvanceMap[adv.id] = adv.to;
+      // Keep visualProgress of non-moving pawns unchanged; moving pawns stay anchored until settle
+    }
 
-    for (const adv of advances) {
+    const advancePlans = advances.map((adv) => {
+      const isYardDeploy = adv.from === -1;
       const steps: number[] = [];
-      if (adv.from === -1) {
+      if (isYardDeploy) {
         steps.push(0);
       } else {
         for (let s = adv.from + 1; s <= adv.to; s += 1) {
           steps.push(s);
         }
       }
+      const stepCount = steps.length;
+      const startPose =
+        lastSettledPoseRef.current.get(adv.id) ??
+        currentPoses.get(adv.id) ?? {
+          x: 0,
+          y: 0,
+          scale: getPieceScale(isYardDeploy, false, 1, false),
+        };
+      const endPose =
+        targetPoses.get(adv.id) ?? {
+          x: startPose.x,
+          y: startPose.y,
+          scale: getPieceScale(false, adv.to >= finishProgress, 1, false),
+        };
 
-      const STEP_MS = 340;
-      steps.forEach((stepProgress, idx) => {
-        const delay = idx * STEP_MS;
-        const tid = window.setTimeout(() => {
-          if (cancelled) return;
-          setHoppingTokenId(adv.id);
-          setHoppingStep((n) => n + 1);
-          if (stepProgress >= finishProgress) {
+      const waypoints: Array<[number, number]> = [[startPose.x, startPose.y]];
+      for (let i = 0; i < stepCount - 1; i += 1) {
+        const [r, c] = getBoardCoords(adv.color, steps[i], adv.tokenIndex, trackLength);
+        waypoints.push([c * 40 + 20, r * 40 + 20]);
+      }
+      waypoints.push([endPose.x, endPose.y]);
+
+      const durationMs = isYardDeploy ? 300 : stepCount === 1 ? 240 : stepCount * 212;
+
+      // Anchor t=0 pose before browser paint so zero snap occurs on touch
+      const nodes = pieceNodesRef.current.get(adv.id);
+      if (nodes) {
+        nodes.groupEl.style.transform = `translate(${startPose.x}px, ${startPose.y}px)`;
+        nodes.scaleEl.style.transform = `scale(${startPose.scale})`;
+        nodes.bodyEl.style.transform = '';
+        nodes.shadowEl.style.transform = '';
+        nodes.shadowEl.style.opacity = '';
+      }
+
+      return {
+        adv,
+        isYardDeploy,
+        steps,
+        stepCount,
+        startPose,
+        endPose,
+        waypoints,
+        durationMs,
+        lastPlayedStep: 0,
+      };
+    });
+
+    // Play immediate step 0 audio right at touch start (0ms delay!)
+    if (advancePlans.length > 0) {
+      const firstPlan = advancePlans[0];
+      if (firstPlan.stepCount === 1 && firstPlan.adv.to >= finishProgress) {
+        soundFx.home();
+      } else {
+        soundFx.step(0);
+      }
+    }
+
+    const maxAdvanceMs =
+      advancePlans.length > 0 ? Math.max(...advancePlans.map((p) => p.durationMs)) : 0;
+    const captureStartMs = captures.length > 0 ? (maxAdvanceMs > 0 ? maxAdvanceMs + 55 : 0) : 0;
+
+    const capturePlans = captures.map((cap) => {
+      const startPose =
+        lastSettledPoseRef.current.get(cap.id) ??
+        currentPoses.get(cap.id) ?? {
+          x: 0,
+          y: 0,
+          scale: getPieceScale(false, false, 1, false),
+        };
+      const endPose =
+        targetPoses.get(cap.id) ?? {
+          x: startPose.x,
+          y: startPose.y,
+          scale: getPieceScale(cap.to < 0, false, 1, false),
+        };
+
+      const waypoints: Array<[number, number]> = [[startPose.x, startPose.y]];
+      for (let s = cap.from - 1; s >= 0; s -= 1) {
+        const [r, c] = getBoardCoords(cap.color, s, cap.tokenIndex, trackLength);
+        waypoints.push([c * 40 + 20, r * 40 + 20]);
+      }
+      waypoints.push([endPose.x, endPose.y]);
+
+      const cumLen: number[] = [0];
+      let totalLen = 0;
+      for (let i = 1; i < waypoints.length; i += 1) {
+        totalLen += Math.hypot(
+          waypoints[i][0] - waypoints[i - 1][0],
+          waypoints[i][1] - waypoints[i - 1][1],
+        );
+        cumLen.push(totalLen);
+      }
+      const durationMs = Math.max(540, Math.min(1100, Math.round(totalLen * 0.78)));
+
+      const nodes = pieceNodesRef.current.get(cap.id);
+      if (nodes) {
+        nodes.groupEl.style.transform = `translate(${startPose.x}px, ${startPose.y}px)`;
+        nodes.scaleEl.style.transform = `scale(${startPose.scale})`;
+      }
+
+      return {
+        cap,
+        startPose,
+        endPose,
+        waypoints,
+        cumLen,
+        totalLen,
+        durationMs,
+        landedSoundPlayed: false,
+      };
+    });
+
+    const longestCaptureMs =
+      capturePlans.length > 0 ? Math.max(...capturePlans.map((p) => p.durationMs)) : 0;
+    const totalAnimMs =
+      capturePlans.length > 0 ? captureStartMs + longestCaptureMs : maxAdvanceMs;
+
+    let captureSoundStarted = false;
+    const startedAt = performance.now();
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const elapsed = Math.max(0, now - startedAt);
+
+      for (const plan of advancePlans) {
+        const nodes = pieceNodesRef.current.get(plan.adv.id);
+        const globalT = Math.min(1, elapsed / plan.durationMs);
+        const scaled = globalT * plan.stepCount;
+        const k = Math.min(plan.stepCount - 1, Math.floor(scaled));
+        const u = globalT >= 1 ? 1 : scaled - k;
+
+        if (k > plan.lastPlayedStep) {
+          plan.lastPlayedStep = k;
+          const stepProg = plan.steps[k];
+          visualRef.current[plan.adv.id] = plan.steps[k - 1] ?? plan.adv.from;
+          if (stepProg >= finishProgress) {
             soundFx.home();
           } else {
-            soundFx.step(idx);
+            soundFx.step(k);
           }
-          setVisualProgress((prev) => ({ ...prev, [adv.id]: stepProgress }));
-        }, delay);
-        timersRef.current.push(tid);
-      });
-
-      totalDuration = Math.max(totalDuration, steps.length * STEP_MS);
-    }
-
-    let maxCaptureEnd = totalDuration + 160;
-
-    if (captures.length > 0) {
-      const captureStartDelay = totalDuration + 110;
-
-      // Precompute smooth continuous pixel paths for all captured pieces
-      const capturePlans = captures.map((cap) => {
-        const waypoints: Array<[number, number]> = [];
-        for (let s = cap.from; s >= 0; s -= 1) {
-          const [r, c] = getBoardCoords(cap.color, s, cap.tokenIndex, trackLength);
-          waypoints.push([c * 40 + 20, r * 40 + 20]);
         }
-        const [endR, endC] = getBoardCoords(cap.color, cap.to, cap.tokenIndex, trackLength);
-        waypoints.push(cap.to < 0 ? [endC * 40, endR * 40] : [endC * 40 + 20, endR * 40 + 20]);
 
-        const cumLen: number[] = [0];
-        let totalLen = 0;
-        for (let i = 1; i < waypoints.length; i += 1) {
-          totalLen += Math.hypot(
-            waypoints[i][0] - waypoints[i - 1][0],
-            waypoints[i][1] - waypoints[i - 1][1],
-          );
-          cumLen.push(totalLen);
+        if (nodes) {
+          const cruiseV = 0.44;
+          const v0 = k === 0 ? 0 : cruiseV;
+          const v1 = k === plan.stepCount - 1 ? 0 : cruiseV;
+          const easedU = globalT >= 1 ? 1 : hermiteStep(u, v0, v1);
+
+          const p0 = plan.waypoints[k];
+          const p1 = plan.waypoints[k + 1] ?? p0;
+          const px = p0[0] + (p1[0] - p0[0]) * easedU;
+          const py = p0[1] + (p1[1] - p0[1]) * easedU;
+
+          const scaleT = easeInOutCubic(globalT);
+          const curScale =
+            plan.startPose.scale + (plan.endPose.scale - plan.startPose.scale) * scaleT;
+
+          if (globalT < 1) {
+            const lift = Math.sin(Math.PI * u);
+            const arcHeight = plan.isYardDeploy ? 12.5 : 8.6;
+            const hopY = -lift * arcHeight;
+            const sx = 1 - lift * 0.028;
+            const sy = 1 + lift * 0.044;
+            const shScale = 1 - lift * 0.25;
+            const shOp = 0.92 - lift * 0.36;
+
+            nodes.groupEl.style.transform = `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)`;
+            nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;
+            nodes.bodyEl.style.transform = `translate(0px, ${hopY.toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+            nodes.shadowEl.style.transform = `scale(${shScale.toFixed(4)})`;
+            nodes.shadowEl.style.opacity = shOp.toFixed(3);
+          } else {
+            visualRef.current[plan.adv.id] = plan.adv.to;
+            nodes.groupEl.style.transform = `translate(${plan.endPose.x}px, ${plan.endPose.y}px)`;
+            nodes.scaleEl.style.transform = `scale(${plan.endPose.scale})`;
+            nodes.bodyEl.style.transform = '';
+            nodes.shadowEl.style.transform = '';
+            nodes.shadowEl.style.opacity = '';
+          }
         }
-        const durationMs = Math.max(680, Math.min(1450, Math.round(totalLen * 0.95)));
-        return { cap, waypoints, cumLen, totalLen, durationMs };
-      });
+      }
 
-      const longestSlideMs = Math.max(...capturePlans.map((p) => p.durationMs));
+      if (capturePlans.length > 0 && elapsed >= captureStartMs) {
+        if (!captureSoundStarted) {
+          captureSoundStarted = true;
+          soundFx.capture(longestCaptureMs / 1000);
+        }
 
-      const startTid = window.setTimeout(() => {
-        if (cancelled) return;
-        setHoppingTokenId(null);
-        soundFx.capture(longestSlideMs / 1000);
-        setCapturedTokenIds(new Set(captures.map((c) => c.id)));
-
+        const capElapsed = elapsed - captureStartMs;
         for (const plan of capturePlans) {
-          const startedAt = performance.now();
-          const tick = (now: number) => {
-            if (cancelled) return;
-            const t = Math.min(1, (now - startedAt) / plan.durationMs);
-            const eased = easeInOutQuad(t);
-            const pos = samplePolyline(plan.waypoints, plan.cumLen, eased * plan.totalLen);
-            if (t < 1) {
-              setCaptureGlidePos((prev) => ({ ...prev, [plan.cap.id]: pos }));
-              const rid = requestAnimationFrame(tick);
-              rafIdsRef.current.push(rid);
+          const nodes = pieceNodesRef.current.get(plan.cap.id);
+          const capT = Math.min(1, capElapsed / plan.durationMs);
+          const eased = easeInOutCubic(capT);
+
+          if (nodes) {
+            if (capT < 1) {
+              const [px, py] = samplePolyline(plan.waypoints, plan.cumLen, eased * plan.totalLen);
+              const curScale =
+                plan.startPose.scale + (plan.endPose.scale - plan.startPose.scale) * eased;
+              const lift = Math.sin(Math.PI * capT);
+              const hopY = -lift * 5.2;
+              const shScale = 1 - lift * 0.16;
+
+              nodes.groupEl.style.transform = `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)`;
+              nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;
+              nodes.bodyEl.style.transform = `translate(0px, ${hopY.toFixed(2)}px)`;
+              nodes.shadowEl.style.transform = `scale(${shScale.toFixed(4)})`;
+              nodes.shadowEl.style.opacity = (0.9 - lift * 0.24).toFixed(3);
             } else {
-              setVisualProgress((prev) => ({ ...prev, [plan.cap.id]: plan.cap.to }));
-              setCaptureGlidePos((prev) => {
-                const next = { ...prev };
-                delete next[plan.cap.id];
-                return next;
-              });
-              soundFx.captureLand();
+              nodes.groupEl.style.transform = `translate(${plan.endPose.x}px, ${plan.endPose.y}px)`;
+              nodes.scaleEl.style.transform = `scale(${plan.endPose.scale})`;
+              nodes.bodyEl.style.transform = '';
+              nodes.shadowEl.style.transform = '';
+              nodes.shadowEl.style.opacity = '';
             }
-          };
-          const rid = requestAnimationFrame(tick);
-          rafIdsRef.current.push(rid);
+          }
+
+          if (capT >= 1 && !plan.landedSoundPlayed) {
+            plan.landedSoundPlayed = true;
+            visualRef.current[plan.cap.id] = plan.cap.to;
+            soundFx.captureLand();
+          }
         }
-      }, captureStartDelay);
-      timersRef.current.push(startTid);
+      }
 
-      maxCaptureEnd = Math.max(maxCaptureEnd, captureStartDelay + longestSlideMs + 180);
-    }
+      if (elapsed < totalAnimMs) {
+        rafIdRef.current = requestAnimationFrame(tick);
+      } else {
+        rafIdRef.current = null;
+        resetNodeOverrides(activeIds);
+        visualRef.current = finalProgressMap;
+        setVisualProgress(finalProgressMap);
+        setMovingTokenIds(new Set());
+        onAnimatingChange?.(false);
+      }
+    };
 
-    const doneTid = window.setTimeout(() => {
-      if (cancelled) return;
-      setHoppingTokenId(null);
-      setCapturedTokenIds(new Set());
-      setCaptureGlidePos({});
-      onAnimatingChange?.(false);
-    }, maxCaptureEnd);
-    timersRef.current.push(doneTid);
+    rafIdRef.current = requestAnimationFrame(tick);
 
     return () => {
-      clearTimers();
+      clearAnimations();
+      resetNodeOverrides(activeIds);
     };
   }, [positionsKey, finishProgress, trackLength, onAnimatingChange]);
 
@@ -338,11 +646,12 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       }
     };
 
-    return Array.from(map.values())
+    const entries = Array.from(map.values())
       .flatMap((group) =>
         group.map((entry, idxInGroup) => {
           const isFinished = entry.shownProgress >= finishProgress;
           const isYard = entry.shownProgress < 0;
+          const isMoving = effectiveMovingIds.has(entry.token.id);
           const offset =
             isYard || isFinished
               ? ([0, 0] as [number, number])
@@ -350,42 +659,55 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           const finishPixelPos = isFinished
             ? getFinishSlotPixelCoords(entry.player.color, idxInGroup, group.length)
             : undefined;
-          const slidePixelPos = captureGlidePos[entry.token.id];
-          const baseX = slidePixelPos
-            ? slidePixelPos[0]
-            : finishPixelPos
-              ? finishPixelPos[0]
-              : isYard
-                ? entry.col * 40
-                : entry.col * 40 + 20;
-          const baseY = slidePixelPos
-            ? slidePixelPos[1]
-            : finishPixelPos
-              ? finishPixelPos[1]
-              : isYard
-                ? entry.row * 40
-                : entry.row * 40 + 20;
+          const baseX = finishPixelPos
+            ? finishPixelPos[0]
+            : isYard
+              ? entry.col * 40
+              : entry.col * 40 + 20;
+          const baseY = finishPixelPos
+            ? finishPixelPos[1]
+            : isYard
+              ? entry.row * 40
+              : entry.row * 40 + 20;
+          const x = baseX + offset[0];
+          const y = baseY + offset[1];
+          const isInteractive = entry.selectable && !disabled && !isMoving;
+          const scale = getPieceScale(isYard, isFinished, group.length, isInteractive);
+
+          if (!isMoving) {
+            lastSettledPoseRef.current.set(entry.token.id, { x, y, scale });
+          }
+
           return {
             ...entry,
-            groupSize: slidePixelPos ? 1 : group.length,
-            offset: slidePixelPos ? ([0, 0] as [number, number]) : offset,
+            groupSize: group.length,
+            offset,
             finishPixelPos,
-            slidePixelPos,
-            _screenY: getScreenY(baseX + (slidePixelPos ? 0 : offset[0]), baseY + (slidePixelPos ? 0 : offset[1])),
+            _screenY: getScreenY(x, y),
+            _isMoving: isMoving ? 1 : 0,
           };
         }),
       )
       .sort((a, b) => {
-        const aGlide = a.slidePixelPos ? 1 : 0;
-        const bGlide = b.slidePixelPos ? 1 : 0;
-        if (aGlide !== bGlide) return aGlide - bGlide;
-        const aHop = a.token.id === hoppingTokenId ? 1 : 0;
-        const bHop = b.token.id === hoppingTokenId ? 1 : 0;
-        if (aHop !== bHop) return aHop - bHop;
-        if (a.selectable !== b.selectable) return Number(a.selectable) - Number(b.selectable);
-        return a._screenY - b._screenY;
+        if (a._isMoving !== b._isMoving) return a._isMoving - b._isMoving;
+        if (a.cellKey === b.cellKey && a.selectable !== b.selectable) {
+          return Number(a.selectable) - Number(b.selectable);
+        }
+        if (a._screenY !== b._screenY) return a._screenY - b._screenY;
+        return a.token.id.localeCompare(b.token.id);
       });
-  }, [game.players, visualProgress, captureGlidePos, legal, trackLength, finishProgress, rotation, hoppingTokenId]);
+
+    return entries;
+  }, [
+    game.players,
+    visualProgress,
+    legal,
+    disabled,
+    trackLength,
+    finishProgress,
+    rotation,
+    effectiveMovingIds,
+  ]);
 
   return (
     <div className="board-frame">
@@ -414,11 +736,10 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             tokens={sortedTokens}
             finishProgress={finishProgress}
             disabled={disabled}
-            hoppingTokenId={hoppingTokenId}
-            hoppingStep={hoppingStep}
-            capturedTokenIds={capturedTokenIds}
+            movingTokenIds={effectiveMovingIds}
             rotation={rotation}
             onMove={onMove}
+            onRegisterNodes={handleRegisterNodes}
           />
         </g>
       </svg>

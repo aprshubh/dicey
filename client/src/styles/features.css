@@ -50,8 +50,10 @@
   box-shadow: var(--shadow-sm);
 }
 
-.online-user-btn:hover {
-  background: var(--surface-tint);
+@media (hover: hover) and (pointer: fine) {
+  .online-user-btn:hover {
+    background: var(--surface-tint);
+  }
 }
 
 .profile-chevron {
@@ -173,13 +175,17 @@
   transition: transform 0.1s ease, box-shadow 0.1s ease;
 }
 
-.profile-action-row:hover {
-  background: var(--surface-tint);
+@media (hover: hover) and (pointer: fine) {
+  .profile-action-row:hover {
+    background: var(--surface-tint);
+  }
 }
 
-.profile-action-row:active {
-  transform: translate(1.5px, 1.5px);
-  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+@media (prefers-reduced-motion: no-preference) {
+  .profile-action-row:active {
+    transform: translate(1.2px, 1.2px);
+    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+  }
 }
 
 .profile-inline-actions {
@@ -209,17 +215,25 @@
   font-weight: 800;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition:
+    transform 0.14s var(--ease-press),
+    box-shadow 0.14s var(--ease-press),
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
-.btn-danger-outline:hover {
-  background: var(--coral);
-  color: #ffffff;
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger-outline:hover {
+    background: var(--coral);
+    color: #ffffff;
+  }
 }
 
-.btn-danger-outline:active {
-  transform: translate(1.5px, 1.5px);
-  box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+@media (prefers-reduced-motion: no-preference) {
+  .btn-danger-outline:active {
+    transform: translate(1.2px, 1.2px);
+    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+  }
 }
 
 /* === styles/features/chat.css === */
@@ -528,9 +542,11 @@
   transition: transform 0.1s var(--ease-press), background-color 0.12s ease, color 0.12s ease;
 }
 
-.chat-quick-chip:hover:not(:disabled) {
-  background: var(--lime);
-  color: var(--ink-on-accent);
+@media (hover: hover) and (pointer: fine) {
+  .chat-quick-chip:hover:not(:disabled) {
+    background: var(--lime);
+    color: var(--ink-on-accent);
+  }
 }
 
 .chat-quick-chip:active:not(:disabled) {
@@ -705,7 +721,7 @@
   background: var(--surface-muted);
   cursor: pointer;
   margin: 0;
-  transition: background-color 0.16s ease;
+  transition: background-color 0.18s var(--ease-in-out-smooth);
 }
 
 .dicey-switch::before {
@@ -717,7 +733,9 @@
   block-size: 18px;
   border-radius: 50%;
   background: var(--ink);
-  transition: transform 0.16s var(--ease-out), background-color 0.16s ease;
+  transition:
+    transform 0.2s var(--ease-in-out-smooth),
+    background-color 0.18s var(--ease-in-out-smooth);
 }
 
 .dicey-switch:checked {
@@ -738,7 +756,6 @@
   outline-offset: 3px;
 }
 
-
 /* ============================================================================
    Game Switcher (Home Screen) & Snakes & Ladders Board / HUD
    ============================================================================ */
@@ -758,31 +775,44 @@
   gap: 2px;
   padding: 11px 14px;
   border-radius: 14px;
-  border: 2.5px solid var(--ink, #111114);
-  background: var(--surface, #ffffff);
-  color: var(--ink, #111114);
-  box-shadow: 0 3px 0 var(--ink, #111114);
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   text-align: left;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  transition:
+    transform 0.16s var(--ease-in-out-smooth),
+    box-shadow 0.16s var(--ease-in-out-smooth),
+    background-color 0.18s var(--ease-in-out-smooth),
+    color 0.18s var(--ease-in-out-smooth);
 }
 
-.game-switch-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 var(--ink, #111114);
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .game-switch-btn:not(.active):hover {
+    transform: translateY(-1px);
+    background: var(--surface-tint);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-switch-btn:active {
+    transform: translate(1.2px, 1.2px);
+    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+  }
 }
 
 .game-switch-btn.active {
-  background: var(--accent, #c8ff00);
-  color: #111114;
-  box-shadow: 0 4px 0 #111114;
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  box-shadow: var(--shadow-md);
 }
 
 .game-switch-title {
-  font-family: var(--font-display, system-ui, sans-serif);
+  font-family: 'Space Grotesk', system-ui, sans-serif;
   font-size: 0.88rem;
-  font-weight: 900;
-  letter-spacing: 0.03em;
+  font-weight: 800;
+  letter-spacing: 0.02em;
   line-height: 1.15;
 }
 
@@ -813,7 +843,7 @@
   min-width: 34px;
   height: 6px;
   border-radius: 999px;
-  background: rgba(17, 17, 20, 0.14);
+  background: var(--snl-bar-bg);
   overflow: hidden;
 }
 
@@ -821,21 +851,5 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  transition: width 0.25s ease;
-}
-
-[data-theme='dark'] .snl-bar-track {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-[data-theme='dark'] .snl-board-wrap {
-  --snl-tile-a: #24262f;
-  --snl-tile-b: #2b2d38;
-  --snl-tile-c: #1f2a27;
-  --snl-tile-d: #1f2633;
-  --snl-tile-e: #2c2330;
-  --snl-tile-ladder: #1a3326;
-  --snl-tile-snake: #381e22;
-  --snl-grid-stroke: rgba(255, 255, 255, 0.12);
-  --snl-num-color: rgba(255, 255, 255, 0.76);
+  transition: width 0.28s var(--ease-in-out-smooth);
 }

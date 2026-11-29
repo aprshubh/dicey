@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { easeInOutCubic, hermiteStep } from '../../animations/index.js';
 import { soundFx } from '../../audio/index.js';
 import type { GameState } from '../../types.js';
-import { PawnDefs, PawnSvg } from '../piece/index.js';
+import { PawnDefs, PawnSvg, type PieceDomNodes } from '../piece/index.js';
 import { LaddersOverlay } from './LaddersOverlay.js';
 import { SNL_SNAKE_BY_HEAD } from './snl.constants.js';
 import {
@@ -19,11 +20,92 @@ export interface SnlBoardProps {
   onAnimatingChange?: (animating: boolean) => void;
 }
 
-const easeInOutCubic = (t: number): number =>
-  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+interface SnlPawnNodesProps {
+  tokenId: string;
+  color: GameState['players'][number]['color'];
+  x: number;
+  y: number;
+  scale: number;
+  isMoving: boolean;
+  onRegisterNodes: (tokenId: string, nodes: PieceDomNodes | null) => void;
+}
+
+const SnlPawnItem: React.FC<SnlPawnNodesProps> = ({
+  tokenId,
+  color,
+  x,
+  y,
+  scale,
+  isMoving,
+  onRegisterNodes,
+}) => {
+  const groupRef = useRef<SVGGElement | null>(null);
+  const scaleRef = useRef<SVGGElement | null>(null);
+  const bodyRef = useRef<SVGGElement | null>(null);
+  const shadowRef = useRef<SVGGElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (groupRef.current && scaleRef.current && bodyRef.current && shadowRef.current) {
+      onRegisterNodes(tokenId, {
+        groupEl: groupRef.current,
+        scaleEl: scaleRef.current,
+        bodyEl: bodyRef.current,
+        shadowEl: shadowRef.current,
+      });
+    }
+    return () => {
+      onRegisterNodes(tokenId, null);
+    };
+  }, [tokenId, onRegisterNodes]);
+
+  return (
+    <g
+      ref={groupRef}
+      className={`pawn-group ${isMoving ? 'pawn-moving' : ''}`}
+      style={{ transform: `translate(${x}px, ${y}px)` }}
+    >
+      <PawnSvg
+        color={color}
+        scale={scale}
+        isMoving={isMoving}
+        scaleRef={scaleRef}
+        bodyRef={bodyRef}
+        shadowRef={shadowRef}
+      />
+    </g>
+  );
+};
+
+const getSnlScale = (groupSize: number): number =>
+  groupSize >= 3 ? 1.08 : groupSize === 2 ? 1.24 : 1.44;
+
+const computeSnlPoses = (
+  game: GameState,
+  progressMap: Record<string, number>,
+): Map<string, { x: number; y: number; scale: number }> => {
+  const bySquare = new Map<number, Array<{ tokenId: string; sq: number }>>();
+  for (const player of game.players) {
+    const token = player.tokens[0];
+    if (!token) continue;
+    const sq = progressMap[token.id] ?? token.progress;
+    const list = bySquare.get(sq) ?? [];
+    list.push({ tokenId: token.id, sq });
+    bySquare.set(sq, list);
+  }
+
+  const poses = new Map<string, { x: number; y: number; scale: number }>();
+  for (const [sq, group] of bySquare.entries()) {
+    const base = squareToPixel(sq);
+    const scale = getSnlScale(group.length);
+    group.forEach((item, idx) => {
+      const offset = getSnlClusterOffset(idx, group.length);
+      poses.set(item.tokenId, { x: base.x + offset.x, y: base.y + offset.y, scale });
+    });
+  }
+  return poses;
+};
 
 export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) => {
-  // Visual progress per tokenId during step-by-step hops
   const [visualProgress, setVisualProgress] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
     for (const p of game.players) {
@@ -31,60 +113,79 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
     }
     return init;
   });
+  const [movingTokenId, setMovingTokenId] = useState<string | null>(null);
 
-  // Override pixel position during smooth ladder climb or curved snake slide
-  const [glidePos, setGlidePos] = useState<{ tokenId: string; point: Point2D } | null>(null);
-  const [hoppingTokenId, setHoppingTokenId] = useState<string | null>(null);
-  const [hoppingStep, setHoppingStep] = useState(0);
-
+  const visualRef = useRef<Record<string, number>>(visualProgress);
+  visualRef.current = visualProgress;
+  const pieceNodesRef = useRef<Map<string, PieceDomNodes>>(new Map());
+  const lastSettledPoseRef = useRef<Map<string, { x: number; y: number; scale: number }>>(new Map());
   const lastAnimatedRollIdRef = useRef<number>(game.lastSnlMove?.rollId ?? 0);
   const gameIdRef = useRef<string>(game.id);
   const onAnimatingChangeRef = useRef(onAnimatingChange);
   onAnimatingChangeRef.current = onAnimatingChange;
 
+  const handleRegisterNodes = useCallback((tokenId: string, nodes: PieceDomNodes | null) => {
+    if (nodes) {
+      pieceNodesRef.current.set(tokenId, nodes);
+    } else {
+      pieceNodesRef.current.delete(tokenId);
+    }
+  }, []);
+
+  const effectiveMovingId = useMemo<string | null>(() => {
+    if (movingTokenId) return movingTokenId;
+    const move = game.lastSnlMove;
+    if (
+      gameIdRef.current === game.id &&
+      move &&
+      move.rollId !== lastAnimatedRollIdRef.current &&
+      !(move.from === move.steppedTo && move.steppedTo === move.finalTo)
+    ) {
+      return move.tokenId;
+    }
+    return null;
+  }, [movingTokenId, game.id, game.lastSnlMove]);
+
   // Reset cleanly when a new game starts
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (gameIdRef.current !== game.id) {
       gameIdRef.current = game.id;
       lastAnimatedRollIdRef.current = game.lastSnlMove?.rollId ?? 0;
+      for (const nodes of pieceNodesRef.current.values()) {
+        nodes.bodyEl.style.transform = '';
+        nodes.shadowEl.style.transform = '';
+        nodes.shadowEl.style.opacity = '';
+      }
       const fresh: Record<string, number> = {};
       for (const p of game.players) {
         for (const t of p.tokens) fresh[t.id] = t.progress;
       }
+      visualRef.current = fresh;
       setVisualProgress(fresh);
-      setGlidePos(null);
-      setHoppingTokenId(null);
+      setMovingTokenId(null);
       onAnimatingChangeRef.current?.(false);
     }
   }, [game.id, game.players, game.lastSnlMove?.rollId]);
 
-  // Animate new S&L moves: step-by-step hops -> ladder climb / curved snake slide
-  useEffect(() => {
+  // Smooth 60/120fps S&L movement: C1 Hermite hops -> continuous ladder climb / Bezier snake slide
+  useLayoutEffect(() => {
     const move = game.lastSnlMove;
-    if (!move || move.rollId === lastAnimatedRollIdRef.current) {
-      // Keep non-animating tokens synced with latest game state
-      const synced: Record<string, number> = {};
-      for (const p of game.players) {
-        for (const t of p.tokens) synced[t.id] = t.progress;
-      }
-      setVisualProgress(synced);
-      return;
-    }
-
-    lastAnimatedRollIdRef.current = move.rollId;
-    let cancelled = false;
-    const timers: number[] = [];
-    let rafId: number | null = null;
-
     const syncAll = () => {
       const synced: Record<string, number> = {};
       for (const p of game.players) {
         for (const t of p.tokens) synced[t.id] = t.progress;
       }
+      visualRef.current = synced;
       setVisualProgress(synced);
     };
 
-    // No movement (overshoot, locked, or 3-sixes forfeit)
+    if (!move || move.rollId === lastAnimatedRollIdRef.current) {
+      syncAll();
+      return;
+    }
+
+    lastAnimatedRollIdRef.current = move.rollId;
+
     if (move.from === move.steppedTo && move.steppedTo === move.finalTo) {
       syncAll();
       if (move.trigger === 'forfeit') {
@@ -95,125 +196,222 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       return;
     }
 
-    onAnimatingChangeRef.current?.(true);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-    // Set initial position for the moving token to `from`
-    setVisualProgress((prev) => {
-      const next: Record<string, number> = { ...prev };
-      for (const p of game.players) {
-        for (const t of p.tokens) {
-          next[t.id] = t.id === move.tokenId ? move.from : t.progress;
-        }
-      }
-      return next;
-    });
-
-    const stepCount = Math.max(0, move.steppedTo - move.from);
-    const STEP_MS = 340;
-
-    const runPostHop = () => {
-      if (cancelled) return;
-      setHoppingTokenId(null);
-
-      if (move.trigger === 'ladder' && move.finalTo !== move.steppedTo) {
-        soundFx.ladderClimb();
-        const startPt = squareToPixel(move.steppedTo);
-        const endPt = squareToPixel(move.finalTo);
-        const dist = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y);
-        const duration = Math.max(580, Math.min(950, Math.round(dist * 2.1)));
-        const startedAt = performance.now();
-
-        const tick = (now: number) => {
-          if (cancelled) return;
-          const t = Math.min(1, (now - startedAt) / duration);
-          const eased = easeInOutCubic(t);
-          setGlidePos({
-            tokenId: move.tokenId,
-            point: {
-              x: startPt.x + (endPt.x - startPt.x) * eased,
-              y: startPt.y + (endPt.y - startPt.y) * eased,
-            },
-          });
-          if (t < 1) {
-            rafId = requestAnimationFrame(tick);
-          } else {
-            syncAll();
-            setGlidePos(null);
-            onAnimatingChangeRef.current?.(false);
-          }
-        };
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-
-      if (move.trigger === 'snake' && move.finalTo !== move.steppedTo) {
-        const snakeDef = SNL_SNAKE_BY_HEAD[move.steppedTo];
-        const { p0, c1, c2, p3 } = getSnakeCurve(
-          move.steppedTo,
-          move.finalTo,
-          snakeDef?.curveSign ?? 1,
-        );
-        const dist = Math.hypot(p3.x - p0.x, p3.y - p0.y);
-        const duration = Math.max(720, Math.min(1150, Math.round(dist * 2.4)));
-        soundFx.snakeBite(duration / 1000);
-        const startedAt = performance.now();
-
-        const tick = (now: number) => {
-          if (cancelled) return;
-          const t = Math.min(1, (now - startedAt) / duration);
-          const eased = easeInOutCubic(t);
-          setGlidePos({
-            tokenId: move.tokenId,
-            point: evalCubicBezier(p0, c1, c2, p3, eased),
-          });
-          if (t < 1) {
-            rafId = requestAnimationFrame(tick);
-          } else {
-            syncAll();
-            setGlidePos(null);
-            onAnimatingChangeRef.current?.(false);
-          }
-        };
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-
+    if (prefersReducedMotion) {
       syncAll();
-      if (move.finalTo >= 100) {
-        soundFx.win();
-      }
+      if (move.trigger === 'ladder') soundFx.ladderClimb();
+      else if (move.trigger === 'snake') soundFx.snakeBite(0.55);
+      else if (move.finalTo >= 100) soundFx.win();
+      else soundFx.step(0);
       onAnimatingChangeRef.current?.(false);
+      return;
+    }
+
+    let cancelled = false;
+    let rafId: number | null = null;
+
+    const resetMoverNodes = () => {
+      const nodes = pieceNodesRef.current.get(move.tokenId);
+      if (!nodes) return;
+      nodes.bodyEl.style.transform = '';
+      nodes.shadowEl.style.transform = '';
+      nodes.shadowEl.style.opacity = '';
     };
 
-    if (stepCount === 0) {
-      runPostHop();
-    } else {
-      for (let i = 1; i <= stepCount; i += 1) {
-        const sq = move.from + i;
-        const timerId = window.setTimeout(() => {
-          if (cancelled) return;
-          setHoppingTokenId(move.tokenId);
-          setHoppingStep(i);
-          setVisualProgress((prev) => ({ ...prev, [move.tokenId]: sq }));
-          soundFx.step(i - 1);
-        }, (i - 1) * STEP_MS);
-        timers.push(timerId);
+    const preMoveMap: Record<string, number> = {};
+    const finalMap: Record<string, number> = {};
+    for (const p of game.players) {
+      for (const t of p.tokens) {
+        preMoveMap[t.id] = t.id === move.tokenId ? move.from : t.progress;
+        finalMap[t.id] = t.progress;
+      }
+    }
+
+    const prePoses = computeSnlPoses(game, preMoveMap);
+    const finalPoses = computeSnlPoses(game, finalMap);
+    const startPose =
+      lastSettledPoseRef.current.get(move.tokenId) ??
+      prePoses.get(move.tokenId) ?? {
+        ...squareToPixel(move.from),
+        scale: 1.44,
+      };
+    const endPose =
+      finalPoses.get(move.tokenId) ?? {
+        ...squareToPixel(move.finalTo),
+        scale: 1.44,
+      };
+
+    visualRef.current = preMoveMap;
+    setVisualProgress(preMoveMap);
+    setMovingTokenId(move.tokenId);
+    onAnimatingChangeRef.current?.(true);
+
+    const nodesOnStart = pieceNodesRef.current.get(move.tokenId);
+    if (nodesOnStart) {
+      nodesOnStart.groupEl.style.transform = `translate(${startPose.x}px, ${startPose.y}px)`;
+      nodesOnStart.scaleEl.style.transform = `scale(${startPose.scale})`;
+      nodesOnStart.bodyEl.style.transform = '';
+      nodesOnStart.shadowEl.style.transform = '';
+      nodesOnStart.shadowEl.style.opacity = '';
+    }
+
+    const stepCount = Math.max(0, move.steppedTo - move.from);
+    const hopDurationMs = stepCount === 0 ? 0 : stepCount === 1 ? 245 : stepCount * 215;
+
+    const hopWaypoints: Point2D[] = [{ x: startPose.x, y: startPose.y }];
+    for (let i = 1; i <= stepCount; i += 1) {
+      const sq = move.from + i;
+      if (i === stepCount && move.finalTo === move.steppedTo) {
+        hopWaypoints.push({ x: endPose.x, y: endPose.y });
+      } else {
+        hopWaypoints.push(squareToPixel(sq));
+      }
+    }
+
+    const hasLadder = move.trigger === 'ladder' && move.finalTo !== move.steppedTo;
+    const hasSnake = move.trigger === 'snake' && move.finalTo !== move.steppedTo;
+    const glidePauseMs = (hasLadder || hasSnake) && stepCount > 0 ? 75 : 0;
+
+    let glideDurationMs = 0;
+    const ladderStart = squareToPixel(move.steppedTo);
+    const ladderEnd = { x: endPose.x, y: endPose.y };
+    let snakeCurve: ReturnType<typeof getSnakeCurve> | null = null;
+
+    if (hasLadder) {
+      const dist = Math.hypot(ladderEnd.x - ladderStart.x, ladderEnd.y - ladderStart.y);
+      glideDurationMs = Math.max(520, Math.min(860, Math.round(dist * 1.85)));
+    } else if (hasSnake) {
+      const snakeDef = SNL_SNAKE_BY_HEAD[move.steppedTo];
+      const rawCurve = getSnakeCurve(move.steppedTo, move.finalTo, snakeDef?.curveSign ?? 1);
+      snakeCurve = { ...rawCurve, p3: { x: endPose.x, y: endPose.y } };
+      const dist = Math.hypot(snakeCurve.p3.x - snakeCurve.p0.x, snakeCurve.p3.y - snakeCurve.p0.y);
+      glideDurationMs = Math.max(640, Math.min(1040, Math.round(dist * 2.1)));
+    }
+
+    const glideStartMs = hopDurationMs + glidePauseMs;
+    const totalAnimMs = glideStartMs + glideDurationMs;
+
+    if (stepCount > 0) {
+      soundFx.step(0);
+    }
+
+    let lastPlayedStep = 0;
+    let glideSoundStarted = false;
+    const startedAt = performance.now();
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const elapsed = Math.max(0, now - startedAt);
+      const nodes = pieceNodesRef.current.get(move.tokenId);
+
+      if (stepCount > 0 && elapsed <= hopDurationMs) {
+        const hopT = Math.min(1, elapsed / hopDurationMs);
+        const scaled = hopT * stepCount;
+        const k = Math.min(stepCount - 1, Math.floor(scaled));
+        const u = hopT >= 1 ? 1 : scaled - k;
+
+        if (k > lastPlayedStep) {
+          lastPlayedStep = k;
+          soundFx.step(k);
+        }
+
+        if (nodes) {
+          const cruiseV = 0.44;
+          const v0 = k === 0 ? 0 : cruiseV;
+          const v1 = k === stepCount - 1 ? 0 : cruiseV;
+          const easedU = hopT >= 1 ? 1 : hermiteStep(u, v0, v1);
+          const p0 = hopWaypoints[k];
+          const p1 = hopWaypoints[k + 1] ?? p0;
+          const px = p0.x + (p1.x - p0.x) * easedU;
+          const py = p0.y + (p1.y - p0.y) * easedU;
+
+          const targetHopScale = hasLadder || hasSnake ? 1.44 : endPose.scale;
+          const curScale =
+            startPose.scale + (targetHopScale - startPose.scale) * easeInOutCubic(hopT);
+
+          if (hopT < 1) {
+            const lift = Math.sin(Math.PI * u);
+            const hopY = -lift * 8.6;
+            nodes.groupEl.style.transform = `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)`;
+            nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;
+            nodes.bodyEl.style.transform = `translate(0px, ${hopY.toFixed(2)}px) scale(${(1 - lift * 0.026).toFixed(4)}, ${(1 + lift * 0.042).toFixed(4)})`;
+            nodes.shadowEl.style.transform = `scale(${(1 - lift * 0.24).toFixed(4)})`;
+            nodes.shadowEl.style.opacity = (0.92 - lift * 0.34).toFixed(3);
+          } else {
+            const restPt = hopWaypoints[hopWaypoints.length - 1];
+            nodes.groupEl.style.transform = `translate(${restPt.x.toFixed(2)}px, ${restPt.y.toFixed(2)}px)`;
+            nodes.scaleEl.style.transform = `scale(${targetHopScale.toFixed(4)})`;
+            nodes.bodyEl.style.transform = '';
+            nodes.shadowEl.style.transform = '';
+            nodes.shadowEl.style.opacity = '';
+          }
+        }
+      } else if ((hasLadder || hasSnake) && elapsed >= glideStartMs) {
+        if (!glideSoundStarted) {
+          glideSoundStarted = true;
+          if (hasLadder) soundFx.ladderClimb();
+          else if (hasSnake) soundFx.snakeBite(glideDurationMs / 1000);
+        }
+
+        const glideT = Math.min(1, (elapsed - glideStartMs) / glideDurationMs);
+        const eased = easeInOutCubic(glideT);
+        const pt = hasLadder
+          ? {
+              x: ladderStart.x + (ladderEnd.x - ladderStart.x) * eased,
+              y: ladderStart.y + (ladderEnd.y - ladderStart.y) * eased,
+            }
+          : snakeCurve
+            ? evalCubicBezier(snakeCurve.p0, snakeCurve.c1, snakeCurve.c2, snakeCurve.p3, eased)
+            : ladderEnd;
+
+        const curScale = 1.44 + (endPose.scale - 1.44) * eased;
+        if (nodes) {
+          const lift = Math.sin(Math.PI * glideT);
+          const hopY = hasLadder ? -lift * 4.5 : -lift * 2.5;
+          nodes.groupEl.style.transform = `translate(${pt.x.toFixed(2)}px, ${pt.y.toFixed(2)}px)`;
+          nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;
+          nodes.bodyEl.style.transform = glideT < 1 ? `translate(0px, ${hopY.toFixed(2)}px)` : '';
+          nodes.shadowEl.style.transform =
+            glideT < 1 ? `scale(${(1 - lift * 0.14).toFixed(4)})` : '';
+          nodes.shadowEl.style.opacity = glideT < 1 ? (0.9 - lift * 0.2).toFixed(3) : '';
+        }
       }
 
-      const doneTimer = window.setTimeout(runPostHop, stepCount * STEP_MS + 140);
-      timers.push(doneTimer);
-    }
+      if (elapsed < totalAnimMs) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+        if (nodes) {
+          nodes.groupEl.style.transform = `translate(${endPose.x}px, ${endPose.y}px)`;
+          nodes.scaleEl.style.transform = `scale(${endPose.scale})`;
+        }
+        resetMoverNodes();
+        syncAll();
+        setMovingTokenId(null);
+        if (move.finalTo >= 100) {
+          soundFx.win();
+        }
+        onAnimatingChangeRef.current?.(false);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       cancelled = true;
-      timers.forEach((id) => window.clearTimeout(id));
       if (rafId !== null) cancelAnimationFrame(rafId);
+      resetMoverNodes();
     };
   }, [game.lastSnlMove, game.players]);
 
-  // Group pawns by square so multiple pawns on the same square offset cleanly
   const renderedPawns = useMemo(() => {
-    const bySquare = new Map<number, Array<{ player: GameState['players'][number]; tokenId: string; sq: number }>>();
+    const bySquare = new Map<
+      number,
+      Array<{ player: GameState['players'][number]; tokenId: string; sq: number }>
+    >();
     for (const player of game.players) {
       const token = player.tokens[0];
       if (!token) continue;
@@ -229,33 +427,37 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       x: number;
       y: number;
       scale: number;
-      isGliding: boolean;
+      isMoving: boolean;
     }> = [];
 
     for (const [sq, group] of bySquare.entries()) {
       const base = squareToPixel(sq);
+      const scale = getSnlScale(group.length);
       group.forEach((item, idx) => {
-        const isGliding = glidePos?.tokenId === item.tokenId;
-        const offset = isGliding ? { x: 0, y: 0 } : getSnlClusterOffset(idx, group.length);
-        const point = isGliding ? glidePos.point : { x: base.x + offset.x, y: base.y + offset.y };
-        const scale = group.length >= 3 ? 1.08 : group.length === 2 ? 1.24 : 1.44;
+        const isMoving = effectiveMovingId === item.tokenId;
+        const offset = getSnlClusterOffset(idx, group.length);
+        const x = base.x + offset.x;
+        const y = base.y + offset.y;
+        if (!isMoving) {
+          lastSettledPoseRef.current.set(item.tokenId, { x, y, scale });
+        }
         entries.push({
           player: item.player,
           tokenId: item.tokenId,
-          x: point.x,
-          y: point.y,
+          x,
+          y,
           scale,
-          isGliding,
+          isMoving,
         });
       });
     }
 
-    // Painter's order: sort by y ascending, gliding pawn always on top
     return entries.sort((a, b) => {
-      if (a.isGliding !== b.isGliding) return a.isGliding ? 1 : -1;
-      return a.y - b.y;
+      if (a.isMoving !== b.isMoving) return a.isMoving ? 1 : -1;
+      if (a.y !== b.y) return a.y - b.y;
+      return a.tokenId.localeCompare(b.tokenId);
     });
-  }, [game.players, visualProgress, glidePos]);
+  }, [game.players, visualProgress, effectiveMovingId]);
 
   return (
     <div className="board-frame snl-board-wrap">
@@ -286,21 +488,18 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
         <LaddersOverlay />
         <SnakesOverlay />
 
-        {/* Pawns layer (Shared 3D Neo-Brutalist PawnSvg) */}
         <g className="snl-pawns">
           {renderedPawns.map((entry) => (
-            <g
+            <SnlPawnItem
               key={entry.tokenId}
-              className={`pawn-group ${hoppingTokenId === entry.tokenId ? 'pawn-hopping' : ''} ${entry.isGliding ? 'pawn-gliding' : ''}`}
-              transform={`translate(${entry.x}, ${entry.y})`}
-            >
-              <PawnSvg
-                color={entry.player.color}
-                scale={entry.scale}
-                isHopping={hoppingTokenId === entry.tokenId}
-                hoppingStep={hoppingStep}
-              />
-            </g>
+              tokenId={entry.tokenId}
+              color={entry.player.color}
+              x={entry.x}
+              y={entry.y}
+              scale={entry.scale}
+              isMoving={entry.isMoving}
+              onRegisterNodes={handleRegisterNodes}
+            />
           ))}
         </g>
       </svg>

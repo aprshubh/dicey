@@ -5,38 +5,44 @@ import type { PlayerColor } from '../../types.js';
 export interface PawnSvgProps {
   color: PlayerColor;
   scale?: number;
-  isHopping?: boolean;
-  hoppingStep?: number;
+  isMoving?: boolean;
   isInteractive?: boolean;
+  scaleRef?: React.Ref<SVGGElement>;
+  bodyRef?: React.Ref<SVGGElement>;
+  shadowRef?: React.Ref<SVGGElement>;
 }
 
 /**
  * Shared 3D Neo-Brutalist Game Pawn artwork used on both Ludo and Snakes & Ladders boards.
+ * Keeps stable DOM nodes (never remounting SVG filters mid-hop) so 60/120fps animations stay silky smooth.
  */
 export const PawnSvg: React.FC<PawnSvgProps> = ({
   color,
   scale = 1,
-  isHopping = false,
-  hoppingStep = 0,
+  isMoving = false,
   isInteractive = false,
+  scaleRef,
+  bodyRef,
+  shadowRef,
 }) => {
   const pal = COLOR_PALETTE[color];
 
   return (
-    <g transform={`scale(${scale})`}>
-      <g
-        key={isHopping ? `sh-${hoppingStep}` : 'sh-idle'}
-        className={isHopping ? 'pawn-shadow-hop' : 'pawn-shadow'}
-      >
+    <g
+      ref={scaleRef}
+      className={isMoving ? 'pawn-scale pawn-scale-moving' : 'pawn-scale'}
+      style={{ transform: `scale(${scale})` }}
+    >
+      <g ref={shadowRef} className="pawn-shadow">
         <ellipse cx="1.6" cy="7.2" rx="13.8" ry="6.2" fill="url(#pawn-shadow-grad)" />
         <ellipse cx="0.3" cy="6.1" rx="10.4" ry="4.4" fill="#111114" opacity="0.34" />
       </g>
 
       <g
-        key={isHopping ? `hop-${hoppingStep}` : 'body-idle'}
+        ref={bodyRef}
         className={
-          isHopping
-            ? 'pawn-body-hop'
+          isMoving
+            ? 'pawn-body pawn-body-moving'
             : isInteractive
               ? 'pawn-body pawn-body-legal'
               : 'pawn-body'

@@ -16,7 +16,8 @@
   padding: 0;
   cursor: default;
   overflow: visible;
-  transition: transform 0.2s var(--ease-out);
+  touch-action: manipulation;
+  transition: transform 0.2s var(--ease-in-out-smooth);
 }
 
 .dice-tray-btn.is-active {
@@ -30,23 +31,19 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .dice-tray-btn.can-roll:hover .dice-ready-wrap {
-    transform: translateY(-2.5px) scale(1.06);
+  .dice-tray-btn.can-roll:not(.is-rolling):hover .dice-ready-wrap {
+    transform: translateY(-2px) scale(1.05);
   }
 
-  .dice-tray-btn.can-roll:hover .dice-shadow {
+  .dice-tray-btn.can-roll:not(.is-rolling):hover .dice-shadow {
     transform: scale(0.9);
-    opacity: 0.28;
+    opacity: 0.3;
   }
-}
-
-.dice-tray-btn.can-roll:active .dice-ready-wrap {
-  transform: translateY(1.5px) scale(0.94);
 }
 
 .dice-tray-btn.is-six .dice-face.is-six-face {
   box-shadow:
-    0 0 12px rgba(255, 201, 51, 0.55),
+    0 0 12px rgba(255, 201, 51, 0.52),
     inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
     inset 0 -2px 3px rgba(17, 17, 20, 0.14);
 }
@@ -59,24 +56,31 @@
   border-radius: 999px;
   background: radial-gradient(
     ellipse at center,
-    rgba(17, 17, 20, 0.72) 0%,
-    rgba(17, 17, 20, 0.26) 52%,
+    rgba(17, 17, 20, 0.7) 0%,
+    rgba(17, 17, 20, 0.24) 52%,
     rgba(17, 17, 20, 0) 78%
   );
-  opacity: 0.48;
+  opacity: 0.46;
   pointer-events: none;
   transform-origin: center center;
-  transition: transform 0.2s var(--ease-out), opacity 0.2s var(--ease-out);
+  transition: transform 0.22s var(--ease-in-out-smooth), opacity 0.22s var(--ease-in-out-smooth);
 }
 
 .dice-tray-btn.can-roll .dice-shadow {
   background: radial-gradient(
     ellipse at center,
-    rgba(17, 17, 20, 0.75) 0%,
+    rgba(17, 17, 20, 0.72) 0%,
     var(--dice-accent, rgba(17, 17, 20, 0.32)) 55%,
     rgba(17, 17, 20, 0) 82%
   );
   opacity: 0.58;
+}
+
+/* Gentle shadow glow cue when rollable — keeps .dice-ready-wrap at rest so touch launches with zero snap */
+.dice-tray-btn.can-roll:not(.is-rolling) .dice-shadow {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: dice-ready-pulse 2.2s ease-in-out infinite;
+  }
 }
 
 .dice-ready-wrap {
@@ -85,7 +89,9 @@
   inline-size: var(--die-size);
   block-size: var(--die-size);
   pointer-events: none;
-  transition: transform 0.2s var(--ease-out);
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 0.22s var(--ease-in-out-smooth);
+  }
 }
 
 .dice-scene {
@@ -110,18 +116,15 @@
 .dice-face {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
-  border: none;
+  border-radius: 7.5px;
+  border: 0.75px solid rgba(17, 17, 20, 0.1);
   background: linear-gradient(145deg, #ffffff 0%, #ede6d8 100%);
   box-shadow:
-    0 4px 10px rgba(17, 17, 20, 0.24),
-    0 1.5px 3px rgba(17, 17, 20, 0.18),
-    inset 0 2px 1px rgba(255, 255, 255, 1),
-    inset 1.5px 1.5px 3px rgba(255, 255, 255, 0.85),
-    inset -2px -4px 6px rgba(17, 17, 20, 0.18);
+    0 3px 8px rgba(17, 17, 20, 0.2),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+    inset -1.5px -3px 5px rgba(17, 17, 20, 0.15);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  overflow: hidden;
   pointer-events: none;
 }
 
@@ -130,40 +133,33 @@
 }
 
 .dice-face-1 {
-  transform: rotateY(0deg) translateZ(var(--die-half));
+  transform: rotateY(0deg) translateZ(calc(var(--die-half) - 0.35px));
 }
 
 .dice-face-2 {
-  transform: rotateY(90deg) translateZ(var(--die-half));
+  transform: rotateY(90deg) translateZ(calc(var(--die-half) - 0.35px));
 }
 
 .dice-face-3 {
-  transform: rotateX(90deg) translateZ(var(--die-half));
+  transform: rotateX(90deg) translateZ(calc(var(--die-half) - 0.35px));
 }
 
 .dice-face-4 {
-  transform: rotateX(-90deg) translateZ(var(--die-half));
+  transform: rotateX(-90deg) translateZ(calc(var(--die-half) - 0.35px));
 }
 
 .dice-face-5 {
-  transform: rotateY(-90deg) translateZ(var(--die-half));
+  transform: rotateY(-90deg) translateZ(calc(var(--die-half) - 0.35px));
 }
 
 .dice-face-6 {
-  transform: rotateY(180deg) translateZ(var(--die-half));
+  transform: rotateY(180deg) translateZ(calc(var(--die-half) - 0.35px));
 }
 
 .dice-svg {
   display: block;
   inline-size: 100%;
   block-size: 100%;
-}
-
-/* Subtle ready cue on the dedicated outer wrapper so it never conflicts with the 3D toss */
-.dice-tray-btn.can-roll:not(:active):not(.is-rolling) .dice-ready-wrap {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: dice-ready-pulse 2.1s ease-in-out infinite;
-  }
 }
 
 /* === styles/game/board.css === */
@@ -185,7 +181,7 @@
   border: 1.5px solid var(--border-ink);
   box-shadow: var(--shadow-md);
   @media (prefers-reduced-motion: no-preference) {
-    animation: stage-enter 0.28s var(--ease-out) both;
+    animation: stage-enter 0.26s var(--ease-in-out-smooth) both;
   }
 }
 
@@ -195,79 +191,95 @@
   block-size: 100%;
   border-radius: 12px;
   overflow: visible;
+  touch-action: manipulation;
 }
 
 .yard-turn-glow {
   @media (prefers-reduced-motion: no-preference) {
-    animation: yard-glow 1.5s ease-in-out infinite;
+    animation: yard-glow 1.8s ease-in-out infinite;
   }
 }
-
 
 .pawn-group {
+  transform-box: view-box;
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.34s var(--ease-in-out-smooth);
+    transition: transform 0.26s var(--ease-in-out-smooth);
   }
 }
 
-.pawn-group.pawn-captured,
-.pawn-group.pawn-gliding {
+.pawn-group.pawn-moving {
   transition: none;
+  will-change: transform;
+}
+
+.pawn-scale {
+  transform-box: view-box;
+  transform-origin: 0px 0px;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 0.24s var(--ease-in-out-smooth);
+  }
+}
+
+.pawn-scale.pawn-scale-moving {
+  transition: none;
+  will-change: transform;
 }
 
 .pawn-body {
+  transform-box: view-box;
   transform-origin: 0px 5px;
 }
 
+.pawn-body-moving {
+  will-change: transform;
+}
+
 .pawn-body-legal {
+  transform-box: view-box;
   transform-origin: 0px 5px;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-legal-breathe 2.1s ease-in-out infinite;
+    animation: pawn-legal-breathe 2.2s ease-in-out infinite;
   }
 }
 
 .pawn-interact {
+  transform-box: view-box;
   transform-origin: 0px 5px;
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.2s var(--ease-out);
+    transition: transform 0.2s var(--ease-in-out-smooth);
   }
 }
 
 .pawn-shadow {
+  transform-box: view-box;
   transform-origin: 0.3px 6.1px;
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.2s var(--ease-out), opacity 0.2s var(--ease-out);
+    transition: transform 0.22s var(--ease-in-out-smooth), opacity 0.22s var(--ease-in-out-smooth);
   }
 }
 
-.pawn-body-hop {
-  transform-origin: 0px 5px;
-  @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-hop-arc 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
+.pawn-group.pawn-moving .pawn-shadow {
+  transition: none;
 }
-
-.pawn-shadow-hop {
-  transform-origin: 0.3px 6.1px;
-  @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-shadow-arc 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
-}
-
-
-
 
 .pawn-selectable {
   cursor: pointer;
   outline: none;
 }
 
+.pawn-aura {
+  transform-box: view-box;
+  transform-origin: 0px 0px;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pawn-aura-enter 0.2s var(--ease-out) both;
+  }
+}
+
 .pawn-focus-ring {
+  transform-box: view-box;
   transform-origin: 0px 5.5px;
   opacity: 0;
-  @media (prefers-reduced-motion: no-preference) {
-    transition: opacity 0.14s var(--ease-out), transform 0.14s var(--ease-out);
-  }
+  transition: opacity 0.16s ease-out;
 }
 
 .pawn-selectable:focus-visible .pawn-focus-ring {
@@ -282,54 +294,44 @@
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .pawn-selectable:hover .pawn-interact {
-    transform: translateY(-4px) scale(1.07);
+    transform: translateY(-3px) scale(1.05);
   }
 
   .pawn-selectable:hover .pawn-shadow {
-    transform: scale(0.86, 0.82);
-    opacity: 0.7;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .pawn-selectable:active .pawn-interact {
-    transform: translateY(0.8px) scale(1.08, 0.9);
-  }
-
-  .pawn-selectable:active .pawn-shadow {
-    transform: scale(1.08, 1.04);
-    opacity: 1;
+    transform: scale(0.88, 0.84);
+    opacity: 0.72;
   }
 }
 
 .pawn-pulse-ring {
+  transform-box: view-box;
   transform-origin: 0px 5.5px;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-ring-pulse 2s ease-in-out infinite;
+    animation: pawn-ring-pulse 2.2s ease-in-out infinite;
   }
 }
 
 .pawn-aura-glow {
+  transform-box: view-box;
   transform-origin: 0px 5.5px;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-glow-pulse 2s ease-in-out infinite;
+    animation: pawn-glow-pulse 2.2s ease-in-out infinite;
   }
 }
 
 .pawn-aura-ripple {
+  transform-box: view-box;
   transform-origin: 0px 5.5px;
   opacity: 0;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-ripple-out 2.3s ease-out infinite;
+    animation: pawn-ripple-out 2.4s ease-out infinite;
   }
 }
-
-
-
 
 .event-banner {
   position: absolute;
   inset: 0;
+  z-index: 10;
   margin: auto;
   inline-size: fit-content;
   block-size: fit-content;

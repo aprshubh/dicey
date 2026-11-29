@@ -6,11 +6,10 @@ export const PieceLayer: React.FC<PieceLayerProps> = ({
   tokens,
   finishProgress,
   disabled,
-  hoppingTokenId,
-  hoppingStep,
-  capturedTokenIds,
+  movingTokenIds,
   rotation,
   onMove,
+  onRegisterNodes,
 }) => {
   return (
     <>
@@ -20,11 +19,10 @@ export const PieceLayer: React.FC<PieceLayerProps> = ({
           entry={entry}
           finishProgress={finishProgress}
           disabled={disabled}
-          isHopping={hoppingTokenId === entry.token.id}
-          hoppingStep={hoppingStep}
-          isCaptured={capturedTokenIds.has(entry.token.id)}
+          isMoving={movingTokenIds.has(entry.token.id)}
           rotation={rotation}
           onMove={onMove}
+          onRegisterNodes={onRegisterNodes}
         />
       ))}
     </>

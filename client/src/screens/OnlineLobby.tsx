@@ -569,7 +569,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                     <span
                       className="seat-dot"
                       style={{
-                        background: p ? COLOR_PALETTE[p.color].main : 'rgba(255,255,255,0.16)',
+                        background: p ? COLOR_PALETTE[p.color].main : 'var(--surface-muted)',
                       }}
                     />
                     <span className="seat-name">{p ? p.name : 'Waiting…'}</span>
