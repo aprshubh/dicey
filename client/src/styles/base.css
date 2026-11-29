@@ -367,7 +367,11 @@
   --shadow-md: 2.5px 2.5px 0 var(--shadow-ink);
   --shadow-lg: 3.5px 3.5px 0 var(--shadow-ink);
   --target-size: 38px;
-  --board-size: min(calc(100vw - 20px), calc(100dvh - 210px), 530px);
+  --board-size: min(
+    calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+    calc(100dvh - 192px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+    640px
+  );
   --die-size: 40px;
   --die-half: 20px;
   /* Restrained, damped motion curves (zero overshoot on standard controls) */

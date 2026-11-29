@@ -9,12 +9,12 @@ const getPieceScale = (
   groupSize: number,
   isInteractive: boolean,
 ): number => {
-  if (isYard) return isInteractive ? 1.74 : 1.62;
-  if (isFinished) return groupSize >= 3 ? 0.68 : 0.78;
-  if (groupSize >= 5) return isInteractive ? 0.76 : 0.66;
-  if (groupSize >= 3) return isInteractive ? 0.88 : 0.78;
-  if (groupSize === 2) return isInteractive ? 1.02 : 0.92;
-  return isInteractive ? 1.32 : 1.22;
+  if (isYard) return isInteractive ? 1.88 : 1.76;
+  if (isFinished) return groupSize >= 3 ? 0.76 : 0.86;
+  if (groupSize >= 5) return isInteractive ? 0.84 : 0.74;
+  if (groupSize >= 3) return isInteractive ? 0.96 : 0.86;
+  if (groupSize === 2) return isInteractive ? 1.12 : 1.02;
+  return isInteractive ? 1.45 : 1.35;
 };
 
 export const GamePiece: React.FC<GamePieceProps> = ({
@@ -27,12 +27,24 @@ export const GamePiece: React.FC<GamePieceProps> = ({
   rotation,
   onMove,
 }) => {
-  const { player, token, shownProgress, tokenIndex, row, col, selectable, groupSize, offset, finishPixelPos } = entry;
+  const { player, token, shownProgress, tokenIndex, row, col, selectable, groupSize, offset, finishPixelPos, slidePixelPos } = entry;
   const isYard = shownProgress < 0;
   const isFinished = shownProgress >= finishProgress;
-  const [dx, dy] = isYard || isFinished ? [0, 0] : offset;
-  const baseX = finishPixelPos ? finishPixelPos[0] : isYard ? col * 40 : col * 40 + 20;
-  const baseY = finishPixelPos ? finishPixelPos[1] : isYard ? row * 40 : row * 40 + 20;
+  const [dx, dy] = slidePixelPos || isYard || isFinished ? [0, 0] : offset;
+  const baseX = slidePixelPos
+    ? slidePixelPos[0]
+    : finishPixelPos
+      ? finishPixelPos[0]
+      : isYard
+        ? col * 40
+        : col * 40 + 20;
+  const baseY = slidePixelPos
+    ? slidePixelPos[1]
+    : finishPixelPos
+      ? finishPixelPos[1]
+      : isYard
+        ? row * 40
+        : row * 40 + 20;
   const x = baseX + dx;
   const y = baseY + dy;
   const isInteractive = selectable && !disabled;

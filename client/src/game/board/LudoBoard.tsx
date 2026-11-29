@@ -13,6 +13,35 @@ import { getBoardCoords, legalMovesForOnline } from './board.coordinates.js';
 
 export { BOARD_PERSPECTIVE, legalMovesForOnline };
 
+const easeInOutQuad = (t: number): number =>
+  t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+const samplePolyline = (
+  points: Array<[number, number]>,
+  cumLen: number[],
+  distance: number,
+): [number, number] => {
+  const lastIdx = points.length - 1;
+  if (lastIdx <= 0) return points[0] ?? [0, 0];
+  if (distance <= 0) return points[0];
+  const total = cumLen[lastIdx];
+  if (distance >= total) return points[lastIdx];
+
+  let lo = 0;
+  let hi = lastIdx;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cumLen[mid] <= distance) lo = mid;
+    else hi = mid;
+  }
+  const segStart = cumLen[lo];
+  const segLen = Math.max(0.0001, cumLen[lo + 1] - segStart);
+  const localT = (distance - segStart) / segLen;
+  const p0 = points[lo];
+  const p1 = points[lo + 1];
+  return [p0[0] + (p1[0] - p0[0]) * localT, p0[1] + (p1[1] - p0[1]) * localT];
+};
+
 export interface LudoBoardProps {
   game: GameState;
   legal: Set<string>;
@@ -46,10 +75,12 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   const [hoppingTokenId, setHoppingTokenId] = useState<string | null>(null);
   const [hoppingStep, setHoppingStep] = useState<number>(0);
   const [capturedTokenIds, setCapturedTokenIds] = useState<Set<string>>(() => new Set());
+  const [captureGlidePos, setCaptureGlidePos] = useState<Record<string, [number, number]>>({});
   const visualRef = useRef<Record<string, number>>(visualProgress);
   const gameRef = useRef<GameState>(game);
   const gameIdRef = useRef<string>(game.id);
   const timersRef = useRef<number[]>([]);
+  const rafIdsRef = useRef<number[]>([]);
 
   gameRef.current = game;
 
@@ -67,9 +98,13 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
   useEffect(() => {
     const currentGame = gameRef.current;
+    let cancelled = false;
     const clearTimers = () => {
+      cancelled = true;
       timersRef.current.forEach((id) => window.clearTimeout(id));
       timersRef.current = [];
+      rafIdsRef.current.forEach((id) => cancelAnimationFrame(id));
+      rafIdsRef.current = [];
     };
 
     if (gameIdRef.current !== currentGame.id) {
@@ -83,35 +118,48 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       setVisualProgress(fresh);
       setHoppingTokenId(null);
       setCapturedTokenIds(new Set());
+      setCaptureGlidePos({});
       onAnimatingChange?.(false);
       return;
     }
 
     const advances: Array<{ id: string; from: number; to: number }> = [];
-    const captures: Array<{ id: string; from: number; to: number }> = [];
+    const captures: Array<{
+      id: string;
+      color: PlayerColor;
+      tokenIndex: number;
+      from: number;
+      to: number;
+    }> = [];
     const forfeitedSnaps: Record<string, number> = {};
     let hasForfeitedSnaps = false;
 
     for (const p of currentGame.players) {
       const isForfeited = p.finishRank === 99;
-      for (const t of p.tokens) {
+      p.tokens.forEach((t, tokenIndex) => {
         const cur = visualRef.current[t.id];
         if (cur === undefined) {
           visualRef.current[t.id] = t.progress;
-          continue;
+          return;
         }
         if (isForfeited && t.progress !== cur) {
           forfeitedSnaps[t.id] = t.progress;
           visualRef.current[t.id] = t.progress;
           hasForfeitedSnaps = true;
-          continue;
+          return;
         }
         if (t.progress > cur) {
           advances.push({ id: t.id, from: cur, to: t.progress });
         } else if (t.progress < cur) {
-          captures.push({ id: t.id, from: cur, to: t.progress });
+          captures.push({
+            id: t.id,
+            color: p.color,
+            tokenIndex,
+            from: cur,
+            to: t.progress,
+          });
         }
-      }
+      });
     }
 
     if (hasForfeitedSnaps) {
@@ -125,6 +173,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     }
 
     clearTimers();
+    cancelled = false;
     onAnimatingChange?.(true);
 
     let totalDuration = 0;
@@ -139,10 +188,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         }
       }
 
-      const STEP_MS = 360;
+      const STEP_MS = 340;
       steps.forEach((stepProgress, idx) => {
         const delay = idx * STEP_MS;
         const tid = window.setTimeout(() => {
+          if (cancelled) return;
           setHoppingTokenId(adv.id);
           setHoppingStep((n) => n + 1);
           if (stepProgress >= finishProgress) {
@@ -161,49 +211,74 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     let maxCaptureEnd = totalDuration + 160;
 
     if (captures.length > 0) {
-      const captureStartDelay = totalDuration + 120;
+      const captureStartDelay = totalDuration + 110;
+
+      // Precompute smooth continuous pixel paths for all captured pieces
+      const capturePlans = captures.map((cap) => {
+        const waypoints: Array<[number, number]> = [];
+        for (let s = cap.from; s >= 0; s -= 1) {
+          const [r, c] = getBoardCoords(cap.color, s, cap.tokenIndex, trackLength);
+          waypoints.push([c * 40 + 20, r * 40 + 20]);
+        }
+        const [endR, endC] = getBoardCoords(cap.color, cap.to, cap.tokenIndex, trackLength);
+        waypoints.push(cap.to < 0 ? [endC * 40, endR * 40] : [endC * 40 + 20, endR * 40 + 20]);
+
+        const cumLen: number[] = [0];
+        let totalLen = 0;
+        for (let i = 1; i < waypoints.length; i += 1) {
+          totalLen += Math.hypot(
+            waypoints[i][0] - waypoints[i - 1][0],
+            waypoints[i][1] - waypoints[i - 1][1],
+          );
+          cumLen.push(totalLen);
+        }
+        const durationMs = Math.max(680, Math.min(1450, Math.round(totalLen * 0.95)));
+        return { cap, waypoints, cumLen, totalLen, durationMs };
+      });
+
+      const longestSlideMs = Math.max(...capturePlans.map((p) => p.durationMs));
+
       const startTid = window.setTimeout(() => {
-        soundFx.capture();
+        if (cancelled) return;
+        setHoppingTokenId(null);
+        soundFx.capture(longestSlideMs / 1000);
         setCapturedTokenIds(new Set(captures.map((c) => c.id)));
+
+        for (const plan of capturePlans) {
+          const startedAt = performance.now();
+          const tick = (now: number) => {
+            if (cancelled) return;
+            const t = Math.min(1, (now - startedAt) / plan.durationMs);
+            const eased = easeInOutQuad(t);
+            const pos = samplePolyline(plan.waypoints, plan.cumLen, eased * plan.totalLen);
+            if (t < 1) {
+              setCaptureGlidePos((prev) => ({ ...prev, [plan.cap.id]: pos }));
+              const rid = requestAnimationFrame(tick);
+              rafIdsRef.current.push(rid);
+            } else {
+              setVisualProgress((prev) => ({ ...prev, [plan.cap.id]: plan.cap.to }));
+              setCaptureGlidePos((prev) => {
+                const next = { ...prev };
+                delete next[plan.cap.id];
+                return next;
+              });
+              soundFx.captureLand();
+            }
+          };
+          const rid = requestAnimationFrame(tick);
+          rafIdsRef.current.push(rid);
+        }
       }, captureStartDelay);
       timersRef.current.push(startTid);
 
-      for (const cap of captures) {
-        const backSteps: number[] = [];
-        for (let s = cap.from - 1; s >= 0; s -= 1) {
-          backSteps.push(s);
-        }
-        backSteps.push(cap.to);
-
-        const backStepMs = Math.max(
-          115,
-          Math.min(180, Math.round(4200 / Math.max(1, backSteps.length))),
-        );
-        const tickStride = backSteps.length > 18 ? 2 : 1;
-
-        backSteps.forEach((stepProgress, idx) => {
-          const delay = captureStartDelay + 180 + idx * backStepMs;
-          const tid = window.setTimeout(() => {
-            setVisualProgress((prev) => ({ ...prev, [cap.id]: stepProgress }));
-            if (stepProgress === cap.to) {
-              soundFx.captureLand();
-            } else if (idx % tickStride === 0) {
-              soundFx.captureStep(idx, backSteps.length);
-            }
-          }, delay);
-          timersRef.current.push(tid);
-        });
-
-        maxCaptureEnd = Math.max(
-          maxCaptureEnd,
-          captureStartDelay + 180 + backSteps.length * backStepMs + 260,
-        );
-      }
+      maxCaptureEnd = Math.max(maxCaptureEnd, captureStartDelay + longestSlideMs + 180);
     }
 
     const doneTid = window.setTimeout(() => {
+      if (cancelled) return;
       setHoppingTokenId(null);
       setCapturedTokenIds(new Set());
+      setCaptureGlidePos({});
       onAnimatingChange?.(false);
     }, maxCaptureEnd);
     timersRef.current.push(doneTid);
@@ -211,7 +286,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     return () => {
       clearTimers();
     };
-  }, [positionsKey, finishProgress, onAnimatingChange]);
+  }, [positionsKey, finishProgress, trackLength, onAnimatingChange]);
 
   useEffect(() => {
     return () => {
@@ -275,33 +350,42 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           const finishPixelPos = isFinished
             ? getFinishSlotPixelCoords(entry.player.color, idxInGroup, group.length)
             : undefined;
-          const baseX = finishPixelPos
-            ? finishPixelPos[0]
-            : isYard
-              ? entry.col * 40
-              : entry.col * 40 + 20;
-          const baseY = finishPixelPos
-            ? finishPixelPos[1]
-            : isYard
-              ? entry.row * 40
-              : entry.row * 40 + 20;
+          const slidePixelPos = captureGlidePos[entry.token.id];
+          const baseX = slidePixelPos
+            ? slidePixelPos[0]
+            : finishPixelPos
+              ? finishPixelPos[0]
+              : isYard
+                ? entry.col * 40
+                : entry.col * 40 + 20;
+          const baseY = slidePixelPos
+            ? slidePixelPos[1]
+            : finishPixelPos
+              ? finishPixelPos[1]
+              : isYard
+                ? entry.row * 40
+                : entry.row * 40 + 20;
           return {
             ...entry,
-            groupSize: group.length,
-            offset,
+            groupSize: slidePixelPos ? 1 : group.length,
+            offset: slidePixelPos ? ([0, 0] as [number, number]) : offset,
             finishPixelPos,
-            _screenY: getScreenY(baseX + offset[0], baseY + offset[1]),
+            slidePixelPos,
+            _screenY: getScreenY(baseX + (slidePixelPos ? 0 : offset[0]), baseY + (slidePixelPos ? 0 : offset[1])),
           };
         }),
       )
       .sort((a, b) => {
+        const aGlide = a.slidePixelPos ? 1 : 0;
+        const bGlide = b.slidePixelPos ? 1 : 0;
+        if (aGlide !== bGlide) return aGlide - bGlide;
         const aHop = a.token.id === hoppingTokenId ? 1 : 0;
         const bHop = b.token.id === hoppingTokenId ? 1 : 0;
         if (aHop !== bHop) return aHop - bHop;
         if (a.selectable !== b.selectable) return Number(a.selectable) - Number(b.selectable);
         return a._screenY - b._screenY;
       });
-  }, [game.players, visualProgress, legal, trackLength, finishProgress, rotation, hoppingTokenId]);
+  }, [game.players, visualProgress, captureGlidePos, legal, trackLength, finishProgress, rotation, hoppingTokenId]);
 
   return (
     <div className="board-frame">

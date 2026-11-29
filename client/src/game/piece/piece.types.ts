@@ -12,6 +12,7 @@ export interface TokenRenderEntry {
   groupSize: number;
   offset: [number, number];
   finishPixelPos?: [number, number];
+  slidePixelPos?: [number, number];
 }
 
 export interface GamePieceProps {

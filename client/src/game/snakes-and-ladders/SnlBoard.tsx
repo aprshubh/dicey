@@ -109,7 +109,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
     });
 
     const stepCount = Math.max(0, move.steppedTo - move.from);
-    const STEP_MS = 145;
+    const STEP_MS = 340;
 
     const runPostHop = () => {
       if (cancelled) return;
@@ -119,7 +119,8 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
         soundFx.ladderClimb();
         const startPt = squareToPixel(move.steppedTo);
         const endPt = squareToPixel(move.finalTo);
-        const duration = 560;
+        const dist = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y);
+        const duration = Math.max(580, Math.min(950, Math.round(dist * 2.1)));
         const startedAt = performance.now();
 
         const tick = (now: number) => {
@@ -136,8 +137,8 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
-            setGlidePos(null);
             syncAll();
+            setGlidePos(null);
             onAnimatingChangeRef.current?.(false);
           }
         };
@@ -146,14 +147,15 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       }
 
       if (move.trigger === 'snake' && move.finalTo !== move.steppedTo) {
-        soundFx.snakeBite();
         const snakeDef = SNL_SNAKE_BY_HEAD[move.steppedTo];
         const { p0, c1, c2, p3 } = getSnakeCurve(
           move.steppedTo,
           move.finalTo,
           snakeDef?.curveSign ?? 1,
         );
-        const duration = 640;
+        const dist = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+        const duration = Math.max(720, Math.min(1150, Math.round(dist * 2.4)));
+        soundFx.snakeBite(duration / 1000);
         const startedAt = performance.now();
 
         const tick = (now: number) => {
@@ -167,8 +169,8 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
-            setGlidePos(null);
             syncAll();
+            setGlidePos(null);
             onAnimatingChangeRef.current?.(false);
           }
         };
@@ -198,7 +200,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
         timers.push(timerId);
       }
 
-      const doneTimer = window.setTimeout(runPostHop, stepCount * STEP_MS + 90);
+      const doneTimer = window.setTimeout(runPostHop, stepCount * STEP_MS + 140);
       timers.push(doneTimer);
     }
 
@@ -236,7 +238,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
         const isGliding = glidePos?.tokenId === item.tokenId;
         const offset = isGliding ? { x: 0, y: 0 } : getSnlClusterOffset(idx, group.length);
         const point = isGliding ? glidePos.point : { x: base.x + offset.x, y: base.y + offset.y };
-        const scale = group.length >= 3 ? 0.92 : group.length === 2 ? 1.05 : 1.24;
+        const scale = group.length >= 3 ? 1.08 : group.length === 2 ? 1.24 : 1.44;
         entries.push({
           player: item.player,
           tokenId: item.tokenId,
@@ -256,7 +258,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
   }, [game.players, visualProgress, glidePos]);
 
   return (
-    <div className="ludo-board-wrap snl-board-wrap">
+    <div className="board-frame snl-board-wrap">
       <svg
         className="ludo-svg snl-svg"
         viewBox="0 0 600 600"
@@ -289,7 +291,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
           {renderedPawns.map((entry) => (
             <g
               key={entry.tokenId}
-              className={`pawn-group ${hoppingTokenId === entry.tokenId ? 'pawn-hopping' : ''}`}
+              className={`pawn-group ${hoppingTokenId === entry.tokenId ? 'pawn-hopping' : ''} ${entry.isGliding ? 'pawn-gliding' : ''}`}
               transform={`translate(${entry.x}, ${entry.y})`}
             >
               <PawnSvg

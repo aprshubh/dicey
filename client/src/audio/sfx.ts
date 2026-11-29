@@ -1,4 +1,4 @@
-import { duckMusic, noiseBurst, tone } from './engine.js';
+import { duckMusic, noiseBurst, sweptNoiseBurst, tone } from './engine.js';
 
 const DICE_TAP_TIMES = [0, 0.052, 0.11, 0.18, 0.265, 0.365, 0.47, 0.56];
 const DICE_PITCHES = [320, 405, 355, 445, 375, 460, 335, 270];
@@ -59,11 +59,14 @@ export const soundFx = {
     });
   },
 
-  capture: () => {
-    duckMusic(0.75, 0.34);
-    noiseBurst('pieceMove', 0.065, 1150, 1.25, 0.14, 0);
-    tone('pieceMove', 680, 0.14, 'sawtooth', 0.062, 0, 220);
-    tone('pieceMove', 560, 0.26, 'triangle', 0.095, 0.028, 135);
+  capture: (durationSec = 0.78) => {
+    const dur = Math.max(0.45, Math.min(1.45, durationSec));
+    duckMusic(dur + 0.2, 0.34);
+    // Crisp pop on cut, then Ludo King–style smooth falling "suuuuu" whistle + airy swoosh
+    tone('pieceMove', 960, 0.045, 'sine', 0.065, 0, 620);
+    tone('pieceMove', 1520, dur, 'sine', 0.088, 0.02, 300);
+    tone('pieceMove', 760, dur * 0.96, 'sine', 0.04, 0.02, 160);
+    sweptNoiseBurst('pieceMove', dur * 0.94, 3200, 560, 3.2, 0.072, 0.015);
   },
 
   captureStep: (stepIndex: number, totalSteps: number) => {
@@ -73,8 +76,8 @@ export const soundFx = {
   },
 
   captureLand: () => {
-    tone('pieceMove', 220, 0.12, 'sine', 0.085, 0, 105);
-    noiseBurst('pieceMove', 0.028, 720, 2.0, 0.045, 0);
+    tone('pieceMove', 240, 0.11, 'sine', 0.075, 0, 115);
+    noiseBurst('pieceMove', 0.024, 680, 2.0, 0.036, 0);
   },
 
   safe: () => {
@@ -112,11 +115,14 @@ export const soundFx = {
     });
   },
 
-  snakeBite: () => {
-    duckMusic(0.75, 0.35);
-    noiseBurst('pieceMove', 0.14, 3400, 1.8, 0.065, 0);
-    tone('pieceMove', 620, 0.24, 'sawtooth', 0.055, 0.02, 180);
-    tone('pieceMove', 420, 0.36, 'triangle', 0.082, 0.1, 110);
+  snakeBite: (durationSec = 0.85) => {
+    const dur = Math.max(0.55, Math.min(1.35, durationSec));
+    duckMusic(dur + 0.2, 0.35);
+    // Subtle snake hiss into Ludo King–style smooth falling "suuuuu" whistle + airy swoosh
+    noiseBurst('pieceMove', 0.075, 4800, 2.2, 0.048, 0);
+    tone('pieceMove', 1480, dur, 'sine', 0.088, 0.025, 290);
+    tone('pieceMove', 740, dur * 0.96, 'sine', 0.04, 0.025, 155);
+    sweptNoiseBurst('pieceMove', dur * 0.94, 3100, 540, 3.2, 0.072, 0.02);
   },
 
   chatMessage: () => {

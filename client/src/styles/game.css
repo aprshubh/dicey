@@ -180,7 +180,7 @@
   inline-size: var(--board-size);
   block-size: var(--board-size);
   border-radius: 16px;
-  padding: 3px;
+  padding: 2px;
   background: var(--surface);
   border: 1.5px solid var(--border-ink);
   box-shadow: var(--shadow-md);
@@ -206,14 +206,13 @@
 
 .pawn-group {
   @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.36s var(--ease-in-out-smooth);
+    transition: transform 0.34s var(--ease-in-out-smooth);
   }
 }
 
-.pawn-group.pawn-captured {
-  @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.14s linear;
-  }
+.pawn-group.pawn-captured,
+.pawn-group.pawn-gliding {
+  transition: none;
 }
 
 .pawn-body {
@@ -244,14 +243,14 @@
 .pawn-body-hop {
   transform-origin: 0px 5px;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-hop-arc 0.36s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    animation: pawn-hop-arc 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
   }
 }
 
 .pawn-shadow-hop {
   transform-origin: 0.3px 6.1px;
   @media (prefers-reduced-motion: no-preference) {
-    animation: pawn-shadow-arc 0.36s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    animation: pawn-shadow-arc 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
   }
 }
 

@@ -281,3 +281,39 @@ export const noiseBurst = (
   src.start(now);
   src.stop(now + duration + 0.015);
 };
+
+export const sweptNoiseBurst = (
+  category: SfxCategory,
+  duration: number,
+  startFilterFreq: number,
+  endFilterFreq: number,
+  q: number,
+  gainPeak: number,
+  delay = 0,
+) => {
+  const audio = getCategoryAudio(category);
+  if (!audio) return;
+  const { ctx, out } = audio;
+  const now = ctx.currentTime + delay;
+
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+  src.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(Math.max(40, startFilterFreq), now);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFilterFreq), now + duration);
+  filter.Q.setValueAtTime(q, now);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(gainPeak, now + Math.min(0.045, duration * 0.16));
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(out);
+  src.start(now);
+  src.stop(now + duration + 0.02);
+};
