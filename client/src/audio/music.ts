@@ -1,4 +1,5 @@
 import {
+  computeMusicGain,
   ensureAudioNodes,
   getAudioSettingsRef,
   getExistingAudioNodes,
@@ -182,7 +183,6 @@ const playMusicPercussion = (
   }
 };
 
-const MUSIC_TARGET_GAIN = 1.15;
 const LOOKAHEAD_SEC = 0.16;
 const SCHEDULER_INTERVAL_MS = 55;
 
@@ -249,7 +249,7 @@ const startBackgroundMusicLoop = () => {
   const now = ctx.currentTime;
   musicOut.gain.cancelScheduledValues(now);
   musicOut.gain.setValueAtTime(Math.max(0.0001, musicOut.gain.value), now);
-  musicOut.gain.linearRampToValueAtTime(MUSIC_TARGET_GAIN, now + 0.35);
+  musicOut.gain.linearRampToValueAtTime(computeMusicGain(settings), now + 0.35);
 
   if (musicActive) {
     pumpMusicScheduler();

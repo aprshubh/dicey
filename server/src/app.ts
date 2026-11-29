@@ -3,6 +3,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import { config } from './config/index.js';
 import { authRouter } from './modules/auth/index.js';
+import { friendsRouter } from './modules/friends/index.js';
 import { matchRouter } from './modules/matches/index.js';
 import { realtimeTicketRouter } from './modules/realtime/index.js';
 import { roomRouter } from './modules/rooms/index.js';
@@ -41,6 +42,7 @@ app.use(originGuard);
 
 app.use(healthRouter);
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/friends', friendsRouter);
 app.use('/api/v1/rooms', roomRouter);
 app.use('/api/v1/matches', matchRouter);
 app.use('/api/v1/realtime', realtimeTicketRouter);

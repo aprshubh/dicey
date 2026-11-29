@@ -2,11 +2,16 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { authApi } from './api/auth.js';
 import { ApiError } from './api/client.js';
 import { realtimeClient } from './api/realtime.js';
+import type { RoomInviteEntry } from './api/friends.js';
+import { RoomInviteToast } from './components/hud/RoomInviteToast.js';
 import { HomeScreen, type AuthInitStatus } from './screens/HomeScreen.js';
 import type { OfflineSetupConfig } from './engine/offlineLudo.js';
 import { readBrowserLocation, splitUrl, useAppRouter } from './hooks/useAppRouter.js';
+import { useFriends } from './hooks/useFriends.js';
 import { useOfflineGame } from './hooks/useOfflineGame.js';
 import { useOnlineRoom } from './hooks/useOnlineRoom.js';
+import { useRoomChat } from './hooks/useRoomChat.js';
+import { useRoomVoice } from './hooks/useRoomVoice.js';
 import {
   DEFAULT_OFFLINE_SETTINGS,
   DEFAULT_ONLINE_CREATE_SETTINGS,
@@ -47,6 +52,9 @@ const AuthModal = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/modals/SettingsModal.js').then((mod) => ({ default: mod.SettingsModal })),
 );
+const FriendsModal = lazy(() =>
+  import('./components/modals/FriendsModal.js').then((mod) => ({ default: mod.FriendsModal })),
+);
 const GameTableScreen = lazy(() =>
   import('./screens/GameTableScreen.js').then((mod) => ({ default: mod.GameTableScreen })),
 );
@@ -85,6 +93,8 @@ function App() {
   const [themePref, setThemePref] = useState<ThemePreference>(getThemePreference);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [friendsMounted, setFriendsMounted] = useState(false);
 
   const soundOn = audioSettings.master;
 
@@ -106,6 +116,15 @@ function App() {
 
   const handleCloseSettings = useCallback(() => {
     setSettingsOpen(false);
+  }, []);
+
+  const handleOpenFriends = useCallback(() => {
+    setFriendsMounted(true);
+    setFriendsOpen(true);
+  }, []);
+
+  const handleCloseFriends = useCallback(() => {
+    setFriendsOpen(false);
   }, []);
 
   const handleChangeTheme = useCallback((pref: ThemePreference) => {
@@ -279,6 +298,47 @@ function App() {
     setLastDiceByColor,
     flashBanner,
   });
+
+  const isRoomCommsActive = Boolean(
+    user &&
+      room &&
+      room.status !== 'finished' &&
+      room.game?.phase !== 'finished' &&
+      (onlineScreenForHook === 'online-lobby' || onlineScreenForHook === 'online-game'),
+  );
+
+  const roomChat = useRoomChat({
+    room,
+    user,
+    enabled: isRoomCommsActive,
+  });
+
+  const roomVoice = useRoomVoice({
+    room,
+    user,
+    enabled: isRoomCommsActive,
+    onNotice: flashBanner,
+  });
+
+  const friendsState = useFriends(user);
+
+  const handleAcceptRoomInvite = useCallback(
+    async (invite: RoomInviteEntry) => {
+      void friendsState.dismissInvite(invite.id);
+      if (room && room.id === invite.roomId) return;
+      if (room && room.id !== invite.roomId) {
+        await teardownOnlineSession();
+      }
+      pushUrl(buildRouteUrl({ kind: 'online-lobby', tab: 'join', code: invite.roomCode }));
+      await handleOnlineJoin(invite.roomCode);
+    },
+    [friendsState, room, teardownOnlineSession, pushUrl, handleOnlineJoin],
+  );
+
+  const activeToastInvite =
+    user && onlineScreenForHook !== 'online-game'
+      ? friendsState.roomInvites.find((inv) => inv.roomId !== room?.id) ?? null
+      : null;
 
   roomCodeRef.current = room?.code ?? null;
 
@@ -738,6 +798,27 @@ function App() {
     </Suspense>
   ) : null;
 
+  const friendsOverlayNodes = (
+    <>
+      {friendsMounted && user && (
+        <Suspense fallback={null}>
+          <FriendsModal
+            open={friendsOpen}
+            onClose={handleCloseFriends}
+            friendsState={friendsState}
+            activeRoom={room}
+            onAcceptInvite={(inv) => void handleAcceptRoomInvite(inv)}
+          />
+        </Suspense>
+      )}
+      <RoomInviteToast
+        invite={activeToastInvite}
+        onJoin={(inv) => void handleAcceptRoomInvite(inv)}
+        onDismiss={(id) => void friendsState.dismissInvite(id)}
+      />
+    </>
+  );
+
   const leaveMatchConfirmModal = leaveConfirmOpen ? (
     <Suspense fallback={null}>
       <MotionModal
@@ -801,6 +882,8 @@ function App() {
           connectionStatus="disconnected"
           bannerText={bannerText}
           soundOn={soundOn}
+          chat={roomChat}
+          voice={roomVoice}
           onToggleSound={toggleSound}
           onOpenSettings={handleOpenSettings}
           onExit={handleExitOfflineMatch}
@@ -813,6 +896,7 @@ function App() {
         />
         {leaveMatchConfirmModal}
         {settingsModalNode}
+        {friendsOverlayNodes}
       </Suspense>
     );
   }
@@ -836,6 +920,8 @@ function App() {
           connectionStatus={connectionStatus}
           bannerText={bannerText}
           soundOn={soundOn}
+          chat={roomChat}
+          voice={roomVoice}
           onToggleSound={toggleSound}
           onOpenSettings={handleOpenSettings}
           onExit={() => void handleOnlineLeave()}
@@ -849,6 +935,7 @@ function App() {
         />
         {leaveMatchConfirmModal}
         {settingsModalNode}
+        {friendsOverlayNodes}
       </Suspense>
     );
   }
@@ -881,6 +968,10 @@ function App() {
           onCreateSettingsChange={handleOnlineCreateSettingsChange}
           onJoinCodeChange={handleOnlineJoinCodeChange}
           connectionStatus={connectionStatus}
+          chat={roomChat}
+          voice={roomVoice}
+          friendsState={friendsState}
+          onOpenFriends={handleOpenFriends}
           onReconnect={() => realtimeClient.reconnectNow()}
           onCreateRoom={(options) => void handleOnlineCreate(options)}
           onJoinRoom={(code) => void handleOnlineJoin(code)}
@@ -903,6 +994,7 @@ function App() {
           />
         )}
         {settingsModalNode}
+        {friendsOverlayNodes}
       </Suspense>
     );
   }
@@ -943,6 +1035,8 @@ function App() {
       onOpenSettings={handleOpenSettings}
       onOpenLogin={handleOpenLogin}
       onOpenProfile={handleOpenProfile}
+      onOpenFriends={user ? handleOpenFriends : undefined}
+      friendsBadgeCount={friendsState.badgeCount}
       onLogout={() => void handleLogout()}
       onPlayOnline={() => handlePlayOnlineTap()}
       onOpenOfflineSetup={(mode) => handleOpenOfflineSetup(mode)}
@@ -950,6 +1044,7 @@ function App() {
     >
       {sharedHomeModals}
       {settingsModalNode}
+      {friendsOverlayNodes}
     </HomeScreen>
   );
 }

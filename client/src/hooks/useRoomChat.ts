@@ -17,6 +17,8 @@ interface UseRoomChatOptions {
   enabled: boolean;
 }
 
+export type RoomChatState = ReturnType<typeof useRoomChat>;
+
 export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isOpen, setIsOpen] = useState(false);

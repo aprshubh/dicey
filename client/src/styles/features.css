@@ -756,6 +756,101 @@
   outline-offset: 3px;
 }
 
+.settings-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding: 0.65rem 0.9rem 0.78rem;
+  border-top: 1px solid var(--border-subtle);
+  transition: opacity 0.15s ease;
+}
+
+.settings-slider-row + .settings-switch-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-slider-row.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.settings-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.settings-slider-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.settings-slider-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--surface-muted);
+  border: 1.25px solid var(--border-ink);
+  border-radius: 999px;
+  padding: 0.08rem 0.44rem;
+  min-inline-size: 44px;
+  text-align: center;
+}
+
+.dicey-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 100%;
+  block-size: 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-ink);
+  background: linear-gradient(
+    to right,
+    var(--lime) 0%,
+    var(--lime) var(--slider-pct, 80%),
+    var(--surface-muted) var(--slider-pct, 80%),
+    var(--surface-muted) 100%
+  );
+  cursor: pointer;
+  margin: 0;
+  touch-action: pan-y;
+}
+
+.dicey-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-out);
+}
+
+.dicey-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.dicey-slider::-moz-range-thumb {
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--border-ink);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+.dicey-slider:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 3px;
+}
+
 /* ============================================================================
    Game Switcher (Home Screen) & Snakes & Ladders Board / HUD
    ============================================================================ */
@@ -883,4 +978,240 @@
   inline-size: 24px;
   block-size: 28px;
   overflow: visible;
+}
+
+/* ============================================================================
+   Friends Modal, Lobby Invite Drawer & Live Room Invite Toast
+   ============================================================================ */
+.friends-dialog {
+  max-inline-size: 460px;
+}
+
+.friends-body {
+  margin-block-start: 0.75rem;
+  max-block-size: min(56vh, 380px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.friends-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 1.4rem 0.8rem;
+  color: var(--ink-muted);
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.friends-requests-stack,
+.friends-subsection,
+.friends-add-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.friends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 0.58rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+}
+
+.friend-invite-row {
+  background: color-mix(in srgb, var(--lime) 14%, var(--surface));
+}
+
+.friend-avatar {
+  inline-size: 32px;
+  block-size: 32px;
+  font-size: 0.84rem;
+  flex: none;
+}
+
+.friend-avatar-sm {
+  inline-size: 26px;
+  block-size: 26px;
+  font-size: 0.75rem;
+  flex: none;
+}
+
+.friend-meta {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.friend-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-handle {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  flex: none;
+}
+
+.friend-invite-btn {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  border-color: var(--border-ink);
+  font-weight: 800;
+}
+
+.friend-status-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  background: var(--surface-muted);
+  border: 1.25px solid var(--border-ink);
+  border-radius: 999px;
+  padding: 0.18rem 0.5rem;
+}
+
+.friends-search-input {
+  text-align: left;
+  letter-spacing: normal;
+  font-family: inherit;
+  font-size: 0.88rem;
+  padding: 0.6rem 0.8rem;
+}
+
+/* Lobby inline invite friends drawer */
+.lobby-seats-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.lobby-invite-toggle {
+  font-size: 0.72rem;
+  padding: 0.22rem 0.58rem;
+}
+
+.lobby-invite-toggle.is-open {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+}
+
+.lobby-invite-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.58rem;
+  border-radius: 0.9rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface-muted);
+}
+
+.lobby-invite-notice {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 0.22rem 0.4rem;
+}
+
+.lobby-invite-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.lobby-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  max-block-size: 168px;
+  overflow-y: auto;
+}
+
+.lobby-invite-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.75rem;
+  border: 1.25px solid var(--border-ink);
+  background: var(--surface);
+}
+
+/* Floating live incoming room invite toast */
+.room-invite-toast {
+  position: fixed;
+  inset-block-start: 14px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  inline-size: min(calc(100vw - 24px), 430px);
+  padding: 0.65rem 0.8rem;
+  border-radius: 1rem;
+  border: 2px solid var(--border-ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.room-invite-toast-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-inline-size: 0;
+}
+
+.room-invite-toast-kicker {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.room-invite-toast-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.room-invite-toast-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
 }

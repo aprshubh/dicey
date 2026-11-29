@@ -49,6 +49,50 @@ const SwitchRow: React.FC<SwitchRowProps> = ({
   </label>
 );
 
+interface VolumeSliderRowProps {
+  id: string;
+  title: string;
+  value: number; // 0..1
+  disabled?: boolean;
+  onChange: (value: number) => void;
+  onCommit?: () => void;
+}
+
+const VolumeSliderRow: React.FC<VolumeSliderRowProps> = ({
+  id,
+  title,
+  value,
+  disabled = false,
+  onChange,
+  onCommit,
+}) => {
+  const pct = Math.round(value * 100);
+  return (
+    <div className={`settings-slider-row ${disabled ? 'is-disabled' : ''}`}>
+      <div className="settings-slider-head">
+        <label htmlFor={id} className="settings-slider-title">
+          {title}
+        </label>
+        <span className="settings-slider-value">{pct}%</span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={pct}
+        disabled={disabled}
+        className="dicey-slider"
+        style={{ '--slider-pct': `${pct}%` } as React.CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value) / 100)}
+        onPointerUp={() => onCommit?.()}
+        onKeyUp={() => onCommit?.()}
+      />
+    </div>
+  );
+};
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
@@ -118,7 +162,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </section>
 
       <section className="settings-section" aria-label="Sound and music">
-        <p className="setup-label">Sound</p>
+        <p className="setup-label">Sound & Volume</p>
         <div className="settings-card">
           <SwitchRow
             id={`${baseId}-master`}
@@ -129,6 +173,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onUpdateAudio({ master: checked });
               if (checked) soundFx.click();
             }}
+          />
+          <VolumeSliderRow
+            id={`${baseId}-master-vol`}
+            title="Master Volume"
+            value={audioSettings.masterVolume}
+            disabled={!audioSettings.master}
+            onChange={(val) => onUpdateAudio({ masterVolume: val })}
+            onCommit={() => soundFx.click()}
+          />
+          <VolumeSliderRow
+            id={`${baseId}-sfx-vol`}
+            title="Game Effects Volume"
+            value={audioSettings.sfxVolume}
+            disabled={!audioSettings.master || (!gameEffectsOn && !uiChatOn)}
+            onChange={(val) => onUpdateAudio({ sfxVolume: val })}
+            onCommit={() => soundFx.step(2)}
+          />
+          <VolumeSliderRow
+            id={`${baseId}-music-vol`}
+            title="Music Volume"
+            value={audioSettings.musicVolume}
+            disabled={!audioSettings.master || !audioSettings.music}
+            onChange={(val) => onUpdateAudio({ musicVolume: val })}
+          />
+          <VolumeSliderRow
+            id={`${baseId}-voice-vol`}
+            title="Voice Chat Volume"
+            value={audioSettings.voiceVolume}
+            onChange={(val) => onUpdateAudio({ voiceVolume: val })}
           />
           <SwitchRow
             id={`${baseId}-music`}

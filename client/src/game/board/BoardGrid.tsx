@@ -130,7 +130,7 @@ export const BoardGrid: React.FC<BoardGridProps> = ({
                   ? 'blue'
                   : null;
         const isSafe = SAFE_CELLS.has(index);
-        const fill = startColor ? COLOR_PALETTE[startColor].main : 'var(--board-surface, #ffffff)';
+        const fill = startColor ? COLOR_PALETTE[startColor].board : 'var(--board-surface, #f2eee4)';
         const cx = col * 40 + 20;
         const cy = row * 40 + 20;
 
@@ -142,20 +142,20 @@ export const BoardGrid: React.FC<BoardGridProps> = ({
               width="40"
               height="40"
               fill={fill}
-              stroke="var(--board-cell-stroke, #cbd5e1)"
+              stroke="var(--board-cell-stroke, #b5bfce)"
               strokeWidth="1.2"
             />
             {isSafe &&
               renderStar(
                 cx,
                 cy,
-                startColor ? '#ffffff' : 'var(--board-star-neutral, #94a3b8)',
+                startColor ? '#ffffff' : 'var(--board-star-neutral, #7c8aa0)',
                 `star-${index}`,
               )}
-            {index === 50 && renderEntryArrow(cx, cy, 0, COLOR_PALETTE.red.main, 'arrow-red')}
-            {index === 11 && renderEntryArrow(cx, cy, 90, COLOR_PALETTE.green.main, 'arrow-green')}
-            {index === 24 && renderEntryArrow(cx, cy, 180, COLOR_PALETTE.yellow.main, 'arrow-yellow')}
-            {index === 37 && renderEntryArrow(cx, cy, 270, COLOR_PALETTE.blue.main, 'arrow-blue')}
+            {index === 50 && renderEntryArrow(cx, cy, 0, COLOR_PALETTE.red.board, 'arrow-red')}
+            {index === 11 && renderEntryArrow(cx, cy, 90, COLOR_PALETTE.green.board, 'arrow-green')}
+            {index === 24 && renderEntryArrow(cx, cy, 180, COLOR_PALETTE.yellow.board, 'arrow-yellow')}
+            {index === 37 && renderEntryArrow(cx, cy, 270, COLOR_PALETTE.blue.board, 'arrow-blue')}
           </g>
         );
       })}
@@ -170,7 +170,7 @@ export const BoardGrid: React.FC<BoardGridProps> = ({
               y={row * 40}
               width="40"
               height="40"
-              fill={COLOR_PALETTE[color].main}
+              fill={COLOR_PALETTE[color].board}
               stroke="#ffffff99"
               strokeWidth="1.2"
             />

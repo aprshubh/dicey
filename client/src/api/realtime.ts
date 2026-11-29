@@ -1,5 +1,6 @@
 import { request } from './client.ts';
 import { syncServerClock } from './rooms.ts';
+import type { RoomInviteEntry } from './friends.ts';
 import type { ChatMessage, RealtimeConnectionStatus, RoomDocument } from '../types.ts';
 
 interface TicketResponse {
@@ -16,6 +17,11 @@ export type RealtimeEvent = {
   roomId?: string;
   room?: RoomDocument;
   userId?: string;
+  fromUserId?: string;
+  targetUserId?: string;
+  micOn?: boolean;
+  joined?: boolean;
+  payload?: Record<string, unknown>;
   status?: 'online' | 'offline' | string;
   code?: string;
   message?: string;
@@ -25,6 +31,7 @@ export type RealtimeEvent = {
   latencyMs?: number | null;
   chatMessage?: ChatMessage;
   messages?: ChatMessage[];
+  invite?: RoomInviteEntry;
 };
 
 export type RealtimeListener = (event: RealtimeEvent) => void;
@@ -204,6 +211,35 @@ class RealtimeClient {
   sendChatMessage(roomId: string, text: string): boolean {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ type: 'room:chat', roomId, text }));
+      return true;
+    }
+    return false;
+  }
+
+  sendVoiceState(roomId: string, micOn: boolean, joined = true): boolean {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: 'voice:state', roomId, micOn, joined }));
+      return true;
+    }
+    return false;
+  }
+
+  sendVoiceSyncRequest(roomId: string): boolean {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: 'voice:sync-request', roomId }));
+      return true;
+    }
+    return false;
+  }
+
+  sendVoiceSignal(
+    type: 'voice:offer' | 'voice:answer' | 'voice:ice',
+    roomId: string,
+    targetUserId: string,
+    payload: Record<string, unknown>,
+  ): boolean {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type, roomId, targetUserId, payload }));
       return true;
     }
     return false;

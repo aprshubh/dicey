@@ -211,9 +211,25 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
                 }
                 return;
             }
-            if (!message.roomId) return;
+            if (!message.roomId) {
+                if (typeof message.targetUserId === 'string') {
+                    const userPeers = connectionsByUser.get(message.targetUserId);
+                    if (userPeers) {
+                        for (const peer of userPeers) peer.send(message);
+                    }
+                }
+                return;
+            }
             const peers = connectionsByRoom.get(message.roomId);
             if (!peers) return;
+            if (typeof message.targetUserId === 'string') {
+                for (const peer of peers) {
+                    if (peer.userId === message.targetUserId) {
+                        peer.send(message);
+                    }
+                }
+                return;
+            }
             for (const peer of peers) peer.send(message);
         } catch (error) {
             console.error('Invalid realtime pub/sub payload:', error);

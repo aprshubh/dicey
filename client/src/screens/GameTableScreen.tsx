@@ -8,12 +8,13 @@ import {
 } from '../engine/offlineLudo.js';
 import { bannerVariants, victoryCardVariants } from '../animations/index.js';
 import { soundFx } from '../audio/index.js';
-import { PlayerTray } from '../components/hud/PlayerTray.js';
+import { PlayerTray, type PlayerTrayVoiceProps } from '../components/hud/PlayerTray.js';
 import { RoomChatPanel } from '../components/hud/RoomChatPanel.js';
 import { Modal } from '../components/ui/Modal.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
 import { BOARD_PERSPECTIVE, LudoBoard, SNL_BOARD_SIZE, SnlBoard, legalMovesForOnline } from '../game/index.js';
-import { useRoomChat } from '../hooks/useRoomChat.js';
+import type { RoomChatState } from '../hooks/useRoomChat.js';
+import type { RoomVoiceState } from '../hooks/useRoomVoice.js';
 import type {
   GamePlayer,
   GameState,
@@ -38,6 +39,8 @@ interface GameTableScreenProps {
   connectionStatus: RealtimeConnectionStatus;
   bannerText: string | null;
   soundOn: boolean;
+  chat?: RoomChatState | null;
+  voice?: RoomVoiceState | null;
   onToggleSound: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
@@ -65,6 +68,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   connectionStatus,
   bannerText,
   soundOn,
+  chat = null,
+  voice = null,
   onToggleSound,
   onOpenSettings,
   onExit,
@@ -81,16 +86,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const isChatAvailable = Boolean(
     !isOfflineScreen &&
+      chat &&
       room &&
       room.status !== 'finished' &&
       activeGame?.phase !== 'finished',
   );
 
-  const chat = useRoomChat({
-    room,
-    user,
-    enabled: isChatAvailable,
-  });
+  const isVoiceAvailable = Boolean(
+    !isOfflineScreen &&
+      voice &&
+      room &&
+      user &&
+      room.status !== 'finished' &&
+      activeGame?.phase !== 'finished',
+  );
 
   useEffect(() => {
     return () => {
@@ -159,6 +168,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         : lastDiceByColor[color] ?? null;
     const rolling = (isTurn && isRolling) || (!isOfflineScreen && opponentRollingColor === color);
 
+    const trayVoice: PlayerTrayVoiceProps | null =
+      isVoiceAvailable && voice && player && user
+        ? (() => {
+            const isSelf = player.id === user.id;
+            return {
+              isSelf,
+              micOn: isSelf ? voice.micOn : Boolean(voice.remoteMicByUserId[player.id]),
+              micBusy: isSelf ? voice.micBusy : false,
+              speakerOn: isSelf
+                ? voice.speakerOn
+                : voice.speakerOn && !voice.mutedPeers[player.id],
+              isSpeaking: Boolean(voice.speakingByUserId[player.id]),
+              onToggleMic: isSelf ? () => void voice.toggleMic() : undefined,
+              onToggleSpeaker: isSelf
+                ? voice.toggleSpeaker
+                : () => voice.togglePeerMute(player.id),
+            };
+          })()
+        : null;
+
     return (
       <PlayerTray
         gameType={gameType}
@@ -177,9 +206,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         secondsLeft={secondsLeft}
         showTimer={!isOfflineScreen}
         chatBubble={
-          isChatAvailable && player ? chat.bubblesByPlayerId[player.id] ?? null : null
+          isChatAvailable && chat && player ? chat.bubblesByPlayerId[player.id] ?? null : null
         }
-        onChatBubbleClick={chat.openChat}
+        onChatBubbleClick={chat?.openChat}
+        voice={trayVoice}
         onRoll={onRoll}
       />
     );
@@ -333,7 +363,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         )}
 
         <div className="topbar-right-actions">
-          {isChatAvailable && (
+          {isChatAvailable && chat && (
             <button
               type="button"
               className={`icon-pill-btn chat-toggle-btn ${chat.isOpen ? 'is-open' : ''}`}
@@ -457,7 +487,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       </section>
 
       {/* Ephemeral Room Chat Panel (online active matches only) */}
-      {isChatAvailable && (
+      {isChatAvailable && chat && (
         <RoomChatPanel
           open={chat.isOpen}
           messages={chat.messages}

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { createChatBubbleVariants } from '../../animations/index.js';
 import { COLOR_PALETTE } from '../../constants/colors.js';
 import { Dice3D, PawnSvg } from '../../game/index.js';
+import { VoiceControls } from './VoiceControls.js';
 import type {
   ChatNotificationBubble,
   GamePlayer,
@@ -10,6 +11,16 @@ import type {
   PlayerColor,
   TokensToWin,
 } from '../../types.js';
+
+export interface PlayerTrayVoiceProps {
+  isSelf: boolean;
+  micOn: boolean;
+  micBusy?: boolean;
+  speakerOn: boolean;
+  isSpeaking: boolean;
+  onToggleMic?: () => void;
+  onToggleSpeaker: () => void;
+}
 
 interface PlayerTrayProps {
   gameType?: GameType;
@@ -29,6 +40,7 @@ interface PlayerTrayProps {
   showTimer: boolean;
   chatBubble?: ChatNotificationBubble | null;
   onChatBubbleClick?: () => void;
+  voice?: PlayerTrayVoiceProps | null;
   onRoll: () => void;
 }
 
@@ -50,6 +62,7 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
   showTimer,
   chatBubble = null,
   onChatBubbleClick,
+  voice = null,
   onRoll,
 }) => {
   if (!player) {
@@ -87,30 +100,46 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
           <span className={`tray-timer ${secondsLeft <= 8 ? 'low' : ''}`}>{secondsLeft}s</span>
         )}
       </div>
-      {isSnl ? (
-        <div className="tray-snl-progress" aria-label={`Square ${snlSquare} of 100`}>
-          <span className="snl-sq-pill">Sq {snlSquare}/100</span>
-          <span className="snl-bar-track" aria-hidden="true">
-            <span
-              className="snl-bar-fill"
-              style={{
-                width: `${Math.min(100, snlSquare)}%`,
-                backgroundColor: pal.main,
-              }}
-            />
-          </span>
-        </div>
-      ) : (
-        <div className="tray-home-dots" aria-label={`${homeCount} of ${tokensToWin} home`}>
-          {dotIndices.map((i) => (
-            <span
-              key={i}
-              className={`home-dot ${i < homeCount ? 'filled' : ''}`}
-              style={{ '--dot-color': pal.main } as React.CSSProperties}
-            />
-          ))}
-        </div>
-      )}
+      <div className="tray-sub-row">
+        {isSnl ? (
+          <div className="tray-snl-progress" aria-label={`Square ${snlSquare} of 100`}>
+            <span className="snl-sq-pill">Sq {snlSquare}/100</span>
+            <span className="snl-bar-track" aria-hidden="true">
+              <span
+                className="snl-bar-fill"
+                style={{
+                  width: `${Math.min(100, snlSquare)}%`,
+                  backgroundColor: pal.main,
+                }}
+              />
+            </span>
+          </div>
+        ) : (
+          <div className="tray-home-dots" aria-label={`${homeCount} of ${tokensToWin} home`}>
+            {dotIndices.map((i) => (
+              <span
+                key={i}
+                className={`home-dot ${i < homeCount ? 'filled' : ''}`}
+                style={{ '--dot-color': pal.main } as React.CSSProperties}
+              />
+            ))}
+          </div>
+        )}
+        {voice && (
+          <VoiceControls
+            isSelf={voice.isSelf}
+            playerName={player.name}
+            micOn={voice.micOn}
+            micBusy={voice.micBusy}
+            speakerOn={voice.speakerOn}
+            isSpeaking={voice.isSpeaking}
+            accentColor={pal.main}
+            size="tray"
+            onToggleMic={voice.onToggleMic}
+            onToggleSpeaker={voice.onToggleSpeaker}
+          />
+        )}
+      </div>
     </div>
   );
 
@@ -131,7 +160,7 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
 
   return (
     <div
-      className={`player-tray tray-${align} ${isTurn ? 'tray-active' : ''}`}
+      className={`player-tray tray-${align} ${isTurn ? 'tray-active' : ''} ${voice?.isSpeaking ? 'tray-speaking' : ''}`}
       data-tray-color={color}
       style={{ '--tray-color': pal.main } as React.CSSProperties}
     >

@@ -205,11 +205,11 @@
   --alert-info-bg-dark: #143322;
   --alert-info-text-light: #14532d;
   --alert-info-text-dark: #86efac;
-  --board-surface-light: #ffffff;
+  --board-surface-light: #f2eee4;
   --board-surface-dark: #161924;
-  --board-cell-stroke-light: #cbd5e1;
+  --board-cell-stroke-light: #b5bfce;
   --board-cell-stroke-dark: #323952;
-  --board-star-neutral-light: #94a3b8;
+  --board-star-neutral-light: #7c8aa0;
   --board-star-neutral-dark: #8c97b5;
   --board-socket-outer-light: #f1f5f9;
   --board-socket-outer-dark: #202536;

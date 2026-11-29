@@ -24,6 +24,26 @@ const CHAT_RATE_MAX_MESSAGES = 5;
 const CHAT_TTL_SECONDS = 24 * 60 * 60;
 const chatRateByPeer = new WeakMap<WebSocketPeer, number[]>();
 
+const VOICE_SIGNAL_TYPES = new Set(['voice:offer', 'voice:answer', 'voice:ice']);
+const VOICE_RATE_WINDOW_MS = 5_000;
+const VOICE_RATE_MAX_MESSAGES = 80;
+const MAX_VOICE_PAYLOAD_BYTES = 16_384;
+const voiceRateByPeer = new WeakMap<WebSocketPeer, number[]>();
+
+const isVoiceRateLimited = (peer: WebSocketPeer): boolean => {
+    const now = Date.now();
+    const recent = (voiceRateByPeer.get(peer) ?? []).filter(
+        (timestamp) => now - timestamp < VOICE_RATE_WINDOW_MS,
+    );
+    if (recent.length >= VOICE_RATE_MAX_MESSAGES) {
+        voiceRateByPeer.set(peer, recent);
+        return true;
+    }
+    recent.push(now);
+    voiceRateByPeer.set(peer, recent);
+    return false;
+};
+
 const isChatRateLimited = (peer: WebSocketPeer): boolean => {
     const now = Date.now();
     const recent = (chatRateByPeer.get(peer) ?? []).filter(
@@ -186,6 +206,14 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
                         status: 'offline',
                     }),
                 );
+                await redisClient.publish(
+                    'dicey:realtime',
+                    JSON.stringify({
+                        type: 'voice:leave',
+                        roomId,
+                        userId: peer.userId,
+                    }),
+                );
             }
         } catch (error) {
             console.error('Room presence unsubscribe cleanup failed:', error);
@@ -272,7 +300,105 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
         return;
     }
 
-    sendError(peer, 'UNSUPPORTED_MESSAGE', 'Use room:subscribe, room:unsubscribe, room:chat or ping.');
+    if (message.type === 'voice:state') {
+        if (!(await isPeerSessionValid(peer))) return;
+        const roomId = typeof message.roomId === 'string' ? message.roomId : '';
+        if (!roomId || !peer.rooms.has(roomId)) {
+            sendError(peer, 'ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before using voice chat.');
+            return;
+        }
+        if (isVoiceRateLimited(peer)) return;
+
+        const micOn = Boolean(message.micOn);
+        const joined = message.joined === undefined ? true : Boolean(message.joined);
+        try {
+            await redisClient.publish(
+                'dicey:realtime',
+                JSON.stringify({
+                    type: 'voice:state',
+                    roomId,
+                    userId: peer.userId,
+                    micOn,
+                    joined,
+                }),
+            );
+        } catch (error) {
+            console.error('Voice state broadcast failed:', error);
+        }
+        return;
+    }
+
+    if (message.type === 'voice:sync-request') {
+        if (!(await isPeerSessionValid(peer))) return;
+        const roomId = typeof message.roomId === 'string' ? message.roomId : '';
+        if (!roomId || !peer.rooms.has(roomId)) return;
+        if (isVoiceRateLimited(peer)) return;
+
+        try {
+            await redisClient.publish(
+                'dicey:realtime',
+                JSON.stringify({
+                    type: 'voice:sync-request',
+                    roomId,
+                    userId: peer.userId,
+                }),
+            );
+        } catch (error) {
+            console.error('Voice sync broadcast failed:', error);
+        }
+        return;
+    }
+
+    if (typeof message.type === 'string' && VOICE_SIGNAL_TYPES.has(message.type)) {
+        if (!(await isPeerSessionValid(peer))) return;
+        const roomId = typeof message.roomId === 'string' ? message.roomId : '';
+        const targetUserId = typeof message.targetUserId === 'string' ? message.targetUserId : '';
+        if (!roomId || !peer.rooms.has(roomId)) {
+            sendError(peer, 'ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before signaling voice.');
+            return;
+        }
+        if (!targetUserId || targetUserId.length > 64 || targetUserId === peer.userId) {
+            sendError(peer, 'INVALID_VOICE_TARGET', 'A valid targetUserId is required.');
+            return;
+        }
+        if (isVoiceRateLimited(peer)) return;
+
+        const payload = message.payload;
+        if (!payload || typeof payload !== 'object') {
+            sendError(peer, 'INVALID_VOICE_PAYLOAD', 'Voice signaling payload is required.');
+            return;
+        }
+        let serialized: string;
+        try {
+            serialized = JSON.stringify({
+                type: message.type,
+                roomId,
+                fromUserId: peer.userId,
+                targetUserId,
+                payload,
+            });
+        } catch {
+            sendError(peer, 'INVALID_VOICE_PAYLOAD', 'Voice signaling payload could not be serialized.');
+            return;
+        }
+        if (Buffer.byteLength(serialized, 'utf8') > MAX_VOICE_PAYLOAD_BYTES) {
+            sendError(peer, 'VOICE_PAYLOAD_TOO_LARGE', 'Voice signaling payload exceeds size limit.');
+            return;
+        }
+
+        try {
+            await redisClient.publish('dicey:realtime', serialized);
+        } catch (error) {
+            console.error('Voice signal relay failed:', error);
+        }
+        return;
+    }
+
+    sendError(
+        peer,
+        'UNSUPPORTED_MESSAGE',
+        'Use room:subscribe, room:unsubscribe, room:chat, voice:* or ping.',
+    );
 };
 
 export const removePeer = async (peer: WebSocketPeer): Promise<void> => {
@@ -303,6 +429,14 @@ export const removePeer = async (peer: WebSocketPeer): Promise<void> => {
                         roomId,
                         userId: peer.userId,
                         status: 'offline',
+                    }),
+                );
+                await redisClient.publish(
+                    'dicey:realtime',
+                    JSON.stringify({
+                        type: 'voice:leave',
+                        roomId,
+                        userId: peer.userId,
                     }),
                 );
             }

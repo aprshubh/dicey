@@ -5,9 +5,16 @@ export interface AudioSettings {
   touch: boolean;
   chat: boolean;
   music: boolean;
+  masterVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  musicVolume: number; // 0..1
+  voiceVolume: number; // 0..1
 }
 
-export type SfxCategory = keyof Omit<AudioSettings, 'master' | 'music'>;
+export type SfxCategory = keyof Omit<
+  AudioSettings,
+  'master' | 'music' | 'masterVolume' | 'sfxVolume' | 'musicVolume' | 'voiceVolume'
+>;
 export type AudioSettingsListener = (settings: AudioSettings) => void;
 
 export interface AudioGraphNodes {
@@ -21,6 +28,21 @@ export interface AudioGraphNodes {
 const LEGACY_SOUND_STORAGE_KEY = 'dicey:sound';
 const AUDIO_SETTINGS_STORAGE_KEY = 'dicey:audio-settings';
 
+// Boosted baseline gains so SFX and BGM sound clear, punchy & loud with headroom for sliders
+export const BASE_SFX_GAIN = 6.8;
+export const BASE_MUSIC_GAIN = 2.2;
+
+const clampVolume = (value: unknown, fallback: number): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(1, Math.round(value * 100) / 100));
+};
+
+// Perceptual curve so dragging a slider from 0% -> 100% feels natural to human ears
+export const perceptualGain = (volume: number): number => {
+  const clamped = Math.max(0, Math.min(1, volume));
+  return clamped <= 0.001 ? 0 : Math.pow(clamped, 1.45);
+};
+
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   master: true,
   dice: true,
@@ -28,6 +50,10 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   touch: true,
   chat: true,
   music: true,
+  masterVolume: 0.85,
+  sfxVolume: 0.9,
+  musicVolume: 0.65,
+  voiceVolume: 0.95,
 };
 
 const settingsListeners = new Set<AudioSettingsListener>();
@@ -48,6 +74,10 @@ const loadInitialAudioSettings = (): AudioSettings => {
         touch: typeof parsed.touch === 'boolean' ? parsed.touch : DEFAULT_AUDIO_SETTINGS.touch,
         chat: typeof parsed.chat === 'boolean' ? parsed.chat : DEFAULT_AUDIO_SETTINGS.chat,
         music: typeof parsed.music === 'boolean' ? parsed.music : DEFAULT_AUDIO_SETTINGS.music,
+        masterVolume: clampVolume(parsed.masterVolume, DEFAULT_AUDIO_SETTINGS.masterVolume),
+        sfxVolume: clampVolume(parsed.sfxVolume, DEFAULT_AUDIO_SETTINGS.sfxVolume),
+        musicVolume: clampVolume(parsed.musicVolume, DEFAULT_AUDIO_SETTINGS.musicVolume),
+        voiceVolume: clampVolume(parsed.voiceVolume, DEFAULT_AUDIO_SETTINGS.voiceVolume),
       };
     }
     const legacy = window.localStorage.getItem(LEGACY_SOUND_STORAGE_KEY);
@@ -61,6 +91,35 @@ const loadInitialAudioSettings = (): AudioSettings => {
 };
 
 let audioSettings: AudioSettings = loadInitialAudioSettings();
+
+export const computeSfxGain = (settings: AudioSettings = audioSettings): number => {
+  if (!settings.master) return 0.0001;
+  const level = perceptualGain(settings.masterVolume) * perceptualGain(settings.sfxVolume);
+  return Math.max(0.0001, BASE_SFX_GAIN * level);
+};
+
+export const computeMusicGain = (settings: AudioSettings = audioSettings): number => {
+  if (!settings.master || !settings.music) return 0.0001;
+  const level = perceptualGain(settings.masterVolume) * perceptualGain(settings.musicVolume);
+  return Math.max(0.0001, BASE_MUSIC_GAIN * level);
+};
+
+const syncLiveGains = () => {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  if (masterGain) {
+    const targetSfx = computeSfxGain(audioSettings);
+    masterGain.gain.cancelScheduledValues(now);
+    masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now);
+    masterGain.gain.linearRampToValueAtTime(targetSfx, now + 0.04);
+  }
+  if (musicGain && musicActiveFlag) {
+    const targetMusic = computeMusicGain(audioSettings);
+    musicGain.gain.cancelScheduledValues(now);
+    musicGain.gain.setValueAtTime(Math.max(0.0001, musicGain.gain.value), now);
+    musicGain.gain.linearRampToValueAtTime(targetMusic, now + 0.06);
+  }
+};
 
 const persistAudioSettings = () => {
   if (typeof window === 'undefined') return;
@@ -77,8 +136,28 @@ export const getAudioSettings = (): AudioSettings => ({ ...audioSettings });
 export const getAudioSettingsRef = (): Readonly<AudioSettings> => audioSettings;
 
 export const updateAudioSettings = (partial: Partial<AudioSettings>): AudioSettings => {
-  audioSettings = { ...audioSettings, ...partial };
+  audioSettings = {
+    ...audioSettings,
+    ...partial,
+    masterVolume:
+      partial.masterVolume !== undefined
+        ? clampVolume(partial.masterVolume, audioSettings.masterVolume)
+        : audioSettings.masterVolume,
+    sfxVolume:
+      partial.sfxVolume !== undefined
+        ? clampVolume(partial.sfxVolume, audioSettings.sfxVolume)
+        : audioSettings.sfxVolume,
+    musicVolume:
+      partial.musicVolume !== undefined
+        ? clampVolume(partial.musicVolume, audioSettings.musicVolume)
+        : audioSettings.musicVolume,
+    voiceVolume:
+      partial.voiceVolume !== undefined
+        ? clampVolume(partial.voiceVolume, audioSettings.voiceVolume)
+        : audioSettings.voiceVolume,
+  };
   persistAudioSettings();
+  syncLiveGains();
   const snapshot = { ...audioSettings };
   settingsListeners.forEach((fn) => fn(snapshot));
   return snapshot;
@@ -118,20 +197,20 @@ export const ensureAudioNodes = (): AudioGraphNodes | null => {
   if (!audioCtx) {
     audioCtx = new Ctor();
     const compressor = audioCtx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-10, audioCtx.currentTime);
-    compressor.knee.setValueAtTime(16, audioCtx.currentTime);
-    compressor.ratio.setValueAtTime(4.0, audioCtx.currentTime);
-    compressor.attack.setValueAtTime(0.006, audioCtx.currentTime);
-    compressor.release.setValueAtTime(0.16, audioCtx.currentTime);
+    compressor.threshold.setValueAtTime(-6, audioCtx.currentTime);
+    compressor.knee.setValueAtTime(14, audioCtx.currentTime);
+    compressor.ratio.setValueAtTime(3.5, audioCtx.currentTime);
+    compressor.attack.setValueAtTime(0.005, audioCtx.currentTime);
+    compressor.release.setValueAtTime(0.14, audioCtx.currentTime);
 
-    // Warm lowpass on the SFX bus rolls off harsh >3.6kHz digital edge while keeping SFX clear & punchy
+    // Warm lowpass on the SFX bus rolls off harsh >4.2kHz digital edge while keeping SFX clear & punchy
     const sfxWarmFilter = audioCtx.createBiquadFilter();
     sfxWarmFilter.type = 'lowpass';
-    sfxWarmFilter.frequency.setValueAtTime(3600, audioCtx.currentTime);
+    sfxWarmFilter.frequency.setValueAtTime(4200, audioCtx.currentTime);
     sfxWarmFilter.Q.setValueAtTime(0.55, audioCtx.currentTime);
 
     masterGain = audioCtx.createGain();
-    masterGain.gain.setValueAtTime(3.2, audioCtx.currentTime);
+    masterGain.gain.setValueAtTime(computeSfxGain(audioSettings), audioCtx.currentTime);
     masterGain.connect(sfxWarmFilter);
     sfxWarmFilter.connect(compressor);
 

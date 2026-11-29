@@ -16,7 +16,12 @@ import type {
   TokensToWin,
 } from '../types.js';
 import { soundFx } from '../audio/index.js';
+import { RoomChatPanel } from '../components/hud/RoomChatPanel.js';
+import { VoiceControls } from '../components/hud/VoiceControls.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
+import type { FriendsState } from '../hooks/useFriends.js';
+import type { RoomChatState } from '../hooks/useRoomChat.js';
+import type { RoomVoiceState } from '../hooks/useRoomVoice.js';
 
 interface OnlineLobbyProps {
   user: IUser;
@@ -30,6 +35,10 @@ interface OnlineLobbyProps {
   onCreateSettingsChange?: (settings: OnlineCreateSettings) => void;
   onJoinCodeChange?: (code: string) => void;
   connectionStatus?: RealtimeConnectionStatus;
+  chat?: RoomChatState | null;
+  voice?: RoomVoiceState | null;
+  friendsState?: FriendsState | null;
+  onOpenFriends?: () => void;
   onReconnect?: () => void;
   onCreateRoom: (options: CreateRoomOptions) => void;
   onJoinRoom: (code: string) => void;
@@ -53,6 +62,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   onCreateSettingsChange,
   onJoinCodeChange,
   connectionStatus,
+  chat = null,
+  voice = null,
+  friendsState = null,
+  onOpenFriends,
   onReconnect,
   onCreateRoom,
   onJoinRoom,
@@ -74,6 +87,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
   const [loadingPublic, setLoadingPublic] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitingFriendId, setInvitingFriendId] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
 
   const isSnl = gameType === 'snakes_and_ladders';
 
@@ -163,6 +179,103 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             : 'ONLINE LUDO'}
         </span>
         <div className="header-icon-actions">
+          {onOpenFriends && (
+            <button
+              type="button"
+              className="icon-pill-btn chat-toggle-btn"
+              onClick={() => {
+                soundFx.click();
+                onOpenFriends();
+              }}
+              aria-label="Open friends list"
+              title="Friends & Invites"
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+              {(friendsState?.badgeCount ?? 0) > 0 && (
+                <span className="chat-unread-badge">
+                  {(friendsState?.badgeCount ?? 0) > 9 ? '9+' : friendsState?.badgeCount}
+                </span>
+              )}
+            </button>
+          )}
+          {room && chat && room.status !== 'finished' && (
+            <button
+              type="button"
+              className={`icon-pill-btn chat-toggle-btn ${chat.isOpen ? 'is-open' : ''}`}
+              onClick={chat.toggleChat}
+              aria-label={chat.isOpen ? 'Close lobby chat' : 'Open lobby chat'}
+              aria-expanded={chat.isOpen}
+              title="Room Chat"
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              {chat.unreadCount > 0 && !chat.isOpen && (
+                <span className="chat-unread-badge" aria-label={`${chat.unreadCount} unread messages`}>
+                  {chat.unreadCount > 9 ? '9+' : chat.unreadCount}
+                </span>
+              )}
+            </button>
+          )}
+          {onOpenFriends && (
+            <button
+              type="button"
+              className="icon-pill-btn chat-toggle-btn"
+              onClick={() => {
+                soundFx.click();
+                onOpenFriends();
+              }}
+              aria-label="Open friends list"
+              title="Friends & Invites"
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+              {(friendsState?.badgeCount ?? 0) > 0 && (
+                <span className="chat-unread-badge">
+                  {(friendsState?.badgeCount ?? 0) > 9 ? '9+' : friendsState?.badgeCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             className="icon-pill-btn"
@@ -498,7 +611,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             )}
           </section>
         ) : (
-          <section className="glass-card online-card">
+          <section className="glass-card online-card lobby-room-card">
             {connectionStatus === 'reconnecting' && (
               <div className="form-alert form-alert-info" role="status" aria-live="polite">
                 Reconnecting to room…{' '}
@@ -514,72 +627,271 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 )}
               </div>
             )}
-            <p className="setup-label">Share Room Code</p>
-            <button
-              type="button"
-              className="room-code-big"
-              onClick={() => void copyText(room.code, 'code')}
-              title="Tap to copy room code"
-            >
-              <span>{room.code}</span>
-              <span className="copy-hint">{copied === 'code' ? 'Copied!' : 'Tap to copy'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn-outline btn-full"
-              onClick={() => {
-                const inviteUrl = `${window.location.origin}/online/room/${room.code}`;
-                void copyText(inviteUrl, 'link');
-              }}
-            >
-              {copied === 'link' ? 'Invite Link Copied!' : 'Copy Invite Link'}
-            </button>
 
-            <div className="mode-badges">
-              {room.gameType === 'snakes_and_ladders' ? (
-                <>
-                  <span className="mode-badge">SNAKES &amp; LADDERS · {room.maxPlayers}P</span>
-                  <span className="mode-badge">
-                    {room.snlEntryRule === 'open_on_six' ? 'OPEN ON 1 OR 6' : 'CLASSIC START'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="mode-badge">
-                    {room.teamMode ? '2v2 TEAMS' : `SOLO · ${room.maxPlayers}P`}
-                  </span>
-                  <span className="mode-badge">
-                    {room.tokensToWin === 1 ? '1 GOTI QUICK' : '4 GOTIS CLASSIC'}
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="waiting-seats">
-              {Array.from({ length: room.maxPlayers }, (_, idx) => {
-                const p = room.players[idx];
-                const slotColors: Array<'red' | 'green' | 'yellow' | 'blue'> = ['red', 'green', 'yellow', 'blue'];
-                const seatColor = p?.color ?? slotColors[idx];
-                const teamId = room.teamMode && seatColor ? teamForColor(seatColor) : null;
-                return (
-                  <div key={idx} className={`waiting-seat ${p ? 'filled' : ''}`}>
-                    <span
-                      className="seat-dot"
-                      style={{
-                        background: p ? COLOR_PALETTE[p.color].main : 'var(--surface-muted)',
-                      }}
-                    />
-                    <span className="seat-name">{p ? p.name : 'Waiting…'}</span>
-                    {teamId && (
-                      <span className={`team-badge team-badge-${teamId}`}>
-                        {teamId === 1 ? 'TEAM A' : 'TEAM B'}
+            <div className="lobby-invite-block">
+              <div className="lobby-invite-head">
+                <p className="setup-label" style={{ margin: 0 }}>Room Code</p>
+                <div className="mode-badges lobby-mode-badges">
+                  {room.gameType === 'snakes_and_ladders' ? (
+                    <>
+                      <span className="mode-badge">S&amp;L · {room.maxPlayers}P</span>
+                      <span className="mode-badge">
+                        {room.snlEntryRule === 'open_on_six' ? 'OPEN ON 1/6' : 'CLASSIC'}
                       </span>
-                    )}
-                    {p && p.id === room.ownerId && <span className="host-tag">HOST</span>}
-                  </div>
-                );
-              })}
+                    </>
+                  ) : (
+                    <>
+                      <span className="mode-badge">
+                        {room.teamMode ? '2v2 TEAMS' : `SOLO · ${room.maxPlayers}P`}
+                      </span>
+                      <span className="mode-badge">
+                        {room.tokensToWin === 1 ? '1 GOTI' : '4 GOTIS'}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="lobby-share-row">
+                <button
+                  type="button"
+                  className="room-code-big lobby-code-btn"
+                  onClick={() => void copyText(room.code, 'code')}
+                  title="Tap to copy room code"
+                >
+                  <span>{room.code}</span>
+                  <span className="copy-hint">{copied === 'code' ? 'Copied!' : 'Copy'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline lobby-link-btn"
+                  onClick={() => {
+                    const inviteUrl = `${window.location.origin}/online/room/${room.code}`;
+                    void copyText(inviteUrl, 'link');
+                  }}
+                >
+                  {copied === 'link' ? 'Link Copied!' : 'Invite Link'}
+                </button>
+              </div>
             </div>
+
+            <div className="lobby-seats-section">
+              <div className="lobby-seats-head">
+                <span className="setup-label" style={{ margin: 0 }}>
+                  Players ({room.players.length}/{room.maxPlayers})
+                </span>
+                <div className="lobby-seats-head-right">
+                  {friendsState && room.players.length < room.maxPlayers && (
+                    <button
+                      type="button"
+                      className={`top-pill-btn lobby-invite-toggle ${inviteOpen ? 'is-open' : ''}`}
+                      onClick={() => {
+                        soundFx.click();
+                        setInviteOpen((prev) => !prev);
+                        setInviteNotice(null);
+                      }}
+                    >
+                      {inviteOpen ? 'Hide Friends' : '+ Invite Friends'}
+                    </button>
+                  )}
+                  {voice && (
+                    <span
+                      className={`lobby-voice-status ${voice.micOn ? 'is-live' : !voice.speakerOn ? 'is-muted' : ''}`}
+                    >
+                      {voice.micOn
+                        ? 'Mic Live'
+                        : !voice.speakerOn
+                          ? 'Speaker Muted'
+                          : 'Voice Ready'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {inviteOpen && friendsState && (
+                <div className="lobby-invite-drawer">
+                  {inviteNotice && (
+                    <p className="lobby-invite-notice" role="status">
+                      {inviteNotice}
+                    </p>
+                  )}
+                  {friendsState.friends.length === 0 ? (
+                    <div className="lobby-invite-empty">
+                      <span>No friends in your list yet.</span>
+                      {onOpenFriends && (
+                        <button
+                          type="button"
+                          className="top-pill-btn friend-invite-btn"
+                          onClick={() => {
+                            soundFx.click();
+                            onOpenFriends();
+                          }}
+                        >
+                          + Add Friends
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="lobby-invite-list">
+                      {friendsState.friends.map((friend) => {
+                        const inRoom = room.players.some((pl) => pl.id === friend.id);
+                        const alreadyInvited = (friendsState.invitedByRoom[room.id] ?? []).includes(
+                          friend.id,
+                        );
+                        const isSending = invitingFriendId === friend.id;
+                        return (
+                          <div key={friend.id} className="lobby-invite-item">
+                            <span className="user-avatar-dot friend-avatar-sm">
+                              {friend.name.charAt(0).toUpperCase()}
+                            </span>
+                            <div className="friend-meta">
+                              <span className="friend-name">{friend.name}</span>
+                              {friend.username && (
+                                <span className="friend-handle">@{friend.username}</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              className={`top-pill-btn ${inRoom || alreadyInvited ? 'top-pill-muted' : 'friend-invite-btn'}`}
+                              disabled={inRoom || alreadyInvited || isSending}
+                              onClick={async () => {
+                                soundFx.click();
+                                setInvitingFriendId(friend.id);
+                                setInviteNotice(null);
+                                try {
+                                  await friendsState.inviteToRoom(room.id, friend.id);
+                                  setInviteNotice(`Invited ${friend.name}!`);
+                                } catch (err) {
+                                  setInviteNotice(
+                                    err instanceof Error ? err.message : 'Could not send invite.',
+                                  );
+                                } finally {
+                                  setInvitingFriendId(null);
+                                }
+                              }}
+                            >
+                              {inRoom
+                                ? 'In Room'
+                                : alreadyInvited
+                                  ? 'Invited ✓'
+                                  : isSending
+                                    ? 'Sending…'
+                                    : 'Invite'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {voice?.voiceError && (
+                <div className="form-alert form-alert-error lobby-voice-error" role="alert">
+                  <span>{voice.voiceError}</span>
+                  <button
+                    type="button"
+                    className="icon-close-btn"
+                    onClick={voice.clearVoiceError}
+                    aria-label="Dismiss voice notice"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              <div className="waiting-seats">
+                {Array.from({ length: room.maxPlayers }, (_, idx) => {
+                  const p = room.players[idx];
+                  const slotColors: Array<'red' | 'green' | 'yellow' | 'blue'> = [
+                    'red',
+                    'green',
+                    'yellow',
+                    'blue',
+                  ];
+                  const seatColor = p?.color ?? slotColors[idx];
+                  const teamId = room.teamMode && seatColor ? teamForColor(seatColor) : null;
+                  const isSelf = Boolean(p && p.id === user.id);
+                  const isSpeaking = Boolean(p && voice?.speakingByUserId[p.id]);
+                  const accent = p ? COLOR_PALETTE[p.color].main : undefined;
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`waiting-seat ${p ? 'filled' : ''} ${isSpeaking ? 'is-speaking' : ''}`}
+                      style={accent ? ({ '--seat-accent': accent } as React.CSSProperties) : undefined}
+                    >
+                      <span
+                        className="seat-dot"
+                        style={{
+                          background: accent ?? 'var(--surface-muted)',
+                        }}
+                      />
+                      <span className="seat-name">
+                        {p ? p.name : 'Waiting for player…'}
+                        {isSelf && <span className="seat-you-tag"> (You)</span>}
+                      </span>
+                      {teamId && (
+                        <span className={`team-badge team-badge-${teamId}`}>
+                          {teamId === 1 ? 'T1' : 'T2'}
+                        </span>
+                      )}
+                      {p && p.id === room.ownerId && <span className="host-tag">HOST</span>}
+                      {p && voice && (
+                        <VoiceControls
+                          isSelf={isSelf}
+                          playerName={p.name}
+                          micOn={isSelf ? voice.micOn : Boolean(voice.remoteMicByUserId[p.id])}
+                          micBusy={isSelf ? voice.micBusy : false}
+                          speakerOn={
+                            isSelf ? voice.speakerOn : voice.speakerOn && !voice.mutedPeers[p.id]
+                          }
+                          isSpeaking={isSpeaking}
+                          accentColor={accent}
+                          size="lobby"
+                          onToggleMic={isSelf ? () => void voice.toggleMic() : undefined}
+                          onToggleSpeaker={
+                            isSelf ? voice.toggleSpeaker : () => voice.togglePeerMute(p.id)
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {chat && room.status !== 'finished' && (
+              <button
+                type="button"
+                className="lobby-chat-bar"
+                onClick={chat.openChat}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <span className="lobby-chat-bar-text">
+                  {chat.messages.length > 0
+                    ? `${chat.messages[chat.messages.length - 1].senderName}: ${chat.messages[chat.messages.length - 1].text}`
+                    : 'Open Room Chat — say hi while waiting…'}
+                </span>
+                {chat.unreadCount > 0 && !chat.isOpen && (
+                  <span className="lobby-chat-bar-badge">
+                    {chat.unreadCount > 9 ? '9+' : chat.unreadCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {room.ownerId === user.id ? (
               <button
@@ -602,6 +914,18 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </section>
         )}
       </div>
+
+      {room && chat && room.status !== 'finished' && (
+        <RoomChatPanel
+          open={chat.isOpen}
+          messages={chat.messages}
+          currentUserId={user.id}
+          error={chat.chatError}
+          disabled={connectionStatus !== 'connected'}
+          onClose={chat.closeChat}
+          onSend={chat.sendMessage}
+        />
+      )}
     </div>
   );
 };

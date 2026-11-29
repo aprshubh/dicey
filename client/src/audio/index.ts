@@ -1,4 +1,5 @@
 export {
+  duckMusic,
   getAudioSettings,
   subscribeAudioSettings,
   updateAudioSettings,

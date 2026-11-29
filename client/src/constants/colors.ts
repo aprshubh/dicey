@@ -2,6 +2,7 @@ import type { PlayerColor } from '../types.js';
 
 export interface PlayerColorSwatch {
   main: string;
+  board: string;
   dark: string;
   deep: string;
   light: string;
@@ -13,6 +14,7 @@ export interface PlayerColorSwatch {
 export const COLOR_PALETTE: Record<PlayerColor, PlayerColorSwatch> = {
   red: {
     main: '#ff5c6c',
+    board: '#e84354',
     dark: '#d42e40',
     deep: '#991b2b',
     light: '#ff8f9b',
@@ -22,6 +24,7 @@ export const COLOR_PALETTE: Record<PlayerColor, PlayerColorSwatch> = {
   },
   green: {
     main: '#2ec971',
+    board: '#22b060',
     dark: '#18964e',
     deep: '#0e6634',
     light: '#6ae69f',
@@ -31,6 +34,7 @@ export const COLOR_PALETTE: Record<PlayerColor, PlayerColorSwatch> = {
   },
   yellow: {
     main: '#ffc933',
+    board: '#eab018',
     dark: '#d69700',
     deep: '#996800',
     light: '#ffe27d',
@@ -40,6 +44,7 @@ export const COLOR_PALETTE: Record<PlayerColor, PlayerColorSwatch> = {
   },
   blue: {
     main: '#22a7f2',
+    board: '#138fde',
     dark: '#0076c7',
     deep: '#004e8a',
     light: '#66c9ff',

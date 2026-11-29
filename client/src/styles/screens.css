@@ -740,6 +740,154 @@ a.top-pill-btn {
   font-weight: 700;
 }
 
+.waiting-seat.is-speaking {
+  border-color: var(--seat-accent, var(--lime));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--seat-accent, var(--lime)) 45%, transparent);
+}
+
+.seat-you-tag {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.lobby-room-card {
+  gap: 0.9rem;
+}
+
+.lobby-invite-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lobby-invite-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.lobby-mode-badges {
+  margin: 0;
+  justify-content: flex-end;
+}
+
+.lobby-share-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.lobby-code-btn {
+  padding: 0.55rem 0.7rem;
+  font-size: 1.25rem;
+}
+
+.lobby-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.84rem;
+}
+
+.lobby-seats-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.lobby-seats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lobby-voice-status {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  border: 1.25px solid var(--border-ink);
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+}
+
+.lobby-voice-status.is-live {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+}
+
+.lobby-voice-status.is-muted {
+  background: color-mix(in srgb, var(--coral) 16%, var(--surface));
+  color: var(--coral);
+  border-color: var(--coral);
+}
+
+.lobby-voice-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.78rem;
+}
+
+.lobby-chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  inline-size: 100%;
+  padding: 0.58rem 0.78rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s var(--ease-out);
+}
+
+.lobby-chat-bar:hover {
+  background: var(--surface);
+}
+
+.lobby-chat-bar:active {
+  transform: scale(0.99);
+}
+
+.lobby-chat-bar-text {
+  flex: 1;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-muted);
+}
+
+.lobby-chat-bar-badge {
+  flex: none;
+  min-inline-size: 20px;
+  block-size: 20px;
+  padding: 0 0.36rem;
+  border-radius: 999px;
+  border: 1.25px solid var(--border-ink);
+  background: var(--coral);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+
 .seat-dot {
   inline-size: 12px;
   block-size: 12px;
@@ -836,6 +984,120 @@ a.top-pill-btn {
   background: var(--surface-active);
   border-color: var(--tray-color, var(--border-ink));
   box-shadow: 0 0 0 1.5px var(--tray-color, var(--border-ink)), var(--shadow-sm);
+}
+
+.tray-speaking {
+  border-color: var(--tray-color, var(--lime));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--tray-color, var(--lime)) 55%, transparent),
+    var(--shadow-sm);
+}
+
+.tray-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.36rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.tray-right .tray-sub-row {
+  flex-direction: row-reverse;
+}
+
+.voice-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  flex: none;
+}
+
+.voice-btn {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.35px solid var(--border-ink);
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+  transition:
+    transform 0.14s var(--ease-out),
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.voice-controls-lobby .voice-btn {
+  inline-size: 30px;
+  block-size: 30px;
+}
+
+button.voice-btn {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button.voice-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+button.voice-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.voice-mic-btn.is-on,
+.voice-mic-indicator.is-on {
+  background: var(--lime);
+  color: var(--ink-on-accent);
+  border-color: var(--border-ink);
+}
+
+.voice-mic-btn.is-off,
+.voice-mic-indicator.is-off {
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+  opacity: 0.78;
+}
+
+.voice-spk-btn.is-on {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border-ink);
+}
+
+.voice-spk-btn.is-off {
+  background: color-mix(in srgb, var(--coral) 16%, var(--surface));
+  color: var(--coral);
+  border-color: var(--coral);
+}
+
+.voice-btn.is-speaking {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--voice-accent, var(--lime)) 48%, transparent);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: voice-speak-pulse 1.05s ease-in-out infinite;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.voice-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    opacity: 1;
+  }
+}
+
+@keyframes voice-speak-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--voice-accent, var(--lime)) 42%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--voice-accent, var(--lime)) 22%, transparent);
+  }
 }
 
 .tray-info {

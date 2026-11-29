@@ -20,8 +20,8 @@ export const PawnDefs: React.FC = () => (
       return (
         <React.Fragment key={c}>
           <linearGradient id={`grad-${c}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor={pal.light} />
-            <stop offset="45%" stopColor={pal.main} />
+            <stop offset="0%" stopColor={pal.main} />
+            <stop offset="50%" stopColor={pal.board} />
             <stop offset="100%" stopColor={pal.dark} />
           </linearGradient>
           <radialGradient id={`pawn-head-${c}`} cx="38%" cy="32%" r="68%" fx="30%" fy="24%">
