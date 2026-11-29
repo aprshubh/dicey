@@ -10,12 +10,16 @@ const friendsReadLimiter = rateLimiter({
     windowSeconds: 60,
     maxRequests: 60,
     prefix: 'friends-read',
+    keyGenerator: (req) =>
+        `friends-read:${req.user?.userId || req.ip || req.socket.remoteAddress || 'unknown'}`,
 });
 
 const friendsWriteLimiter = rateLimiter({
     windowSeconds: 60,
     maxRequests: 30,
     prefix: 'friends-write',
+    keyGenerator: (req) =>
+        `friends-write:${req.user?.userId || req.ip || req.socket.remoteAddress || 'unknown'}`,
 });
 
 const sendRequestSchema = z

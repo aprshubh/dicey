@@ -20,6 +20,7 @@ export { GameRuleError, rollSecureDice };
 const BOARD_TRACK_CELLS = 52;
 const OUTER_TRACK_STEPS = 51; // 0..50 = 51 outer steps before turning into colored home lane
 const TOKENS_PER_PLAYER = 4;
+const CLOCKWISE_COLORS: readonly PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
 const START_OFFSETS: Record<PlayerColor, number> = {
   red: 0,
   green: 13,
@@ -85,6 +86,9 @@ const assertConfig = (config: GameConfig): void => {
   if (!Number.isInteger(config.turnTimeoutSeconds) ||
       config.turnTimeoutSeconds < 5 || config.turnTimeoutSeconds > 300) {
     throw new GameRuleError('Turn timeout must be an integer between 5 and 300 seconds.', 'INVALID_CONFIG');
+  }
+  if (!Number.isInteger(config.maxConsecutiveTimeouts) || config.maxConsecutiveTimeouts < 1) {
+    throw new GameRuleError('Max consecutive timeouts must be a positive integer.', 'INVALID_CONFIG');
   }
   if (new Set(config.safeCells).size !== config.safeCells.length ||
       config.safeCells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= BOARD_TRACK_CELLS)) {
@@ -187,16 +191,35 @@ const isBlockedByBlockade = (
     const cell = globalCell(player, progress);
     // Safe cells (start squares & star cells) are shared safe zones and never form blockades
     if (safeCells.includes(cell)) continue;
-    for (const participant of players) {
-      if (teamMode && participant.id !== player.id && areTeammates(player, participant, true)) {
-        continue;
+    if (teamMode) {
+      const teamCounts = new Map<TeamId, number>();
+      for (const participant of players) {
+        if (participant.id === player.id || areTeammates(player, participant, true)) {
+          continue;
+        }
+        const occupying = participant.tokens.filter(
+          (token) => token.progress >= 0 &&
+            token.progress < OUTER_TRACK_STEPS &&
+            globalCell(participant, token.progress) === cell,
+        ).length;
+        if (occupying > 0 && participant.teamId !== undefined) {
+          const total = (teamCounts.get(participant.teamId) ?? 0) + occupying;
+          if (total >= 2) return true;
+          teamCounts.set(participant.teamId, total);
+        }
       }
-      const occupying = participant.tokens.filter(
-        (token) => token.progress >= 0 &&
-          token.progress < OUTER_TRACK_STEPS &&
-          globalCell(participant, token.progress) === cell,
-      ).length;
-      if (occupying >= 2) return true;
+    } else {
+      for (const participant of players) {
+        if (participant.id === player.id || areTeammates(player, participant, false)) {
+          continue;
+        }
+        const occupying = participant.tokens.filter(
+          (token) => token.progress >= 0 &&
+            token.progress < OUTER_TRACK_STEPS &&
+            globalCell(participant, token.progress) === cell,
+        ).length;
+        if (occupying >= 2) return true;
+      }
     }
   }
   return false;
@@ -233,10 +256,14 @@ export const createGame = (
     throw new GameRuleError('Player colors must be unique.', 'DUPLICATE_COLOR');
   }
 
+  const sortedPlayers = [...players].sort(
+    (a, b) => CLOCKWISE_COLORS.indexOf(a.color) - CLOCKWISE_COLORS.indexOf(b.color),
+  );
+
   return {
     id,
     gameType: 'ludo',
-    players: players.map((player) => ({
+    players: sortedPlayers.map((player) => ({
       ...player,
       name: player.name.trim(),
       ...(teamMode ? { teamId: teamForColor(player.color) } : {}),
@@ -379,22 +406,51 @@ export const moveToken = (
   if (to < OUTER_TRACK_STEPS) {
     const cell = globalCell(owner, to);
     if (!config.safeCells.includes(cell)) {
-      for (const opponent of next.players) {
-        if (areTeammates(owner, opponent, teamMode)) continue;
-        const occupants = opponent.tokens.filter(
-          (item) => item.progress >= 0 &&
-            item.progress < OUTER_TRACK_STEPS &&
-            globalCell(opponent, item.progress) === cell,
-        );
-        if (occupants.length === 1) {
-          occupants[0].progress = -1;
-          captured = true;
-          events.push({
-            type: 'token_captured',
-            playerId: opponent.id,
-            tokenId: occupants[0].id,
-            byPlayerId: mover.id,
-          });
+      if (teamMode) {
+        const oppByTeam = new Map<TeamId, Array<{ opponent: GamePlayer; token: GamePlayer['tokens'][number] }>>();
+        for (const opponent of next.players) {
+          if (areTeammates(owner, opponent, true) || opponent.teamId === undefined) continue;
+          const occupants = opponent.tokens.filter(
+            (item) => item.progress >= 0 &&
+              item.progress < OUTER_TRACK_STEPS &&
+              globalCell(opponent, item.progress) === cell,
+          );
+          if (occupants.length > 0) {
+            const list = oppByTeam.get(opponent.teamId) ?? [];
+            for (const item of occupants) list.push({ opponent, token: item });
+            oppByTeam.set(opponent.teamId, list);
+          }
+        }
+        for (const list of oppByTeam.values()) {
+          if (list.length === 1) {
+            list[0].token.progress = -1;
+            captured = true;
+            events.push({
+              type: 'token_captured',
+              playerId: list[0].opponent.id,
+              tokenId: list[0].token.id,
+              byPlayerId: mover.id,
+            });
+          }
+        }
+      } else {
+        for (const opponent of next.players) {
+          if (areTeammates(owner, opponent, false)) continue;
+          const occupants = opponent.tokens.filter(
+            (item) => item.progress >= 0 &&
+              item.progress < OUTER_TRACK_STEPS &&
+              globalCell(opponent, item.progress) === cell,
+          );
+          if (occupants.length === 1) {
+            occupants[0].progress = -1;
+            captured = true;
+            events.push({
+              type: 'token_captured',
+              playerId: opponent.id,
+              tokenId: occupants[0].id,
+              byPlayerId: mover.id,
+            });
+          }
         }
       }
     }
@@ -420,7 +476,7 @@ export const moveToken = (
     }
 
     const teamMembers = next.players.filter(
-      (p) => p.teamId === owner.teamId && p.finishRank !== 99,
+      (p) => p.teamId === owner.teamId,
     );
     if (teamMembers.length > 0 && teamMembers.every((p) => p.finishRank === 1)) {
       next.winnerId = mover.id;
@@ -462,7 +518,8 @@ export const handleTurnTimeout = (
     throw new GameRuleError('Game has already finished.', 'INVALID_PHASE');
   }
 
-  if (state.turnExpiresAt && new Date(state.turnExpiresAt).getTime() > now.getTime()) {
+  const expiresMs = state.turnExpiresAt ? Date.parse(state.turnExpiresAt) : NaN;
+  if (!Number.isFinite(expiresMs) || expiresMs > now.getTime()) {
     throw new GameRuleError('The current turn has not expired yet.', 'TURN_NOT_EXPIRED');
   }
 
@@ -527,29 +584,28 @@ export const forfeitPlayer = (
   events.push({ type: 'player_forfeited', playerId });
 
   if (teamMode) {
-    const playablePlayers = next.players.filter((p) => p.finishRank === null);
-    const playableTeams = new Set(playablePlayers.map((p) => p.teamId).filter((t): t is TeamId => t !== undefined));
-    if (playableTeams.size <= 1) {
-      const survivingTeamId = [...playableTeams][0];
-      const winner = playablePlayers.find((p) => p.teamId === survivingTeamId)
-        ?? next.players.find((p) => p.finishRank !== 99);
-      if (!winner) {
-        throw new GameRuleError('No active player remaining to win.', 'INVALID_STATE');
-      }
-      winner.finishRank = 1;
-      next.winnerId = winner.id;
-      next.winnerTeamId = winner.teamId ?? null;
-      next.phase = 'finished';
-      next.diceValue = null;
-      next.turnExpiresAt = null;
-      events.push({
-        type: 'game_finished',
-        winnerId: winner.id,
-        winnerTeamId: winner.teamId,
-      });
-    } else if (next.players[next.currentPlayerIndex].id === playerId) {
-      advanceTurn(next, events, config);
+    // In 2v2 team mode, a teammate forfeit forfeits the team immediately and awards victory to the opposing team.
+    const opposingTeamMember = next.players.find(
+      (p) => p.teamId !== player.teamId && p.finishRank !== 99,
+    );
+    if (!opposingTeamMember) {
+      throw new GameRuleError('No active opposing team remaining to win.', 'INVALID_STATE');
     }
+    for (const member of next.players) {
+      if (member.teamId === opposingTeamMember.teamId) {
+        member.finishRank = 1;
+      }
+    }
+    next.winnerId = opposingTeamMember.id;
+    next.winnerTeamId = opposingTeamMember.teamId ?? null;
+    next.phase = 'finished';
+    next.diceValue = null;
+    next.turnExpiresAt = null;
+    events.push({
+      type: 'game_finished',
+      winnerId: opposingTeamMember.id,
+      winnerTeamId: opposingTeamMember.teamId,
+    });
   } else {
     const activeRemaining = next.players.filter((p) => p.finishRank === null);
     if (activeRemaining.length <= 1) {

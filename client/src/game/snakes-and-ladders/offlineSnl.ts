@@ -103,6 +103,40 @@ export const rollOfflineSnlDice = (
   state: GameState,
   forcedDice?: number,
 ): OfflineSnlRollOutcome => {
+  if (
+    state.phase !== 'awaiting_roll' ||
+    !Array.isArray(state.players) ||
+    !Number.isInteger(state.currentPlayerIndex) ||
+    state.currentPlayerIndex < 0 ||
+    state.currentPlayerIndex >= state.players.length
+  ) {
+    return {
+      state,
+      dice: state.lastRoll?.value ?? 1,
+      banner: null,
+      trigger: 'none',
+      won: state.phase === 'finished',
+    };
+  }
+
+  const activeCheck = state.players[state.currentPlayerIndex];
+  if (!activeCheck || activeCheck.finishRank !== null || !activeCheck.tokens[0]) {
+    return {
+      state,
+      dice: state.lastRoll?.value ?? 1,
+      banner: null,
+      trigger: 'none',
+      won: false,
+    };
+  }
+
+  if (
+    forcedDice !== undefined &&
+    (!Number.isInteger(forcedDice) || forcedDice < 1 || forcedDice > 6)
+  ) {
+    throw new RangeError('forcedDice must be an integer between 1 and 6.');
+  }
+
   const next = cloneState(state);
   const active = next.players[next.currentPlayerIndex];
   const token = active.tokens[0];
@@ -116,8 +150,16 @@ export const rollOfflineSnlDice = (
     rollId,
   };
 
+  const nextActivePlayerIndex = (): number => {
+    for (let offset = 1; offset <= next.players.length; offset += 1) {
+      const index = (next.currentPlayerIndex + offset) % next.players.length;
+      if (next.players[index].finishRank === null) return index;
+    }
+    return next.currentPlayerIndex;
+  };
+
   const advanceTurn = () => {
-    next.currentPlayerIndex = (next.currentPlayerIndex + 1) % next.players.length;
+    next.currentPlayerIndex = nextActivePlayerIndex();
     next.phase = 'awaiting_roll';
     next.diceValue = null;
     next.consecutiveSixes = 0;
@@ -208,13 +250,7 @@ export const rollOfflineSnlDice = (
       trigger: 'overshoot',
       rollId,
     };
-    if (dice === 6) {
-      next.consecutiveSixes = consecutiveSixes;
-      next.phase = 'awaiting_roll';
-      next.diceValue = null;
-    } else {
-      advanceTurn();
-    }
+    advanceTurn();
     next.revision += 1;
     return {
       state: next,
@@ -260,7 +296,7 @@ export const rollOfflineSnlDice = (
     return {
       state: next,
       dice,
-      banner: `${active.name} reached 100 and won!`,
+      banner: `${active.name} reached ${SNL_BOARD_SIZE} and won!`,
       trigger,
       won: true,
     };

@@ -7,7 +7,18 @@ import { redisClient } from '../../config/redis.js';
 const router = Router();
 const TICKET_TTL_SECONDS = 30;
 
-router.post('/ticket', rateLimiter({ prefix: 'ratelimit:realtime-ticket', maxRequests: 30, windowSeconds: 60 }), authenticate, async (req: Request, res: Response, next: NextFunction) => {
+router.post(
+    '/ticket',
+    rateLimiter({ prefix: 'ratelimit:realtime-ticket', maxRequests: 30, windowSeconds: 60 }),
+    authenticate,
+    rateLimiter({
+        prefix: 'ratelimit:realtime-ticket:user',
+        maxRequests: 30,
+        windowSeconds: 60,
+        keyGenerator: (req: Request) =>
+            `ratelimit:realtime-ticket:user:${req.user?.userId || req.ip || req.socket.remoteAddress || 'unknown'}`,
+    }),
+    async (req: Request, res: Response, next: NextFunction) => {
     try {
         const ticket = randomBytes(32).toString('base64url');
         const ticketHash = createHash('sha256').update(ticket).digest('hex');

@@ -18,7 +18,7 @@ const MAX_OTP_ATTEMPTS = 5;
 const OTP_LOCKOUT_SECONDS = 900;
 const EMAIL_SEND_COOLDOWN_SECONDS = 60;
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = config.accessTokenExpirySeconds || 15 * 60;
-const DEFAULT_REFRESH_GRACE_SECONDS = 10;
+const DEFAULT_REFRESH_GRACE_SECONDS = 5;
 const DEFAULT_USER_STATUS_CACHE_TTL_SECONDS = 30;
 
 export type OtpPurpose = 'verification' | 'password-reset';
@@ -72,6 +72,7 @@ local existing = redis.call('GET', KEYS[1])
 if not existing then
     local graceNewId = redis.call('GET', KEYS[4])
     if graceNewId then
+        redis.call('DEL', KEYS[4])
         local graceSessionKey = ARGV[4] .. ARGV[5] .. ':' .. graceNewId
         if redis.call('EXISTS', graceSessionKey) == 1 then
             return graceNewId

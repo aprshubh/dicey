@@ -9,7 +9,7 @@ import type { OfflineSetupConfig } from './engine/offlineLudo.js';
 import { readBrowserLocation, splitUrl, useAppRouter } from './hooks/useAppRouter.js';
 import { useFriends } from './hooks/useFriends.js';
 import { useOfflineGame } from './hooks/useOfflineGame.js';
-import { useOnlineRoom } from './hooks/useOnlineRoom.js';
+import { loadActiveRoomId, useOnlineRoom } from './hooks/useOnlineRoom.js';
 import { useRoomChat } from './hooks/useRoomChat.js';
 import { useRoomVoice } from './hooks/useRoomVoice.js';
 import {
@@ -321,18 +321,65 @@ function App() {
   });
 
   const friendsState = useFriends(user);
+  const [joiningInviteId, setJoiningInviteId] = useState<string | null>(null);
 
   const handleAcceptRoomInvite = useCallback(
-    async (invite: RoomInviteEntry) => {
-      void friendsState.dismissInvite(invite.id);
-      if (room && room.id === invite.roomId) return;
-      if (room && room.id !== invite.roomId) {
-        await teardownOnlineSession();
+    async (invite: RoomInviteEntry): Promise<boolean> => {
+      if (joiningInviteId) return false;
+      if (room && room.id === invite.roomId) {
+        void friendsState.dismissInvite(invite.id);
+        return true;
       }
-      pushUrl(buildRouteUrl({ kind: 'online-lobby', tab: 'join', code: invite.roomCode }));
-      await handleOnlineJoin(invite.roomCode);
+
+      const inOfflineGame = route.kind === 'offline-game';
+      const inLiveOnlineMatch =
+        route.kind === 'online-room' &&
+        route.playing &&
+        Boolean(room?.game) &&
+        room?.game?.phase !== 'finished';
+
+      if (inOfflineGame || inLiveOnlineMatch) {
+        const confirmed = window.confirm(
+          inLiveOnlineMatch
+            ? 'Leave your active online match to join this room invite?'
+            : 'Leave your active offline match to join this room invite?',
+        );
+        if (!confirmed) return false;
+      }
+
+      setJoiningInviteId(invite.id);
+      try {
+        if (inOfflineGame) {
+          exitOfflineMatch();
+        }
+        if (room && room.id !== invite.roomId) {
+          await teardownOnlineSession();
+        }
+        pushUrl(buildRouteUrl({ kind: 'online-lobby', tab: 'join', code: invite.roomCode }));
+        await handleOnlineJoin(invite.roomCode);
+
+        const joined = loadActiveRoomId() === invite.roomId;
+        if (joined) {
+          void friendsState.dismissInvite(invite.id);
+          return true;
+        }
+        flashBanner('Could not join invited room.');
+        return false;
+      } finally {
+        setJoiningInviteId(null);
+      }
     },
-    [friendsState, room, teardownOnlineSession, pushUrl, handleOnlineJoin],
+    [
+      joiningInviteId,
+      room,
+      route,
+      friendsState.dismissInvite,
+      exitOfflineMatch,
+      teardownOnlineSession,
+      pushUrl,
+      handleOnlineJoin,
+      flashBanner,
+    ],
   );
 
   const activeToastInvite =
@@ -807,12 +854,14 @@ function App() {
             onClose={handleCloseFriends}
             friendsState={friendsState}
             activeRoom={room}
-            onAcceptInvite={(inv) => void handleAcceptRoomInvite(inv)}
+            joiningInviteId={joiningInviteId}
+            onAcceptInvite={handleAcceptRoomInvite}
           />
         </Suspense>
       )}
       <RoomInviteToast
         invite={activeToastInvite}
+        joiningInviteId={joiningInviteId}
         onJoin={(inv) => void handleAcceptRoomInvite(inv)}
         onDismiss={(id) => void friendsState.dismissInvite(id)}
       />

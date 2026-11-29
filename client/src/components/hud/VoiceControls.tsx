@@ -114,8 +114,9 @@ export const VoiceControls: React.FC<VoiceControlsProps> = ({
           type="button"
           className={`voice-btn voice-mic-btn ${micOn ? 'is-on' : 'is-off'} ${isSpeaking ? 'is-speaking' : ''}`}
           disabled={micBusy}
+          aria-busy={micBusy}
           aria-pressed={micOn}
-          aria-label={micOn ? 'Turn off your microphone' : 'Turn on your microphone'}
+          aria-label="Your microphone"
           title={micOn ? 'Mic ON — tap to mute' : 'Mic OFF — tap to speak'}
           onClick={() => {
             soundFx.click();
@@ -139,15 +140,7 @@ export const VoiceControls: React.FC<VoiceControlsProps> = ({
         type="button"
         className={`voice-btn voice-spk-btn ${speakerOn ? 'is-on' : 'is-off'}`}
         aria-pressed={speakerOn}
-        aria-label={
-          isSelf
-            ? speakerOn
-              ? 'Mute all player voices'
-              : 'Unmute all player voices'
-            : speakerOn
-              ? `Mute ${playerName}`
-              : `Unmute ${playerName}`
-        }
+        aria-label={isSelf ? 'All player voices' : `${playerName}'s voice`}
         title={
           isSelf
             ? speakerOn

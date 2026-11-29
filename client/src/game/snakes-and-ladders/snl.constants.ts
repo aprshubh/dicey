@@ -27,17 +27,6 @@ export const SNL_LADDERS_MAP: Readonly<Record<number, number>> = {
   85: 96,
 };
 
-export const SNL_SNAKES_MAP: Readonly<Record<number, number>> = {
-  27: 5,
-  40: 3,
-  43: 18,
-  54: 31,
-  66: 45,
-  76: 58,
-  89: 53,
-  99: 41,
-};
-
 export const SNL_LADDERS: readonly LadderDef[] = Object.entries(SNL_LADDERS_MAP).map(
   ([from, to]) => ({ from: Number(from), to }),
 );
@@ -52,6 +41,10 @@ export const SNL_SNAKES: readonly SnakeDef[] = [
   { from: 89, to: 53, bodyColor: '#ca8a04', bellyColor: '#fde047', spotColor: '#713f12', curveSign: 1 },
   { from: 99, to: 41, bodyColor: '#dc2626', bellyColor: '#fca5a5', spotColor: '#7f1d1d', curveSign: -1 },
 ];
+
+export const SNL_SNAKES_MAP: Readonly<Record<number, number>> = Object.fromEntries(
+  SNL_SNAKES.map((s) => [s.from, s.to]),
+);
 
 export const SNL_SNAKE_BY_HEAD: Readonly<Record<number, SnakeDef>> = Object.fromEntries(
   SNL_SNAKES.map((s) => [s.from, s]),

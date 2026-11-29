@@ -259,11 +259,11 @@ export class AuthController {
             }
 
             try {
+                const decoded = verifyAccessToken(token);
                 const isBlacklisted = await isAccessTokenBlacklisted(token);
                 if (isBlacklisted) {
                     throw new UnauthorizedError('Token revoked.', 'TOKEN_REVOKED');
                 }
-                const decoded = verifyAccessToken(token);
                 let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(decoded.userId);
                 if (!userStatus) {
                     const userDoc = await User.findById(decoded.userId).select('+passwordChangedAt +isActive +isVerified +authVersion');

@@ -11,7 +11,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
-const rawRedisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
+const rawRedisUrl = isProduction
+    ? requiredEnv('REDIS_URL')
+    : (process.env.REDIS_URL || 'redis://127.0.0.1:6379');
 const redisUrl = rawRedisUrl.replace(/^redis-cli\s+-u\s+/, '').trim();
 const allowedOrigins = (process.env.CLIENT_URL || (isProduction ? '' : 'http://localhost:5173'))
     .split(',')
@@ -44,6 +46,14 @@ export const parseDurationSeconds = (raw: string, fallbackSeconds: number): numb
 
 const accessTokenExpiry = process.env.ACCESS_TOKEN_EXPIRY || '15m';
 const accessTokenExpirySeconds = parseDurationSeconds(accessTokenExpiry, 15 * 60);
+const refreshTokenExpiry = process.env.REFRESH_TOKEN_EXPIRY || '7d';
+const explicitRefreshSeconds = process.env.REFRESH_TOKEN_EXPIRY_SECONDS
+    ? Number(process.env.REFRESH_TOKEN_EXPIRY_SECONDS)
+    : Number.NaN;
+const refreshTokenExpirySeconds =
+    Number.isFinite(explicitRefreshSeconds) && explicitRefreshSeconds > 0
+        ? explicitRefreshSeconds
+        : parseDurationSeconds(refreshTokenExpiry, 7 * 24 * 60 * 60);
 
 const config = {
     port,
@@ -54,8 +64,8 @@ const config = {
     refreshTokenSecret: requiredEnv('REFRESH_TOKEN_SECRET'),
     accessTokenExpiry,
     accessTokenExpirySeconds,
-    refreshTokenExpiry: process.env.REFRESH_TOKEN_EXPIRY || '7d',
-    refreshTokenExpirySeconds: Number(process.env.REFRESH_TOKEN_EXPIRY_SECONDS) || 7 * 24 * 60 * 60,
+    refreshTokenExpiry,
+    refreshTokenExpirySeconds,
     nodeEnv,
     isProduction,
     allowedOrigins,

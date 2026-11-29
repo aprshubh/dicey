@@ -59,6 +59,32 @@ const assertMember = (room: RoomDocument, userId: string): void => {
     }
 };
 
+const ROOM_CAS_DELETE_SCRIPT = `
+local current = redis.call('GET', KEYS[1])
+if not current then return -1 end
+local decoded = cjson.decode(current)
+if tonumber(decoded.revision) ~= tonumber(ARGV[1]) then return 0 end
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+redis.call('ZREM', KEYS[4], ARGV[2])
+redis.call('ZREM', KEYS[5], ARGV[2])
+return 1
+`;
+
+const deleteRoomIfRevision = async (room: RoomDocument, expectedRevision: number): Promise<void> => {
+    const result = await redisClient.eval(ROOM_CAS_DELETE_SCRIPT, {
+        keys: [
+            roomKey(room.id),
+            `${ROOM_CODE_PREFIX}${room.code}`,
+            roomChatKey(room.id),
+            TURN_DEADLINES_KEY,
+            PUBLIC_ROOMS_KEY,
+        ],
+        arguments: [String(expectedRevision), room.id],
+    });
+    if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
+    if (Number(result) !== 1) throw new ConflictError('Room changed. Refresh the room state and retry.');
+};
+
 export class RoomService {
     public async createRoom(
         user: { userId: string; email: string },
@@ -283,6 +309,11 @@ export class RoomService {
         if (room.status !== 'playing' || !room.game) throw new ConflictError('Game is not active.');
         if (room.revision !== expectedRevision) throw new ConflictError('Your game state is stale. Sync and retry.');
 
+        const expiresMs = room.game.turnExpiresAt ? Date.parse(room.game.turnExpiresAt) : Number.NaN;
+        if (!Number.isFinite(expiresMs) || expiresMs > Date.now()) {
+            throw new AppError('The current turn has not expired yet.', 409, 'TURN_NOT_EXPIRED');
+        }
+
         const result = handleTurnTimeoutByType(room.game);
         const expectedRoomRevision = room.revision;
         room.game = result.state;
@@ -298,88 +329,83 @@ export class RoomService {
         roomId: string,
         userId: string,
     ): Promise<RoomDocument | { message: string; dissolved: boolean }> {
-        const room = await getRoom(roomId);
-        assertMember(room, userId);
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const room = await getRoom(roomId);
+            assertMember(room, userId);
 
-        if (room.status === 'waiting') {
-            const remaining = room.players.filter((p) => p.id !== userId);
-            if (remaining.length === 0) {
-                await redisClient.del([
-                    roomKey(room.id),
-                    `${ROOM_CODE_PREFIX}${room.code}`,
-                    roomChatKey(room.id),
-                ]);
-                await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
-                await redisClient.zRem(PUBLIC_ROOMS_KEY, room.id);
-                await publishRoom({
-                    ...room,
-                    status: 'finished',
-                    revision: room.revision + 1,
-                });
-                return { message: 'Room dissolved because all players left.', dissolved: true };
-            }
+            try {
+                if (room.status === 'waiting') {
+                    const remaining = room.players.filter((p) => p.id !== userId);
+                    if (remaining.length === 0) {
+                        await deleteRoomIfRevision(room, room.revision);
+                        await publishRoom({
+                            ...room,
+                            status: 'finished',
+                            revision: room.revision + 1,
+                        });
+                        return { message: 'Room dissolved because all players left.', dissolved: true };
+                    }
 
-            const expectedRevision = room.revision;
-            room.players = remaining;
-            if (room.ownerId === userId) {
-                room.ownerId = remaining[0].id;
-            }
-            room.revision += 1;
-            room.updatedAt = new Date().toISOString();
-            await saveRoom(room, expectedRevision);
-            await publishMemberRemoved(room.id, userId);
-            return room;
-        }
+                    const expectedRevision = room.revision;
+                    room.players = remaining;
+                    if (room.ownerId === userId) {
+                        room.ownerId = remaining[0].id;
+                    }
+                    room.revision += 1;
+                    room.updatedAt = new Date().toISOString();
+                    await saveRoom(room, expectedRevision);
+                    await publishMemberRemoved(room.id, userId);
+                    return room;
+                }
 
-        if (room.status === 'playing' && room.game) {
-            const gamePlayer = room.game.players.find((p) => p.id === userId);
-            // Already-forfeited (or solo-finished) players can leave cleanly without re-forfeiting
-            if (!gamePlayer || gamePlayer.finishRank === 99 || (!room.game.teamMode && gamePlayer.finishRank !== null)) {
+                if (room.status === 'playing' && room.game) {
+                    const gamePlayer = room.game.players.find((p) => p.id === userId);
+                    // Already-forfeited (or solo-finished) players can leave cleanly without re-forfeiting
+                    if (!gamePlayer || gamePlayer.finishRank === 99 || (!room.game.teamMode && gamePlayer.finishRank !== null)) {
+                        return room;
+                    }
+                    const expectedRevision = room.revision;
+                    const result = forfeitPlayerByType(room.game, userId);
+                    room.game = result.state;
+                    if (result.state.phase === 'finished') {
+                        room.status = 'finished';
+                    }
+                    room.revision += 1;
+                    room.updatedAt = new Date().toISOString();
+                    await saveRoom(room, expectedRevision);
+                    if (room.status === 'finished') {
+                        await persistCompletedMatch(room);
+                    }
+                    return room;
+                }
+
+                if (room.status === 'finished') {
+                    const remaining = room.players.filter((p) => p.id !== userId);
+                    if (remaining.length === 0) {
+                        await deleteRoomIfRevision(room, room.revision);
+                        return { message: 'Room closed because all players left.', dissolved: true };
+                    }
+                    const expectedRevision = room.revision;
+                    room.players = remaining;
+                    if (room.ownerId === userId) {
+                        room.ownerId = remaining[0].id;
+                    }
+                    if (Array.isArray(room.rematchVotes)) {
+                        room.rematchVotes = room.rematchVotes.filter((id) => id !== userId);
+                    }
+                    room.revision += 1;
+                    room.updatedAt = new Date().toISOString();
+                    await saveRoom(room, expectedRevision, { persistHistory: false });
+                    await publishMemberRemoved(room.id, userId);
+                    return room;
+                }
+
                 return room;
+            } catch (error) {
+                if (!(error instanceof ConflictError) || attempt === 2) throw error;
             }
-            const expectedRevision = room.revision;
-            const result = forfeitPlayerByType(room.game, userId);
-            room.game = result.state;
-            if (result.state.phase === 'finished') {
-                room.status = 'finished';
-            }
-            room.revision += 1;
-            room.updatedAt = new Date().toISOString();
-            await saveRoom(room, expectedRevision);
-            if (room.status === 'finished') {
-                await persistCompletedMatch(room);
-            }
-            return room;
         }
-
-        if (room.status === 'finished') {
-            const remaining = room.players.filter((p) => p.id !== userId);
-            if (remaining.length === 0) {
-                await redisClient.del([
-                    roomKey(room.id),
-                    `${ROOM_CODE_PREFIX}${room.code}`,
-                    roomChatKey(room.id),
-                ]);
-                await redisClient.zRem(TURN_DEADLINES_KEY, room.id);
-                await redisClient.zRem(PUBLIC_ROOMS_KEY, room.id);
-                return { message: 'Room closed because all players left.', dissolved: true };
-            }
-            const expectedRevision = room.revision;
-            room.players = remaining;
-            if (room.ownerId === userId) {
-                room.ownerId = remaining[0].id;
-            }
-            if (Array.isArray(room.rematchVotes)) {
-                room.rematchVotes = room.rematchVotes.filter((id) => id !== userId);
-            }
-            room.revision += 1;
-            room.updatedAt = new Date().toISOString();
-            await saveRoom(room, expectedRevision, { persistHistory: false });
-            await publishMemberRemoved(room.id, userId);
-            return room;
-        }
-
-        return room;
+        throw new ConflictError('Room is busy. Please retry.');
     }
 
     public async listPublicRooms(limit = 20): Promise<PublicRoomSummary[]> {
@@ -461,6 +487,7 @@ export class RoomService {
                 : [...existingVotes, userId];
 
             const expectedRevision = room.revision;
+            const evictedIds = room.players.filter((p) => forfeitedIds.has(p.id)).map((p) => p.id);
             const allVoted = eligiblePlayers.every((p) => votes.includes(p.id));
             if (allVoted) {
                 room.players = eligiblePlayers;
@@ -494,6 +521,11 @@ export class RoomService {
 
             try {
                 await saveRoom(room, expectedRevision, { persistHistory: false });
+                if (allVoted) {
+                    for (const id of evictedIds) {
+                        await publishMemberRemoved(room.id, id);
+                    }
+                }
                 return room;
             } catch (error) {
                 if (!(error instanceof ConflictError) || attempt === 2) throw error;
@@ -552,6 +584,18 @@ export class RoomService {
                 if (await this.processExpiredTurn(roomId)) processed += 1;
             } catch (error) {
                 console.error(`Turn timeout sweep failed for room ${roomId}:`, error);
+                const isDeterministicError =
+                    (error instanceof AppError && error.statusCode < 500) ||
+                    error instanceof SyntaxError ||
+                    error instanceof TypeError ||
+                    error instanceof RangeError;
+                if (isDeterministicError) {
+                    await redisClient.zRem(TURN_DEADLINES_KEY, roomId).catch(() => {});
+                } else {
+                    await redisClient
+                        .zAdd(TURN_DEADLINES_KEY, { score: Date.now() + 60_000, value: roomId })
+                        .catch(() => {});
+                }
             }
         }
         return processed;

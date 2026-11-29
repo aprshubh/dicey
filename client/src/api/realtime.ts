@@ -37,6 +37,7 @@ export type RealtimeEvent = {
 export type RealtimeListener = (event: RealtimeEvent) => void;
 
 class RealtimeClient {
+  private static readonly MAX_CACHED_CHAT_ROOMS = 10;
   private socket: WebSocket | null = null;
   private pingTimer: number | null = null;
   private listeners: Set<RealtimeListener> = new Set();
@@ -56,6 +57,18 @@ class RealtimeClient {
 
   getCachedChatHistory(roomId: string): ChatMessage[] | null {
     return this.chatHistoryByRoom.get(roomId) ?? null;
+  }
+
+  private setCachedChatHistory(roomId: string, messages: ChatMessage[]) {
+    if (this.chatHistoryByRoom.has(roomId)) {
+      this.chatHistoryByRoom.delete(roomId);
+    }
+    this.chatHistoryByRoom.set(roomId, messages.slice(-50));
+    while (this.chatHistoryByRoom.size > RealtimeClient.MAX_CACHED_CHAT_ROOMS) {
+      const oldestKey = this.chatHistoryByRoom.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.chatHistoryByRoom.delete(oldestKey);
+    }
   }
 
   private emit(event: RealtimeEvent) {
@@ -144,11 +157,11 @@ class RealtimeClient {
           syncServerClock(data.serverTime);
         }
         if (data.type === 'room:chat-history' && data.roomId && Array.isArray(data.messages)) {
-          this.chatHistoryByRoom.set(data.roomId, data.messages.slice(-50));
+          this.setCachedChatHistory(data.roomId, data.messages);
         } else if (data.type === 'room:chat' && data.roomId && data.chatMessage) {
           const prev = this.chatHistoryByRoom.get(data.roomId) ?? [];
           if (!prev.some((m) => m.id === data.chatMessage!.id)) {
-            this.chatHistoryByRoom.set(data.roomId, [...prev, data.chatMessage].slice(-50));
+            this.setCachedChatHistory(data.roomId, [...prev, data.chatMessage]);
           }
         }
         if (data.type === 'pong' && this.lastPingSentAt !== null) {

@@ -20,41 +20,93 @@ export interface RoomChatMessage {
 const MAX_CHAT_LENGTH = 200;
 const MAX_CHAT_HISTORY = 50;
 const CHAT_RATE_WINDOW_MS = 5_000;
+const CHAT_RATE_WINDOW_SECONDS = Math.ceil(CHAT_RATE_WINDOW_MS / 1000);
 const CHAT_RATE_MAX_MESSAGES = 5;
 const CHAT_TTL_SECONDS = 24 * 60 * 60;
-const chatRateByPeer = new WeakMap<WebSocketPeer, number[]>();
+// Strip zero-width characters, BiDi override characters, and non-whitespace ASCII control chars
+// eslint-disable-next-line no-control-regex
+const CHAT_DISALLOWED_CHARS_RE = /[\u200B-\u200D\uFEFF\u202A-\u202E\u2066-\u2069\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+const chatRateByUser = new Map<string, number[]>();
 
 const VOICE_SIGNAL_TYPES = new Set(['voice:offer', 'voice:answer', 'voice:ice']);
 const VOICE_RATE_WINDOW_MS = 5_000;
 const VOICE_RATE_MAX_MESSAGES = 80;
 const MAX_VOICE_PAYLOAD_BYTES = 16_384;
-const voiceRateByPeer = new WeakMap<WebSocketPeer, number[]>();
+const voiceRateByUser = new Map<string, number[]>();
 
-const isVoiceRateLimited = (peer: WebSocketPeer): boolean => {
+const isVoiceRateLimited = (userId: string): boolean => {
     const now = Date.now();
-    const recent = (voiceRateByPeer.get(peer) ?? []).filter(
+    const recent = (voiceRateByUser.get(userId) ?? []).filter(
         (timestamp) => now - timestamp < VOICE_RATE_WINDOW_MS,
     );
     if (recent.length >= VOICE_RATE_MAX_MESSAGES) {
-        voiceRateByPeer.set(peer, recent);
+        voiceRateByUser.set(userId, recent);
         return true;
     }
     recent.push(now);
-    voiceRateByPeer.set(peer, recent);
+    voiceRateByUser.set(userId, recent);
+    if (voiceRateByUser.size > 1000) {
+        for (const [uid, timestamps] of voiceRateByUser) {
+            if (timestamps.every((ts) => now - ts >= VOICE_RATE_WINDOW_MS)) {
+                voiceRateByUser.delete(uid);
+            }
+        }
+    }
     return false;
 };
 
-const isChatRateLimited = (peer: WebSocketPeer): boolean => {
+const isChatRateLimited = async (userId: string): Promise<boolean> => {
+    if (redisClient.isReady) {
+        try {
+            const rateKey = `dicey:ratelimit:chat:${userId}`;
+            const count = await redisClient.incr(rateKey);
+            if (count === 1) {
+                await redisClient.expire(rateKey, CHAT_RATE_WINDOW_SECONDS);
+            }
+            return count > CHAT_RATE_MAX_MESSAGES;
+        } catch (error) {
+            console.error('Redis chat rate limit check failed, falling back to memory:', error);
+        }
+    }
     const now = Date.now();
-    const recent = (chatRateByPeer.get(peer) ?? []).filter(
+    const recent = (chatRateByUser.get(userId) ?? []).filter(
         (timestamp) => now - timestamp < CHAT_RATE_WINDOW_MS,
     );
     if (recent.length >= CHAT_RATE_MAX_MESSAGES) {
-        chatRateByPeer.set(peer, recent);
+        chatRateByUser.set(userId, recent);
         return true;
     }
     recent.push(now);
-    chatRateByPeer.set(peer, recent);
+    chatRateByUser.set(userId, recent);
+    if (chatRateByUser.size > 1000) {
+        for (const [uid, timestamps] of chatRateByUser) {
+            if (timestamps.every((ts) => now - ts >= CHAT_RATE_WINDOW_MS)) {
+                chatRateByUser.delete(uid);
+            }
+        }
+    }
+    return false;
+};
+
+const isValidVoiceSignalPayload = (type: string, payload: unknown): boolean => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return false;
+    }
+    const record = payload as Record<string, unknown>;
+    if (type === 'voice:offer' || type === 'voice:answer') {
+        const sdp = record.sdp;
+        if (!sdp || typeof sdp !== 'object' || Array.isArray(sdp)) return false;
+        const sdpObj = sdp as Record<string, unknown>;
+        const expectedType = type === 'voice:offer' ? 'offer' : 'answer';
+        if (sdpObj.type !== expectedType) return false;
+        return typeof sdpObj.sdp === 'string' && sdpObj.sdp.length > 0;
+    }
+    if (type === 'voice:ice') {
+        const candidate = record.candidate;
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
+        const candidateObj = candidate as Record<string, unknown>;
+        return typeof candidateObj.candidate === 'string';
+    }
     return false;
 };
 
@@ -231,7 +283,7 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
         }
 
         const rawText = typeof message.text === 'string' ? message.text : '';
-        const text = rawText.replace(/\s+/g, ' ').trim();
+        const text = rawText.replace(CHAT_DISALLOWED_CHARS_RE, '').replace(/\s+/g, ' ').trim();
         if (!text) {
             sendError(peer, 'INVALID_CHAT_MESSAGE', 'Chat message cannot be empty.');
             return;
@@ -240,10 +292,11 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             sendError(peer, 'CHAT_MESSAGE_TOO_LONG', `Chat message must be ${MAX_CHAT_LENGTH} characters or fewer.`);
             return;
         }
-        if (isChatRateLimited(peer)) {
+        if (await isChatRateLimited(peer.userId)) {
             sendError(peer, 'CHAT_RATE_LIMITED', 'You are sending messages too quickly. Please wait a moment.');
             return;
         }
+        if (peer.isClosed) return;
 
         let room;
         try {
@@ -282,6 +335,8 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             await redisClient.expire(key, CHAT_TTL_SECONDS);
         } catch (error) {
             console.error('Room chat Redis store failed:', error);
+            sendError(peer, 'CHAT_DELIVERY_FAILED', 'Could not store chat message.');
+            return;
         }
 
         try {
@@ -307,7 +362,20 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             sendError(peer, 'ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before using voice chat.');
             return;
         }
-        if (isVoiceRateLimited(peer)) return;
+        if (isVoiceRateLimited(peer.userId)) return;
+
+        let room;
+        try {
+            room = await roomService.getRoomForMember(roomId, peer.userId);
+        } catch {
+            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            return;
+        }
+        if (peer.isClosed) return;
+        if (room.status === 'finished') {
+            sendError(peer, 'ROOM_FINISHED', 'Voice chat is closed because the match has ended.');
+            return;
+        }
 
         const micOn = Boolean(message.micOn);
         const joined = message.joined === undefined ? true : Boolean(message.joined);
@@ -332,7 +400,20 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
         if (!(await isPeerSessionValid(peer))) return;
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         if (!roomId || !peer.rooms.has(roomId)) return;
-        if (isVoiceRateLimited(peer)) return;
+        if (isVoiceRateLimited(peer.userId)) return;
+
+        let room;
+        try {
+            room = await roomService.getRoomForMember(roomId, peer.userId);
+        } catch {
+            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            return;
+        }
+        if (peer.isClosed) return;
+        if (room.status === 'finished') {
+            sendError(peer, 'ROOM_FINISHED', 'Voice chat is closed because the match has ended.');
+            return;
+        }
 
         try {
             await redisClient.publish(
@@ -361,13 +442,31 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             sendError(peer, 'INVALID_VOICE_TARGET', 'A valid targetUserId is required.');
             return;
         }
-        if (isVoiceRateLimited(peer)) return;
+        if (isVoiceRateLimited(peer.userId)) return;
 
         const payload = message.payload;
-        if (!payload || typeof payload !== 'object') {
-            sendError(peer, 'INVALID_VOICE_PAYLOAD', 'Voice signaling payload is required.');
+        if (!isValidVoiceSignalPayload(message.type, payload)) {
+            sendError(peer, 'INVALID_VOICE_PAYLOAD', 'Voice signaling payload is invalid.');
             return;
         }
+
+        let room;
+        try {
+            room = await roomService.getRoomForMember(roomId, peer.userId);
+        } catch {
+            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            return;
+        }
+        if (peer.isClosed) return;
+        if (room.status === 'finished') {
+            sendError(peer, 'ROOM_FINISHED', 'Voice chat is closed because the match has ended.');
+            return;
+        }
+        if (!room.players.some((player) => player.id === targetUserId)) {
+            sendError(peer, 'INVALID_VOICE_TARGET', 'Target user is not a member of this room.');
+            return;
+        }
+
         let serialized: string;
         try {
             serialized = JSON.stringify({

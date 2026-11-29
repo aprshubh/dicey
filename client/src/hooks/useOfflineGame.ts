@@ -14,6 +14,7 @@ import type { GameState, PlayerColor } from '../types.js';
 import { soundFx } from '../audio/index.js';
 
 const OFFLINE_GAME_STORAGE_KEY = 'dicey:active-offline-game';
+const VALID_COLORS = new Set<PlayerColor>(['red', 'green', 'yellow', 'blue']);
 
 interface PersistedOfflineMatch {
   game: GameState;
@@ -25,17 +26,43 @@ function loadSavedOfflineMatch(): PersistedOfflineMatch | null {
     const raw = sessionStorage.getItem(OFFLINE_GAME_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedOfflineMatch>;
-    if (
-      !parsed?.game ||
-      !parsed?.config ||
-      typeof parsed.game.id !== 'string' ||
-      !Array.isArray(parsed.game.players) ||
-      parsed.game.phase === 'finished'
-    ) {
+    const game = parsed?.game;
+    const isValidGame =
+      Boolean(game && parsed?.config) &&
+      typeof game?.id === 'string' &&
+      game.id.length > 0 &&
+      (game.phase === 'awaiting_roll' || game.phase === 'awaiting_move') &&
+      Array.isArray(game.players) &&
+      game.players.length >= 2 &&
+      game.players.length <= 4 &&
+      typeof game.currentPlayerIndex === 'number' &&
+      Number.isInteger(game.currentPlayerIndex) &&
+      game.currentPlayerIndex >= 0 &&
+      game.currentPlayerIndex < game.players.length &&
+      game.players.every(
+        (p) =>
+          p &&
+          typeof p.id === 'string' &&
+          p.id.length > 0 &&
+          typeof p.name === 'string' &&
+          VALID_COLORS.has(p.color) &&
+          Array.isArray(p.tokens) &&
+          p.tokens.length >= 1 &&
+          p.tokens.every(
+            (t) =>
+              t &&
+              typeof t.id === 'string' &&
+              t.id.length > 0 &&
+              typeof t.progress === 'number' &&
+              Number.isFinite(t.progress),
+          ),
+      );
+
+    if (!isValidGame || !game || !parsed.config) {
       sessionStorage.removeItem(OFFLINE_GAME_STORAGE_KEY);
       return null;
     }
-    return { game: parsed.game, config: parsed.config };
+    return { game, config: parsed.config };
   } catch {
     return null;
   }
@@ -84,6 +111,7 @@ export function useOfflineGame({
   const [isOfflineRolling, setIsOfflineRolling] = useState(false);
 
   const offlineRollTimerRef = useRef<number | null>(null);
+  const safeSoundTimerRef = useRef<number | null>(null);
   const offlineGameIdRef = useRef<string | null>(initialSavedRef.current?.game.id ?? null);
   const offlineGameRef = useRef<GameState | null>(offlineGame);
   offlineGameRef.current = offlineGame;
@@ -95,6 +123,13 @@ export function useOfflineGame({
       saveOfflineMatch(null);
     }
   }, [offlineGame, lastOfflineConfig]);
+
+  const clearSafeSoundTimer = useCallback(() => {
+    if (safeSoundTimerRef.current !== null) {
+      window.clearTimeout(safeSoundTimerRef.current);
+      safeSoundTimerRef.current = null;
+    }
+  }, []);
 
   const cancelOfflinePendingRoll = useCallback(() => {
     if (offlineRollTimerRef.current !== null) {
@@ -109,6 +144,9 @@ export function useOfflineGame({
       if (offlineRollTimerRef.current !== null) {
         window.clearTimeout(offlineRollTimerRef.current);
       }
+      if (safeSoundTimerRef.current !== null) {
+        window.clearTimeout(safeSoundTimerRef.current);
+      }
     };
   }, []);
 
@@ -116,6 +154,7 @@ export function useOfflineGame({
     (config: OfflineSetupConfig) => {
       soundFx.click();
       cancelOfflinePendingRoll();
+      clearSafeSoundTimer();
       const isSnl = config.gameType === 'snakes_and_ladders';
       const newGame = isSnl
         ? createOfflineSnlGame({
@@ -138,42 +177,51 @@ export function useOfflineGame({
       setIsAnimatingMove(false);
       clearBanner();
     },
-    [cancelOfflinePendingRoll, setLastDiceByColor, setIsAnimatingMove, clearBanner],
+    [cancelOfflinePendingRoll, clearSafeSoundTimer, setLastDiceByColor, setIsAnimatingMove, clearBanner],
   );
 
   const exitOfflineMatch = useCallback(() => {
     cancelOfflinePendingRoll();
+    clearSafeSoundTimer();
     offlineGameIdRef.current = null;
     setOfflineGame(null);
     setIsAnimatingMove(false);
     clearBanner();
-  }, [cancelOfflinePendingRoll, setIsAnimatingMove, clearBanner]);
+  }, [cancelOfflinePendingRoll, clearSafeSoundTimer, setIsAnimatingMove, clearBanner]);
 
   const executeOfflineMove = useCallback(
     (tokenId: string) => {
       const current = offlineGameRef.current;
       if (!current || current.phase !== 'awaiting_move') return;
       const prevToken = current.players.flatMap((p) => p.tokens).find((t) => t.id === tokenId);
-      const stepCount = prevToken ? (prevToken.progress < 0 ? 1 : current.diceValue ?? 1) : 1;
-      const moveDurationMs = stepCount === 1 ? 260 : stepCount * 212;
+      const isYardDeploy = prevToken ? prevToken.progress < 0 : false;
+      const stepCount = prevToken ? (isYardDeploy ? 1 : current.diceValue ?? 1) : 1;
+      const moveDurationMs = isYardDeploy ? 300 : stepCount === 1 ? 240 : stepCount * 212;
 
       const outcome = moveOfflineToken(current, tokenId);
       if (outcome.state === current) return;
       offlineGameRef.current = outcome.state;
       setOfflineGame(outcome.state);
+
+      if (outcome.landedSafe && !outcome.winner && !outcome.captured) {
+        clearSafeSoundTimer();
+        safeSoundTimerRef.current = window.setTimeout(() => {
+          safeSoundTimerRef.current = null;
+          soundFx.safe();
+        }, Math.max(180, moveDurationMs - 30));
+      }
+
       if (outcome.winner) {
         // Winner fanfare plays in GameTableScreen as the victory celebration opens
       } else if (outcome.finishedToken) {
         flashBanner('HOME! BONUS ROLL');
       } else if (outcome.captured) {
         flashBanner('CAPTURED! BONUS ROLL');
-      } else if (outcome.landedSafe) {
-        window.setTimeout(() => soundFx.safe(), Math.max(180, moveDurationMs - 30));
       } else if (outcome.extraTurn) {
         flashBanner('ROLLED 6! BONUS ROLL');
       }
     },
-    [flashBanner],
+    [clearSafeSoundTimer, flashBanner],
   );
 
   const triggerOfflineRoll = useCallback(() => {

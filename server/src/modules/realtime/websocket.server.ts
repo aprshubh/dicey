@@ -207,6 +207,15 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
                     }
                     if (roomPeers.size === 0) {
                         connectionsByRoom.delete(message.roomId);
+                    } else {
+                        const voiceLeaveMessage = {
+                            type: 'voice:leave',
+                            roomId: message.roomId,
+                            userId: message.userId,
+                        };
+                        for (const peer of roomPeers) {
+                            peer.send(voiceLeaveMessage);
+                        }
                     }
                 }
                 return;

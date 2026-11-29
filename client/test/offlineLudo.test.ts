@@ -69,7 +69,7 @@ test('BUG-01: opponent blockade prevents passing or landing on blocked cell (hum
   assert.equal(chooseBotMove(rolledChoice.state), game.players[0].tokens[1].id);
 });
 
-test('Finding 6: own two-token blockade on non-safe cell blocks own trailing tokens while blockade tokens can move', () => {
+test('Self-blockade fix: own two-token stack on non-safe cell does not block own trailing tokens', () => {
   const game = createOfflineGame({
     mode: 'pass-and-play',
     playerCount: 2,
@@ -83,6 +83,7 @@ test('Finding 6: own two-token blockade on non-safe cell blocks own trailing tok
   const rolled = rollOfflineDice(game, 3);
   assert.equal(rolled.noLegalMoves, false);
   assert.deepEqual(getOfflineLegalTokenIds(rolled.state, 3), [
+    game.players[0].tokens[0].id,
     game.players[0].tokens[1].id,
     game.players[0].tokens[2].id,
   ]);
@@ -279,4 +280,70 @@ test('2v2 Team mode protects teammates, supports partner assist, and awards team
   assert.equal(mWin.state.phase, 'finished');
   assert.equal(mWin.state.winnerTeamId, 1);
   assert.equal(mWin.state.players[2].finishRank, 1);
+
+  // Combined opposing teammate stack on non-safe cell forms a team blockade
+  const teamBlockGame = createOfflineGame({
+    mode: 'pass-and-play',
+    playerCount: 4,
+    humanColor: 'red',
+    playerNames: ['Red', 'Green', 'Yellow', 'Blue'],
+    teamMode: true,
+  });
+  teamBlockGame.players[0].tokens[0].progress = 12; // Red at cell 12
+  teamBlockGame.players[1].tokens[0].progress = 1;  // Green -> cell 14
+  teamBlockGame.players[3].tokens[0].progress = 27; // Blue -> cell 14
+  const rBlocked = rollOfflineDice(teamBlockGame, 3);
+  assert.equal(rBlocked.noLegalMoves, true, 'combined opposing teammate stack blocks passing through');
+  assert.equal(rBlocked.state.currentPlayerIndex, 1);
+});
+
+test('Offline Ludo sets gameType and populates lastRoll on dice roll', () => {
+  const game = createOfflineGame({
+    mode: 'vs-computer',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  assert.equal(game.gameType, 'ludo');
+  const rolled = rollOfflineDice(game, 6);
+  assert.deepEqual(rolled.state.lastRoll, {
+    playerId: game.players[0].id,
+    color: 'red',
+    value: 6,
+    rollId: rolled.state.revision,
+  });
+});
+
+test('Bot AI prioritizes entering home stretch over yard deploy and prioritizes lead token in 1-goti mode', () => {
+  // Home stretch entry vs yard deploy on a 6
+  const classicGame = createOfflineGame({
+    mode: 'vs-computer',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+  });
+  classicGame.players[0].tokens[0].progress = 48; // rolling 6 -> progress 54 (inside home stretch)
+  // tokens[1..3] are in yard (-1)
+  const rolledClassic = rollOfflineDice(classicGame, 6);
+  assert.equal(
+    chooseBotMove(rolledClassic.state),
+    classicGame.players[0].tokens[0].id,
+    'bot must prefer entering home stretch over deploying a new yard pawn on a 6',
+  );
+
+  // 1-goti quick mode: advancing lead token beats deploying a second yard pawn
+  const quickGame = createOfflineGame({
+    mode: 'vs-computer',
+    playerCount: 2,
+    humanColor: 'red',
+    playerNames: ['Red', 'Yellow'],
+    tokensToWin: 1,
+  });
+  quickGame.players[0].tokens[0].progress = 20;
+  const rolledQuick = rollOfflineDice(quickGame, 6);
+  assert.equal(
+    chooseBotMove(rolledQuick.state),
+    quickGame.players[0].tokens[0].id,
+    'bot in 1-goti mode must advance lead token over deploying extra yard pawn',
+  );
 });

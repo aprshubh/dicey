@@ -24,12 +24,12 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
             throw new UnauthorizedError('Authentication token missing. Please sign in.', 'TOKEN_MISSING');
         }
 
+        const decoded = verifyAccessToken(token);
+
         const isBlacklisted = await isAccessTokenBlacklisted(token);
         if (isBlacklisted) {
             throw new UnauthorizedError('Token has been revoked. Please sign in again.', 'TOKEN_REVOKED');
         }
-
-        const decoded = verifyAccessToken(token);
 
         // Fetch user status from Redis cache first to avoid high-volume DB queries
         let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(decoded.userId);

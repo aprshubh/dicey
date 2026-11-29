@@ -4,7 +4,7 @@ import { redisClient } from '../../config/redis.js';
 import { AppError } from '../../shared/errors/index.js';
 import { User } from '../auth/auth.model.js';
 import roomService from '../rooms/room.service.js';
-import { Friendship, makeFriendPairKey } from './friendship.model.js';
+import { Friendship, makeFriendPairKey, type IFriendshipDocument } from './friendship.model.js';
 
 export interface FriendUserSummary {
     id: string;
@@ -43,8 +43,21 @@ export interface RoomInviteEntry {
 }
 
 const INVITE_TTL_SECONDS = 5 * 60;
+const INVITE_COOLDOWN_SECONDS = 30;
 const MAX_PENDING_INVITES = 15;
+const MAX_FRIENDSHIPS_OVERVIEW = 200;
+const MAX_SEARCH_QUERY_LENGTH = 32;
 const roomInvitesKey = (userId: string) => `dicey:room-invites:${userId}`;
+const roomInviteCooldownKey = (fromUserId: string, friendUserId: string, roomId: string) =>
+    `dicey:room-invite-cd:${fromUserId}:${friendUserId}:${roomId}`;
+
+const isDuplicateKeyError = (err: unknown): boolean =>
+    Boolean(
+        err &&
+            typeof err === 'object' &&
+            'code' in err &&
+            (err as { code?: unknown }).code === 11000,
+    );
 
 const toSummary = (doc: {
     _id: mongoose.Types.ObjectId | string;
@@ -71,25 +84,89 @@ const publishUserEvent = async (targetUserId: string, payload: Record<string, un
     }
 };
 
+const resolveExistingFriendship = async (
+    existing: IFriendshipDocument,
+    fromUserId: string,
+    targetId: string,
+): Promise<{ status: 'accepted'; friendshipId: string }> => {
+    if (existing.status === 'accepted') {
+        throw new AppError('You are already friends.', 409, 'ALREADY_FRIENDS');
+    }
+    // If the other user already sent us a request, accept it immediately!
+    if (String(existing.recipient) === fromUserId) {
+        existing.status = 'accepted';
+        await existing.save();
+        await Promise.all([
+            publishUserEvent(targetId, { type: 'friends:updated' }),
+            publishUserEvent(fromUserId, { type: 'friends:updated' }),
+        ]);
+        return { status: 'accepted', friendshipId: String(existing._id) };
+    }
+    throw new AppError('Friend request already sent.', 409, 'REQUEST_ALREADY_SENT');
+};
+
 const loadPendingInvites = async (userId: string): Promise<RoomInviteEntry[]> => {
     if (!redisClient.isReady) return [];
     try {
         const raw = await redisClient.hGetAll(roomInvitesKey(userId));
         const now = Date.now();
-        const invites: RoomInviteEntry[] = [];
+        const candidates: Array<{ fieldId: string; invite: RoomInviteEntry }> = [];
         const staleIds: string[] = [];
 
         for (const [id, val] of Object.entries(raw)) {
             try {
                 const parsed = JSON.parse(val) as RoomInviteEntry;
-                const ageMs = now - Date.parse(parsed.createdAt);
-                if (!parsed || !parsed.roomCode || ageMs > INVITE_TTL_SECONDS * 1000) {
+                const createdAtMs = Date.parse(parsed?.createdAt ?? '');
+                const ageMs = now - createdAtMs;
+                if (
+                    !parsed ||
+                    !parsed.roomId ||
+                    !parsed.roomCode ||
+                    Number.isNaN(createdAtMs) ||
+                    ageMs > INVITE_TTL_SECONDS * 1000
+                ) {
                     staleIds.push(id);
                 } else {
-                    invites.push(parsed);
+                    candidates.push({ fieldId: id, invite: parsed });
                 }
             } catch {
                 staleIds.push(id);
+            }
+        }
+
+        const invites: RoomInviteEntry[] = [];
+        if (candidates.length > 0) {
+            const roomKeys = candidates.map((c) => `dicey:room:${c.invite.roomId}`);
+            const roomValues = await redisClient.mGet(roomKeys);
+
+            for (let i = 0; i < candidates.length; i += 1) {
+                const { fieldId, invite } = candidates[i]!;
+                const roomRaw = roomValues[i];
+                if (!roomRaw) {
+                    staleIds.push(fieldId);
+                    continue;
+                }
+                try {
+                    const roomDoc = JSON.parse(roomRaw) as {
+                        status?: string;
+                        players?: unknown[];
+                        maxPlayers?: number;
+                    };
+                    const isWaiting = roomDoc.status === 'waiting';
+                    const playersCount = Array.isArray(roomDoc.players)
+                        ? roomDoc.players.length
+                        : Number.POSITIVE_INFINITY;
+                    const maxPlayers =
+                        typeof roomDoc.maxPlayers === 'number' ? roomDoc.maxPlayers : 0;
+
+                    if (!isWaiting || playersCount >= maxPlayers) {
+                        staleIds.push(fieldId);
+                    } else {
+                        invites.push(invite);
+                    }
+                } catch {
+                    staleIds.push(fieldId);
+                }
             }
         }
 
@@ -117,6 +194,7 @@ class FriendsService {
             .populate('requester', 'name username isActive')
             .populate('recipient', 'name username isActive')
             .sort({ updatedAt: -1 })
+            .limit(MAX_FRIENDSHIPS_OVERVIEW)
             .lean();
 
         const friends: FriendEntry[] = [];
@@ -168,11 +246,11 @@ class FriendsService {
     }
 
     async searchUsers(userId: string, rawQuery: string): Promise<UserSearchResult[]> {
-        const clean = rawQuery.trim().replace(/^@+/, '');
+        const clean = rawQuery.trim().replace(/^@+/, '').slice(0, MAX_SEARCH_QUERY_LENGTH);
         if (clean.length < 2) return [];
 
         const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(escaped, 'i');
+        const regex = new RegExp(`^${escaped}`, 'i');
 
         const candidates = await User.find({
             _id: { $ne: new mongoose.Types.ObjectId(userId) },
@@ -244,31 +322,33 @@ class FriendsService {
         const existing = await Friendship.findOne({ pairKey });
 
         if (existing) {
-            if (existing.status === 'accepted') {
-                throw new AppError('You are already friends.', 409, 'ALREADY_FRIENDS');
-            }
-            // If the other user already sent us a request, accept it immediately!
-            if (String(existing.recipient) === fromUserId) {
-                existing.status = 'accepted';
-                await existing.save();
-                await Promise.all([
-                    publishUserEvent(targetId, { type: 'friends:updated' }),
-                    publishUserEvent(fromUserId, { type: 'friends:updated' }),
-                ]);
-                return { status: 'accepted', friendshipId: String(existing._id) };
-            }
-            throw new AppError('Friend request already sent.', 409, 'REQUEST_ALREADY_SENT');
+            return resolveExistingFriendship(existing, fromUserId, targetId);
         }
 
-        const created = await Friendship.create({
-            requester: new mongoose.Types.ObjectId(fromUserId),
-            recipient: new mongoose.Types.ObjectId(targetId),
-            pairKey,
-            status: 'pending',
-        });
+        try {
+            const created = await Friendship.create({
+                requester: new mongoose.Types.ObjectId(fromUserId),
+                recipient: new mongoose.Types.ObjectId(targetId),
+                pairKey,
+                status: 'pending',
+            });
 
-        await publishUserEvent(targetId, { type: 'friends:updated' });
-        return { status: 'pending', friendshipId: String(created._id) };
+            await publishUserEvent(targetId, { type: 'friends:updated' });
+            return { status: 'pending', friendshipId: String(created._id) };
+        } catch (err) {
+            if (isDuplicateKeyError(err)) {
+                const raced = await Friendship.findOne({ pairKey });
+                if (raced) {
+                    return resolveExistingFriendship(raced, fromUserId, targetId);
+                }
+                throw new AppError(
+                    'Friend request already exists. Please try again.',
+                    409,
+                    'REQUEST_CONFLICT',
+                );
+            }
+            throw err;
+        }
     }
 
     async acceptFriendRequest(userId: string, requestId: string): Promise<void> {
@@ -333,11 +413,20 @@ class FriendsService {
         if (friendUserId === fromUserId) {
             throw new AppError('You cannot invite yourself.', 400, 'SELF_INVITE');
         }
+        if (!redisClient.isReady) {
+            throw new AppError('Room invites are temporarily unavailable.', 503, 'SERVICE_UNAVAILABLE');
+        }
 
         const pairKey = makeFriendPairKey(fromUserId, friendUserId);
-        const friendship = await Friendship.findOne({ pairKey, status: 'accepted' }).lean();
+        const [friendship, targetFriend] = await Promise.all([
+            Friendship.findOne({ pairKey, status: 'accepted' }).lean(),
+            User.findOne({ _id: friendUserId, isActive: true }).select('_id').lean(),
+        ]);
         if (!friendship) {
             throw new AppError('You can only invite accepted friends.', 403, 'NOT_FRIENDS');
+        }
+        if (!targetFriend) {
+            throw new AppError('Player not found.', 404, 'USER_NOT_FOUND');
         }
 
         const room = await roomService.getRoomForMember(roomId, fromUserId);
@@ -349,6 +438,19 @@ class FriendsService {
         }
         if (room.players.length >= room.maxPlayers) {
             throw new AppError('This room is already full.', 409, 'ROOM_FULL');
+        }
+
+        const cooldownKey = roomInviteCooldownKey(fromUserId, friendUserId, room.id);
+        const cooldownSet = await redisClient.set(cooldownKey, '1', {
+            EX: INVITE_COOLDOWN_SECONDS,
+            NX: true,
+        });
+        if (cooldownSet !== 'OK') {
+            throw new AppError(
+                'Please wait a moment before inviting this friend to the same room again.',
+                429,
+                'INVITE_COOLDOWN',
+            );
         }
 
         const sender = await User.findById(fromUserId).select('name username').lean();
@@ -366,23 +468,28 @@ class FriendsService {
             createdAt: new Date().toISOString(),
         };
 
-        if (redisClient.isReady) {
-            const key = roomInvitesKey(friendUserId);
-            // Replace any previous invite from the same room to avoid spam
-            const existing = await loadPendingInvites(friendUserId);
-            const duplicateIds = existing
-                .filter((item) => item.roomId === room.id)
-                .map((item) => item.id);
-            if (duplicateIds.length > 0) {
-                await redisClient.hDel(key, duplicateIds).catch(() => {});
+        const key = roomInvitesKey(friendUserId);
+        // Replace any previous invite from the same room to avoid spam
+        const existing = await loadPendingInvites(friendUserId);
+        const duplicateIdSet = new Set(
+            existing.filter((item) => item.roomId === room.id).map((item) => item.id),
+        );
+        const remaining = existing.filter((item) => !duplicateIdSet.has(item.id));
+        const idsToDelete = [...duplicateIdSet];
+
+        if (remaining.length >= MAX_PENDING_INVITES) {
+            const overflow = remaining.slice(MAX_PENDING_INVITES - 1);
+            for (const item of overflow) {
+                idsToDelete.push(item.id);
             }
-            if (existing.length >= MAX_PENDING_INVITES) {
-                const oldest = existing[existing.length - 1];
-                if (oldest) await redisClient.hDel(key, oldest.id).catch(() => {});
-            }
-            await redisClient.hSet(key, invite.id, JSON.stringify(invite));
-            await redisClient.expire(key, INVITE_TTL_SECONDS);
         }
+
+        if (idsToDelete.length > 0) {
+            await redisClient.hDel(key, idsToDelete).catch(() => {});
+        }
+
+        await redisClient.hSet(key, invite.id, JSON.stringify(invite));
+        await redisClient.expire(key, INVITE_TTL_SECONDS);
 
         await publishUserEvent(friendUserId, {
             type: 'room:invite',

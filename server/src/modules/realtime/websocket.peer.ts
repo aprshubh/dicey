@@ -5,6 +5,7 @@ export const REALTIME_PATH = '/realtime';
 export const MAX_FRAME_BYTES = 64 * 1024;
 export const MAX_FRAGMENTS = 16;
 export const MAX_CONNECTIONS_PER_USER = 5;
+export const MAX_MESSAGES_PER_SECOND = 100;
 
 export type JsonMessage = Record<string, unknown>;
 
@@ -185,7 +186,7 @@ export class WebSocketPeer implements Peer {
             this.messagesInWindow = 0;
         }
         this.messagesInWindow += 1;
-        return this.messagesInWindow <= 30;
+        return this.messagesInWindow <= MAX_MESSAGES_PER_SECOND;
     }
 
     private writeFrame(opcode: number, payload: Buffer): void {

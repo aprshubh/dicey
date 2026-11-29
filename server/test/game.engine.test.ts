@@ -101,7 +101,7 @@ const players = [
 }
 
 {
-  // Own two-token blockade on a non-safe cell blocks own trailing token, while tokens in the blockade can still move
+  // Own two-token stack on a non-safe cell must NOT block own trailing token
   const state = createGame(players, 'own-blockade-test');
   state.players[0].tokens[0].progress = 0;
   state.players[0].tokens[1].progress = 2; // non-safe cell 2
@@ -110,8 +110,8 @@ const players = [
   const legal = getLegalTokenIds(rolled.state, 'red-player', 3);
   assert.deepEqual(
     legal,
-    [state.players[0].tokens[1].id, state.players[0].tokens[2].id],
-    'own blockade blocks trailing token from passing through, but blockade tokens themselves can move',
+    [state.players[0].tokens[0].id, state.players[0].tokens[1].id, state.players[0].tokens[2].id],
+    'own two-token stack must not block own trailing token from passing through',
   );
 }
 
@@ -315,6 +315,71 @@ const players = [
   assert.equal(mTeamWin.state.winnerTeamId, 1);
   assert.equal(mTeamWin.state.winnerId, 'p-red');
   assert.equal(mTeamWin.state.players[2].finishRank, 1);
+
+  // Team blockade: two opposing teammates (Green + Blue) each with 1 token on non-safe cell 14 block Red
+  const teamBlockState = createGame(fourPlayers, 'team-blockade-test', undefined, { teamMode: true });
+  teamBlockState.players[0].tokens[0].progress = 12; // Red at cell 12
+  teamBlockState.players[1].tokens[0].progress = 1;  // Green (offset 13) -> cell 14
+  teamBlockState.players[3].tokens[0].progress = 27; // Blue (offset 39) -> (39 + 27) % 52 = 14
+  const rTeamBlocked = rollDice(teamBlockState, 'p-red', 3);
+  assert.equal(rTeamBlocked.state.currentPlayerIndex, 1, 'combined opposing teammate stack blocks passing through');
+
+  // 2v2 team forfeit: forfeiting one teammate immediately forfeits the team to the opposing team
+  const teamForfeitState = createGame(fourPlayers, 'team-forfeit-test', undefined, { teamMode: true });
+  const forfeitedTeam = forfeitPlayer(teamForfeitState, 'p-red');
+  assert.equal(forfeitedTeam.state.phase, 'finished', 'forfeiting in 2v2 team mode finishes the match immediately');
+  assert.equal(forfeitedTeam.state.winnerTeamId, 2, 'opposing team wins on teammate forfeit');
+  assert.equal(forfeitedTeam.state.players[0].finishRank, 99);
+}
+
+{
+  // Clockwise seat sorting: unsorted player inputs are normalized to red -> green -> yellow -> blue
+  const unsorted = [
+    { id: 'p-blue', name: 'Blue', color: 'blue' as const },
+    { id: 'p-yellow', name: 'Yellow', color: 'yellow' as const },
+    { id: 'p-green', name: 'Green', color: 'green' as const },
+    { id: 'p-red', name: 'Red', color: 'red' as const },
+  ];
+  const state = createGame(unsorted, 'clockwise-sort-test', undefined, { teamMode: true });
+  assert.deepEqual(
+    state.players.map((p) => p.color),
+    ['red', 'green', 'yellow', 'blue'],
+    'players must be sorted in canonical clockwise color order',
+  );
+  assert.deepEqual(
+    state.players.map((p) => p.teamId),
+    [1, 2, 1, 2],
+    '2v2 team turns must alternate after clockwise sorting',
+  );
+}
+
+{
+  // Fail-closed timeout check & maxConsecutiveTimeouts config validation
+  const state = createGame(players, 'fail-closed-timeout-test');
+  assert.throws(
+    () => handleTurnTimeout({ ...state, turnExpiresAt: null }, undefined, new Date(Date.now() + 60_000)),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'TURN_NOT_EXPIRED',
+    'missing turnExpiresAt must fail closed',
+  );
+  assert.throws(
+    () => handleTurnTimeout({ ...state, turnExpiresAt: 'not-a-valid-date' }, undefined, new Date(Date.now() + 60_000)),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'TURN_NOT_EXPIRED',
+    'unparseable turnExpiresAt must fail closed',
+  );
+  assert.throws(
+    () => createGame(players, 'invalid-max-timeouts', {
+      homeLaneLength: 5,
+      safeCells: [0, 8, 13, 21, 26, 34, 39, 47],
+      extraTurnOnSix: true,
+      extraTurnOnCapture: true,
+      extraTurnOnFinish: true,
+      threeSixesForfeit: true,
+      turnTimeoutSeconds: 30,
+      maxConsecutiveTimeouts: 0,
+    }),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'INVALID_CONFIG',
+    'non-positive maxConsecutiveTimeouts must be rejected',
+  );
 }
 
 {

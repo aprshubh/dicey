@@ -17,6 +17,7 @@ const QUICK_MESSAGES = [
 
 interface RoomChatPanelProps {
   open: boolean;
+  roomId?: string | null;
   messages: ChatMessage[];
   currentUserId: string | null;
   error: string;
@@ -33,6 +34,7 @@ const formatTime = (iso: string): string => {
 
 export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   open,
+  roomId,
   messages,
   currentUserId,
   error,
@@ -43,16 +45,54 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const isNearBottomRef = useRef(true);
+  const wasOpenRef = useRef(false);
+
+  const lastMessageId = messages[messages.length - 1]?.id ?? null;
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceFromBottom <= 80;
+  };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+
+    if (justOpened || isNearBottomRef.current) {
+      const raf = window.requestAnimationFrame(() => {
+        if (listRef.current) {
+          listRef.current.scrollTop = listRef.current.scrollHeight;
+          isNearBottomRef.current = true;
+        }
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [open, lastMessageId]);
+
+  useEffect(() => {
+    if (!open || disabled) return;
     const raf = window.requestAnimationFrame(() => {
-      if (listRef.current) {
-        listRef.current.scrollTop = listRef.current.scrollHeight;
-      }
+      inputRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [open, messages.length]);
+  }, [open, disabled]);
+
+  useEffect(() => {
+    setDraft('');
+  }, [roomId]);
+
+  useEffect(() => {
+    if (disabled || (!open && messages.length === 0)) {
+      setDraft('');
+    }
+  }, [disabled, open, messages.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -137,7 +177,13 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
                 </button>
               </header>
 
-              <div ref={listRef} className="chat-messages-list" role="log" aria-live="polite">
+              <div
+                ref={listRef}
+                className="chat-messages-list"
+                role="log"
+                aria-live="polite"
+                onScroll={handleListScroll}
+              >
                 {messages.length === 0 ? (
                   <div className="chat-empty-state">
                     No messages yet. Say hi or tap a quick message below!

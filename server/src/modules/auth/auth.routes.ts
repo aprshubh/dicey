@@ -27,6 +27,21 @@ const ipAndEmailKey = (prefix: string) => (req: Request): string => {
     return `${prefix}:${ip}:${emailHash}`;
 };
 
+const emailKey = (prefix: string) => (req: Request): string => {
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!rawEmail) {
+        const ip = req.ip || req.socket.remoteAddress || 'unknown';
+        return `${prefix}:ip:${ip}`;
+    }
+    const emailHash = createHash('sha256').update(rawEmail).digest('hex').slice(0, 24);
+    return `${prefix}:${emailHash}`;
+};
+
+const userKey = (prefix: string) => (req: Request): string => {
+    const id = req.user?.userId || req.ip || req.socket.remoteAddress || 'unknown';
+    return `${prefix}:${id}`;
+};
+
 // Public routes with rate limiting
 router.post(
     '/register',
@@ -43,6 +58,12 @@ router.post(
         maxRequests: 5,
         windowSeconds: 900,
         keyGenerator: ipAndEmailKey('ratelimit:login:account'),
+    }),
+    rateLimiter({
+        prefix: 'ratelimit:login:email',
+        maxRequests: 15,
+        windowSeconds: 900,
+        keyGenerator: emailKey('ratelimit:login:email'),
     }),
     validate(loginSchema),
     authController.login
@@ -100,6 +121,7 @@ router.get(
 // Optional session probe (returns 200 with user: null when unauthenticated, avoiding noisy browser 401 logs)
 router.get(
     '/session',
+    rateLimiter({ prefix: 'ratelimit:session', maxRequests: 60, windowSeconds: 60 }),
     authController.getSession
 );
 
@@ -107,12 +129,24 @@ router.get(
 router.get(
     '/me',
     authenticate,
+    rateLimiter({
+        prefix: 'ratelimit:me:get',
+        maxRequests: 60,
+        windowSeconds: 60,
+        keyGenerator: userKey('ratelimit:me:get'),
+    }),
     authController.getProfile
 );
 
 router.patch(
     '/me',
     authenticate,
+    rateLimiter({
+        prefix: 'ratelimit:me:update',
+        maxRequests: 20,
+        windowSeconds: 60,
+        keyGenerator: userKey('ratelimit:me:update'),
+    }),
     validate(updateProfileSchema),
     authController.updateProfile
 );
@@ -120,6 +154,12 @@ router.patch(
 router.post(
     '/change-password',
     authenticate,
+    rateLimiter({
+        prefix: 'ratelimit:change-password',
+        maxRequests: 5,
+        windowSeconds: 900,
+        keyGenerator: userKey('ratelimit:change-password'),
+    }),
     validate(changePasswordSchema),
     authController.changePassword
 );

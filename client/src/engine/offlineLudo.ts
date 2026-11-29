@@ -110,17 +110,37 @@ export const isBlockedByBlockade = (
     const cell = globalCellFor(player.color, progress);
     // Safe cells (start squares & star cells) are shared safe zones and never form blockades
     if (SAFE_GLOBAL_CELLS.has(cell)) continue;
-    for (const participant of players) {
-      if (teamMode && participant.id !== player.id && areTeammates(player, participant, true)) {
-        continue;
+    if (teamMode) {
+      const teamCounts = new Map<TeamId, number>();
+      for (const participant of players) {
+        if (participant.id === player.id || areTeammates(player, participant, true)) {
+          continue;
+        }
+        const occupying = participant.tokens.filter(
+          (token) =>
+            token.progress >= 0 &&
+            token.progress < OFFLINE_TRACK_LENGTH &&
+            globalCellFor(participant.color, token.progress) === cell,
+        ).length;
+        if (occupying > 0 && participant.teamId !== undefined) {
+          const total = (teamCounts.get(participant.teamId) ?? 0) + occupying;
+          if (total >= 2) return true;
+          teamCounts.set(participant.teamId, total);
+        }
       }
-      const occupying = participant.tokens.filter(
-        (token) =>
-          token.progress >= 0 &&
-          token.progress < OFFLINE_TRACK_LENGTH &&
-          globalCellFor(participant.color, token.progress) === cell,
-      ).length;
-      if (occupying >= 2) return true;
+    } else {
+      for (const participant of players) {
+        if (participant.id === player.id || areTeammates(player, participant, false)) {
+          continue;
+        }
+        const occupying = participant.tokens.filter(
+          (token) =>
+            token.progress >= 0 &&
+            token.progress < OFFLINE_TRACK_LENGTH &&
+            globalCellFor(participant.color, token.progress) === cell,
+        ).length;
+        if (occupying >= 2) return true;
+      }
     }
   }
   return false;
@@ -165,6 +185,7 @@ export const createOfflineGame = (config: OfflineSetupConfig): GameState => {
 
   return {
     id: `offline-${Date.now()}`,
+    gameType: 'ludo',
     players,
     currentPlayerIndex: 0,
     phase: 'awaiting_roll',
@@ -262,9 +283,16 @@ export const rollOfflineDice = (
 
   const rolledValue = forcedRoll ?? Math.floor(Math.random() * 6) + 1;
   const next = cloneGame(state);
+  const roller = next.players[next.currentPlayerIndex];
   next.diceValue = rolledValue;
   next.consecutiveSixes = rolledValue === 6 ? next.consecutiveSixes + 1 : 0;
   next.revision += 1;
+  next.lastRoll = {
+    playerId: roller.id,
+    color: roller.color,
+    value: rolledValue,
+    rollId: next.revision,
+  };
 
   if (LUDO_RULES.threeSixesForfeit && next.consecutiveSixes >= 3) {
     next.currentPlayerIndex = nextActiveIndex(next);
@@ -369,18 +397,43 @@ export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMove
     landedSafe = SAFE_GLOBAL_CELLS.has(targetCell);
 
     if (!landedSafe) {
-      for (const opp of next.players) {
-        if (areTeammates(owner, opp, teamMode)) continue;
-        const oppTokensHere = opp.tokens.filter(
-          (t) =>
-            t.progress >= 0 &&
-            t.progress < OFFLINE_TRACK_LENGTH &&
-            globalCellFor(opp.color, t.progress) === targetCell
-        );
-        // Single opponent token gets captured; 2+ stacked tokens form a safe pair
-        if (oppTokensHere.length === 1) {
-          oppTokensHere[0].progress = -1;
-          captured = true;
+      if (teamMode) {
+        const oppByTeam = new Map<TeamId, Array<GamePlayer['tokens'][number]>>();
+        for (const opp of next.players) {
+          if (areTeammates(owner, opp, true) || opp.teamId === undefined) continue;
+          const oppTokensHere = opp.tokens.filter(
+            (t) =>
+              t.progress >= 0 &&
+              t.progress < OFFLINE_TRACK_LENGTH &&
+              globalCellFor(opp.color, t.progress) === targetCell
+          );
+          if (oppTokensHere.length > 0) {
+            const list = oppByTeam.get(opp.teamId) ?? [];
+            list.push(...oppTokensHere);
+            oppByTeam.set(opp.teamId, list);
+          }
+        }
+        // Single opposing-team token gets captured; 2+ combined teammate tokens form a safe pair
+        for (const list of oppByTeam.values()) {
+          if (list.length === 1) {
+            list[0].progress = -1;
+            captured = true;
+          }
+        }
+      } else {
+        for (const opp of next.players) {
+          if (areTeammates(owner, opp, false)) continue;
+          const oppTokensHere = opp.tokens.filter(
+            (t) =>
+              t.progress >= 0 &&
+              t.progress < OFFLINE_TRACK_LENGTH &&
+              globalCellFor(opp.color, t.progress) === targetCell
+          );
+          // Single opponent token gets captured; 2+ stacked tokens form a safe pair
+          if (oppTokensHere.length === 1) {
+            oppTokensHere[0].progress = -1;
+            captured = true;
+          }
         }
       }
     }
@@ -407,7 +460,7 @@ export const moveOfflineToken = (state: GameState, tokenId: string): OfflineMove
     }
 
     const teamMembers = next.players.filter(
-      (p) => p.teamId === owner.teamId && p.finishRank !== 99,
+      (p) => p.teamId === owner.teamId,
     );
     if (teamMembers.length > 0 && teamMembers.every((p) => p.finishRank === 1)) {
       next.winnerId = mover.id;
@@ -461,6 +514,10 @@ export const chooseBotMove = (state: GameState): string | null => {
   const player = currentPlayer ? getControllablePlayer(state, currentPlayer) : null;
   if (!player) return legal[0];
   const teamMode = Boolean(state.teamMode);
+  const isQuickMode = getTokensToWin(state) === 1;
+  const hasActiveToken = player.tokens.some(
+    (t) => t.progress >= 0 && t.progress < OFFLINE_FINISH_PROGRESS,
+  );
 
   const isThreatenedAt = (globalCell: number): boolean => {
     if (SAFE_GLOBAL_CELLS.has(globalCell)) return false;
@@ -470,7 +527,7 @@ export const chooseBotMove = (state: GameState): string | null => {
         if (ot.progress < 0 || ot.progress >= OFFLINE_TRACK_LENGTH) continue;
         const oppCell = globalCellFor(opp.color, ot.progress);
         const dist = (globalCell - oppCell + 52) % 52;
-        if (dist >= 1 && dist <= 6) return true;
+        if (dist >= 1 && dist <= 6 && ot.progress + dist < OFFLINE_TRACK_LENGTH) return true;
       }
     }
     return false;
@@ -497,25 +554,48 @@ export const chooseBotMove = (state: GameState): string | null => {
 
     // 3. Deploying from Yard on a 6
     if (from === -1 && to === 0) {
-      score += 48;
+      score += isQuickMode && hasActiveToken ? 5 : 48;
     }
 
     // 4. Capture check & Safe cell check
     if (to < OFFLINE_TRACK_LENGTH) {
       const targetCell = globalCellFor(player.color, to);
       if (SAFE_GLOBAL_CELLS.has(targetCell)) {
-        score += 42;
+        if (from !== -1) {
+          score += 42;
+        }
       } else {
-        for (const opp of state.players) {
-          if (areTeammates(player, opp, teamMode)) continue;
-          const oppCount = opp.tokens.filter(
-            (ot) =>
-              ot.progress >= 0 &&
-              ot.progress < OFFLINE_TRACK_LENGTH &&
-              globalCellFor(opp.color, ot.progress) === targetCell
-          ).length;
-          if (oppCount === 1) {
-            score += 115;
+        if (teamMode) {
+          const oppByTeam = new Map<TeamId, number>();
+          for (const opp of state.players) {
+            if (areTeammates(player, opp, true) || opp.teamId === undefined) continue;
+            const oppCount = opp.tokens.filter(
+              (ot) =>
+                ot.progress >= 0 &&
+                ot.progress < OFFLINE_TRACK_LENGTH &&
+                globalCellFor(opp.color, ot.progress) === targetCell
+            ).length;
+            if (oppCount > 0) {
+              oppByTeam.set(opp.teamId, (oppByTeam.get(opp.teamId) ?? 0) + oppCount);
+            }
+          }
+          for (const count of oppByTeam.values()) {
+            if (count === 1) {
+              score += 115;
+            }
+          }
+        } else {
+          for (const opp of state.players) {
+            if (areTeammates(player, opp, false)) continue;
+            const oppCount = opp.tokens.filter(
+              (ot) =>
+                ot.progress >= 0 &&
+                ot.progress < OFFLINE_TRACK_LENGTH &&
+                globalCellFor(opp.color, ot.progress) === targetCell
+            ).length;
+            if (oppCount === 1) {
+              score += 115;
+            }
           }
         }
         if (isThreatenedAt(targetCell)) {
@@ -535,8 +615,12 @@ export const chooseBotMove = (state: GameState): string | null => {
       }
     }
 
-    // 6. Prefer advancing further tokens slightly
-    score += Math.max(0, to) * 0.45;
+    // 6. Prefer advancing further tokens (strongly prioritize lead token in 1-goti quick mode)
+    if (isQuickMode && from >= 0) {
+      score += 25 + Math.max(0, to) * 1.2;
+    } else {
+      score += Math.max(0, to) * 0.45;
+    }
     // Tiny tie-breaker randomness so bot doesn't feel robotic
     score += Math.random() * 2;
 

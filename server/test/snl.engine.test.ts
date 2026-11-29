@@ -63,7 +63,7 @@ const players = [
   assert.equal(state.consecutiveSixes, 0);
 }
 
-// 4. Exact 100 to win & overshoot stays put
+// 4. Exact 100 to win & overshoot stays put (including overshoot on 6)
 {
   const state = createSnlGame(players, 'snl-exact-win');
   state.players[0].tokens[0].progress = 97;
@@ -73,6 +73,12 @@ const players = [
   assert.equal(overshoot.state.lastSnlMove?.trigger, 'overshoot');
   assert.equal(overshoot.state.phase, 'awaiting_roll');
   assert.equal(overshoot.state.currentPlayerIndex, 1);
+
+  const overshootSix = rollSnlDice(state, 'p1', 6);
+  assert.equal(overshootSix.state.players[0].tokens[0].progress, 97, 'overshoot on 6 stays on 97');
+  assert.equal(overshootSix.state.lastSnlMove?.trigger, 'overshoot');
+  assert.equal(overshootSix.state.currentPlayerIndex, 1, 'overshoot on 6 does not grant bonus turn');
+  assert.equal(overshootSix.state.consecutiveSixes, 0);
 
   const exactWin = rollSnlDice(state, 'p1', 3);
   assert.equal(exactWin.state.players[0].tokens[0].progress, 100);
@@ -97,32 +103,61 @@ const players = [
   assert.equal(opened.state.currentPlayerIndex, 0, 'opening on 6 grants bonus roll');
 }
 
-// 6. Timeout & forfeit
+// 6. Timeout & forfeit (including fail-closed deadline check)
 {
   let state = createSnlGame(players, 'snl-timeout-test');
-  state = handleSnlTurnTimeout(state).state;
+  assert.throws(
+    () => handleSnlTurnTimeout(state),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'TURN_NOT_EXPIRED',
+    'timeout before turnExpiresAt must throw TURN_NOT_EXPIRED',
+  );
+  assert.throws(
+    () => handleSnlTurnTimeout({ ...state, turnExpiresAt: null }),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'TURN_NOT_EXPIRED',
+    'timeout with null turnExpiresAt must fail closed with TURN_NOT_EXPIRED',
+  );
+
+  const expiredNow = () => new Date(Date.now() + 60_000);
+  state = handleSnlTurnTimeout(state, expiredNow()).state;
   assert.equal(state.currentPlayerIndex, 1);
-  state = handleSnlTurnTimeout(state).state;
+  state = handleSnlTurnTimeout(state, expiredNow()).state;
   assert.equal(state.currentPlayerIndex, 0);
-  state = handleSnlTurnTimeout(state).state;
-  state = handleSnlTurnTimeout(state).state;
+  state = handleSnlTurnTimeout(state, expiredNow()).state;
+  state = handleSnlTurnTimeout(state, expiredNow()).state;
   // p1's 3rd timeout forfeits p1 -> p2 wins
-  const forfeited = handleSnlTurnTimeout(state);
+  const forfeited = handleSnlTurnTimeout(state, expiredNow());
   assert.equal(forfeited.state.phase, 'finished');
   assert.equal(forfeited.state.winnerId, 'p2');
   assert.equal(forfeited.state.players[0].finishRank, 99);
+  assert.equal(forfeited.state.consecutiveSixes, 0);
 }
 
-// 7. Direct forfeit & out-of-turn error
+// 7. Direct forfeit, out-of-turn error & state integrity checks
 {
   const state = createSnlGame(players, 'snl-forfeit-test');
   assert.throws(
     () => rollSnlDice(state, 'p2', 3),
     (err: unknown) => err instanceof GameRuleError && err.code === 'NOT_YOUR_TURN',
   );
-  const res = forfeitSnlPlayer(state, 'p1');
+  // Consecutive sixes reset when forfeit finishes the game
+  const afterSix = rollSnlDice(state, 'p1', 6).state;
+  assert.equal(afterSix.consecutiveSixes, 1);
+  const res = forfeitSnlPlayer(afterSix, 'p1');
   assert.equal(res.state.phase, 'finished');
   assert.equal(res.state.winnerId, 'p2');
+  assert.equal(res.state.consecutiveSixes, 0);
+
+  // assertSnlState rejects wrong gameType and finished currentPlayer
+  assert.throws(
+    () => rollSnlDice({ ...state, gameType: 'ludo' }, 'p1', 3),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'INVALID_STATE',
+  );
+  const badCurrent = createSnlGame(players, 'snl-bad-current');
+  badCurrent.players[0].finishRank = 99;
+  assert.throws(
+    () => rollSnlDice(badCurrent, 'p1', 3),
+    (err: unknown) => err instanceof GameRuleError && err.code === 'INVALID_STATE',
+  );
 }
 
 // 8. Non-overlapping snakes & ladders integrity check

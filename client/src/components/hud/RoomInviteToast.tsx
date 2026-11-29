@@ -4,16 +4,21 @@ import { soundFx } from '../../audio/index.js';
 
 interface RoomInviteToastProps {
   invite: RoomInviteEntry | null;
+  joiningInviteId?: string | null;
   onJoin: (invite: RoomInviteEntry) => void;
   onDismiss: (inviteId: string) => void;
 }
 
 export const RoomInviteToast: React.FC<RoomInviteToastProps> = ({
   invite,
+  joiningInviteId = null,
   onJoin,
   onDismiss,
 }) => {
   if (!invite) return null;
+
+  const isJoining = Boolean(joiningInviteId);
+  const isJoiningThis = joiningInviteId === invite.id;
 
   const gameLabel =
     invite.gameType === 'snakes_and_ladders'
@@ -32,12 +37,13 @@ export const RoomInviteToast: React.FC<RoomInviteToastProps> = ({
         <button
           type="button"
           className="top-pill-btn friend-invite-btn"
+          disabled={isJoining}
           onClick={() => {
             soundFx.click();
             onJoin(invite);
           }}
         >
-          Join
+          {isJoiningThis ? 'Joining…' : 'Join'}
         </button>
         <button
           type="button"

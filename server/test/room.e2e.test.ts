@@ -104,6 +104,16 @@ const runTests = async (): Promise<void> => {
         assert.equal(movedToken?.progress, 0);
         assert.ok(room.revision > 1);
 
+        // Premature timeout call before turnExpiresAt must be rejected
+        await assert.rejects(
+            roomService.timeout(room.id, owner.userId, room.revision),
+            (error: unknown) =>
+                error instanceof Error &&
+                'code' in error &&
+                (error as { code?: string }).code === 'TURN_NOT_EXPIRED',
+            'timeout() must reject calls before turnExpiresAt has elapsed',
+        );
+
         // Test server-side turn deadline sweep (advances expired turn without client request)
         const currentBeforeTimeout = room.game!.currentPlayerIndex;
         const expiredRoom: RoomDocument = {

@@ -10,6 +10,12 @@ import { soundFx } from '../audio/index.js';
 
 const MAX_CLIENT_MESSAGES = 50;
 const BUBBLE_DURATION_MS = 4000;
+const CHAT_ERROR_CODES = new Set([
+  'INVALID_CHAT_MESSAGE',
+  'ROOM_NOT_SUBSCRIBED',
+  'ROOM_ACCESS_DENIED',
+  'ROOM_FINISHED',
+]);
 
 interface UseRoomChatOptions {
   room: RoomDocument | null;
@@ -31,6 +37,8 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
   const isOpenRef = useRef(false);
   const bubbleTimersRef = useRef<Map<string, number>>(new Map());
   const errorTimerRef = useRef<number | null>(null);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
+  const hasInitializedHistoryRef = useRef(false);
 
   isOpenRef.current = isOpen;
 
@@ -65,13 +73,23 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
   }, [clearAllBubbleTimers]);
 
   const roomId = room?.id ?? null;
+  const userId = user?.id ?? null;
   const isFinished =
     room?.status === 'finished' || room?.game?.phase === 'finished';
 
-  // Wipe chat completely when room changes, leaves, or finishes
+  // Reset chat state whenever roomId changes (including switching directly from Room A to Room B)
+  useEffect(() => {
+    resetChat();
+    seenMessageIdsRef.current.clear();
+    hasInitializedHistoryRef.current = false;
+  }, [roomId, resetChat]);
+
+  // Wipe chat completely when room leaves, finishes, or chat is disabled
   useEffect(() => {
     if (!roomId || isFinished || !enabled) {
       resetChat();
+      seenMessageIdsRef.current.clear();
+      hasInitializedHistoryRef.current = false;
     }
   }, [roomId, isFinished, enabled, resetChat]);
 
@@ -81,7 +99,12 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
 
     const cached = realtimeClient.getCachedChatHistory(roomId);
     if (cached && cached.length > 0) {
-      setMessages(cached.slice(-MAX_CLIENT_MESSAGES));
+      const sliced = cached.slice(-MAX_CLIENT_MESSAGES);
+      for (const msg of sliced) {
+        seenMessageIdsRef.current.add(msg.id);
+      }
+      hasInitializedHistoryRef.current = true;
+      setMessages(sliced);
     }
 
     const unsub = realtimeClient.addListener((event) => {
@@ -90,7 +113,27 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
         event.roomId === roomId &&
         Array.isArray(event.messages)
       ) {
-        setMessages(event.messages.slice(-MAX_CLIENT_MESSAGES));
+        const sliced = event.messages.slice(-MAX_CLIENT_MESSAGES);
+        if (hasInitializedHistoryRef.current) {
+          let missedFromOthers = 0;
+          for (const msg of sliced) {
+            if (!seenMessageIdsRef.current.has(msg.id)) {
+              seenMessageIdsRef.current.add(msg.id);
+              if (!userId || msg.senderId !== userId) {
+                missedFromOthers += 1;
+              }
+            }
+          }
+          if (missedFromOthers > 0 && !isOpenRef.current) {
+            setUnreadCount((count) => Math.min(99, count + missedFromOthers));
+          }
+        } else {
+          for (const msg of sliced) {
+            seenMessageIdsRef.current.add(msg.id);
+          }
+          hasInitializedHistoryRef.current = true;
+        }
+        setMessages(sliced);
         return;
       }
 
@@ -100,6 +143,8 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
         event.chatMessage
       ) {
         const incoming = event.chatMessage;
+        seenMessageIdsRef.current.add(incoming.id);
+        hasInitializedHistoryRef.current = true;
         setMessages((prev) => {
           if (prev.some((m) => m.id === incoming.id)) return prev;
           const next = [...prev, incoming];
@@ -108,7 +153,7 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
             : next;
         });
 
-        const isFromOther = !user || incoming.senderId !== user.id;
+        const isFromOther = !userId || incoming.senderId !== userId;
         if (isFromOther) {
           soundFx.chatMessage();
           if (!isOpenRef.current) {
@@ -143,7 +188,7 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
       if (
         event.type === 'error' &&
         event.code &&
-        (event.code.startsWith('CHAT_') || event.code === 'INVALID_CHAT_MESSAGE')
+        (event.code.startsWith('CHAT_') || CHAT_ERROR_CODES.has(event.code))
       ) {
         setChatError(event.message ?? 'Could not send message.');
         if (errorTimerRef.current !== null) {
@@ -157,7 +202,7 @@ export function useRoomChat({ room, user, enabled }: UseRoomChatOptions) {
     });
 
     return unsub;
-  }, [roomId, isFinished, enabled, user]);
+  }, [roomId, isFinished, enabled, userId]);
 
   const openChat = useCallback(() => {
     if (!roomId || isFinished || !enabled) return;

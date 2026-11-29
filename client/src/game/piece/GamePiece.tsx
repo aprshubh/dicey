@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { COLOR_PALETTE } from '../../constants/colors.js';
 import { PawnSvg } from './PawnSvg.js';
 import { getPieceScale, type GamePieceProps } from './piece.types.js';
@@ -32,6 +32,15 @@ export const GamePiece: React.FC<GamePieceProps> = ({
   const bodyRef = useRef<SVGGElement | null>(null);
   const shadowRef = useRef<SVGGElement | null>(null);
   const handledPointerDownRef = useRef(false);
+  const pointerResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pointerResetTimerRef.current !== null) {
+        window.clearTimeout(pointerResetTimerRef.current);
+      }
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (!onRegisterNodes) return;
@@ -78,12 +87,30 @@ export const GamePiece: React.FC<GamePieceProps> = ({
         if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
         e.preventDefault();
         handledPointerDownRef.current = true;
+        if (pointerResetTimerRef.current !== null) {
+          window.clearTimeout(pointerResetTimerRef.current);
+        }
+        pointerResetTimerRef.current = window.setTimeout(() => {
+          handledPointerDownRef.current = false;
+          pointerResetTimerRef.current = null;
+        }, 400);
         (e.currentTarget as unknown as HTMLElement).blur?.();
         onMove(token.id);
+      }}
+      onPointerCancel={() => {
+        handledPointerDownRef.current = false;
+        if (pointerResetTimerRef.current !== null) {
+          window.clearTimeout(pointerResetTimerRef.current);
+          pointerResetTimerRef.current = null;
+        }
       }}
       onClick={(e) => {
         if (handledPointerDownRef.current) {
           handledPointerDownRef.current = false;
+          if (pointerResetTimerRef.current !== null) {
+            window.clearTimeout(pointerResetTimerRef.current);
+            pointerResetTimerRef.current = null;
+          }
           return;
         }
         if (!isInteractive) return;
@@ -99,7 +126,15 @@ export const GamePiece: React.FC<GamePieceProps> = ({
     >
       {/* Counter-rotated upright screen-space container */}
       <g transform={rotation ? `rotate(${-rotation})` : undefined}>
-        {isInteractive && <ellipse cx="0" cy="-4" rx="23" ry="27" fill="transparent" />}
+        {isInteractive && (
+          <ellipse
+            cx="0"
+            cy="-4"
+            rx={groupSize > 1 ? 15 : 23}
+            ry={groupSize > 1 ? 18 : 27}
+            fill="transparent"
+          />
+        )}
 
         {/* Animated ground-plane aura for playable / legal tokens */}
         {isInteractive && (

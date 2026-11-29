@@ -8,6 +8,7 @@ export const generateTokenId = (): string => randomUUID();
 
 export const generateAccessToken = (payload: Omit<IJwtPayload, 'jti'>): string => {
     return jwt.sign({ ...payload, jti: randomUUID() }, config.accessTokenSecret, {
+        algorithm: 'HS256',
         expiresIn: config.accessTokenExpiry as jwt.SignOptions['expiresIn'],
     });
 };
@@ -17,6 +18,7 @@ export const generateRefreshToken = (payload: Omit<IJwtPayload, 'jti'>, tokenId:
         { ...payload, jti: tokenId },
         config.refreshTokenSecret,
         {
+            algorithm: 'HS256',
             expiresIn: config.refreshTokenExpiry as jwt.SignOptions['expiresIn'],
         }
     );
@@ -35,7 +37,9 @@ export const generateTokenPair = (payload: Omit<IJwtPayload, 'jti'>, tokenId: st
 
 export const verifyAccessToken = (token: string): IJwtPayload => {
     try {
-        const decoded = jwt.verify(token, config.accessTokenSecret) as IJwtPayload;
+        const decoded = jwt.verify(token, config.accessTokenSecret, {
+            algorithms: ['HS256'],
+        }) as IJwtPayload;
         return decoded;
     } catch (error) {
         if (error instanceof jwt.TokenExpiredError) {
@@ -50,7 +54,9 @@ export const verifyAccessToken = (token: string): IJwtPayload => {
 
 export const verifyRefreshToken = (token: string): IJwtPayload & { jti: string } => {
     try {
-        const decoded = jwt.verify(token, config.refreshTokenSecret) as IJwtPayload & { jti: string };
+        const decoded = jwt.verify(token, config.refreshTokenSecret, {
+            algorithms: ['HS256'],
+        }) as IJwtPayload & { jti: string };
         if (!decoded.jti) {
             throw new UnauthorizedError('Malformed refresh token', 'TOKEN_MALFORMED');
         }

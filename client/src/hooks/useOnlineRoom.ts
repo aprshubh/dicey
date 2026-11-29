@@ -63,6 +63,7 @@ export function useOnlineRoom({
   const [opponentRollingColor, setOpponentRollingColor] = useState<PlayerColor | null>(null);
 
   const opponentRollTimerRef = useRef<number | null>(null);
+  const safeSoundTimerRef = useRef<number | null>(null);
   const lastSeenRollIdRef = useRef<number>(0);
   const activeRoomIdRef = useRef<string | null>(null);
   const roomRef = useRef<RoomDocument | null>(null);
@@ -80,6 +81,11 @@ export function useOnlineRoom({
     return () => {
       if (opponentRollTimerRef.current !== null) {
         window.clearTimeout(opponentRollTimerRef.current);
+        opponentRollTimerRef.current = null;
+      }
+      if (safeSoundTimerRef.current !== null) {
+        window.clearTimeout(safeSoundTimerRef.current);
+        safeSoundTimerRef.current = null;
       }
     };
   }, []);
@@ -113,6 +119,7 @@ export function useOnlineRoom({
         return null;
       }
       activeRoomIdRef.current = restored.id;
+      lastSeenRollIdRef.current = restored.game?.lastRoll?.rollId ?? 0;
       setRoom(restored);
       setScreen(restored.status === 'playing' && restored.game ? 'online-game' : 'online-lobby');
       return restored;
@@ -225,6 +232,13 @@ export function useOnlineRoom({
     return () => {
       unsub();
       realtimeClient.disconnect();
+      if (opponentRollTimerRef.current !== null) {
+        window.clearTimeout(opponentRollTimerRef.current);
+        opponentRollTimerRef.current = null;
+      }
+      isOpponentSnlRollingRef.current = false;
+      pendingOpponentRoomRef.current = null;
+      pendingWsRoomRef.current = null;
     };
   }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate, setScreen, setLastDiceByColor]);
 
@@ -345,6 +359,10 @@ export function useOnlineRoom({
       window.clearTimeout(opponentRollTimerRef.current);
       opponentRollTimerRef.current = null;
     }
+    if (safeSoundTimerRef.current !== null) {
+      window.clearTimeout(safeSoundTimerRef.current);
+      safeSoundTimerRef.current = null;
+    }
     setOpponentRollingColor(null);
     setLastDiceByColor({});
     realtimeClient.disconnect();
@@ -367,9 +385,9 @@ export function useOnlineRoom({
   }, [setScreen, teardownOnlineSession]);
 
   const handleBackHomeFromLobby = useCallback(() => {
-    onlineSessionGenRef.current += 1;
     setScreen('home');
-  }, [setScreen]);
+    void teardownOnlineSession();
+  }, [setScreen, teardownOnlineSession]);
 
   const takeBufferedWsRoom = (): RoomDocument | null => {
     const r = pendingWsRoomRef.current;
@@ -479,6 +497,7 @@ export function useOnlineRoom({
       if (!currentRoom?.game || onlineBusy) return;
       const targetRoomId = currentRoom.id;
       const baseRevision = currentRoom.revision;
+      const previousRoom = currentRoom;
       const activeBefore = currentRoom.game.players[currentRoom.game.currentPlayerIndex];
       const rolledBefore = currentRoom.game.diceValue;
       setOnlineBusy(true);
@@ -493,7 +512,13 @@ export function useOnlineRoom({
         const optimistic = moveOfflineToken(currentRoom.game, tokenId);
         if (optimistic.state !== currentRoom.game) {
           if (optimistic.landedSafe && !optimistic.winner) {
-            window.setTimeout(() => soundFx.safe(), Math.max(180, moveDurationMs - 30));
+            if (safeSoundTimerRef.current !== null) {
+              window.clearTimeout(safeSoundTimerRef.current);
+            }
+            safeSoundTimerRef.current = window.setTimeout(() => {
+              safeSoundTimerRef.current = null;
+              soundFx.safe();
+            }, Math.max(180, moveDurationMs - 30));
           }
           setRoom((prev) => {
             if (!prev || prev.id !== targetRoomId || prev.revision !== baseRevision) return prev;
@@ -526,6 +551,10 @@ export function useOnlineRoom({
         applyRoomUpdate(updated, targetRoomId);
       } catch (err) {
         if (activeRoomIdRef.current !== targetRoomId) return;
+        if (safeSoundTimerRef.current !== null) {
+          window.clearTimeout(safeSoundTimerRef.current);
+          safeSoundTimerRef.current = null;
+        }
         const msg = err instanceof Error ? err.message : 'Move failed';
         if (!msg.toLowerCase().includes('stale')) {
           flashBanner(msg);
@@ -533,7 +562,14 @@ export function useOnlineRoom({
         void roomsApi
           .getRoom(targetRoomId)
           .then((fresh) => applyRoomUpdate(fresh, targetRoomId))
-          .catch(() => {});
+          .catch(() => {
+            if (activeRoomIdRef.current !== targetRoomId) return;
+            setRoom((prev) =>
+              prev && prev.id === targetRoomId && prev.revision === baseRevision
+                ? previousRoom
+                : prev,
+            );
+          });
       } finally {
         setOnlineBusy(false);
       }

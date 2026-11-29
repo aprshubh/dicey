@@ -4,7 +4,7 @@ import { soundFx } from '../../audio/index.js';
 import type { GameState } from '../../types.js';
 import { PawnDefs, PawnSvg, type PieceDomNodes } from '../piece/index.js';
 import { LaddersOverlay } from './LaddersOverlay.js';
-import { SNL_SNAKE_BY_HEAD } from './snl.constants.js';
+import { SNL_BOARD_SIZE, SNL_SNAKE_BY_HEAD } from './snl.constants.js';
 import {
   evalCubicBezier,
   getSnakeCurve,
@@ -81,11 +81,12 @@ const getSnlScale = (groupSize: number): number =>
   groupSize >= 3 ? 1.08 : groupSize === 2 ? 1.24 : 1.44;
 
 const computeSnlPoses = (
-  game: GameState,
+  players: GameState['players'],
   progressMap: Record<string, number>,
 ): Map<string, { x: number; y: number; scale: number }> => {
   const bySquare = new Map<number, Array<{ tokenId: string; sq: number }>>();
-  for (const player of game.players) {
+  for (const player of players) {
+    if (player.finishRank === 99) continue;
     const token = player.tokens[0];
     if (!token) continue;
     const sq = progressMap[token.id] ?? token.progress;
@@ -121,6 +122,8 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
   const [movingTokenId, setMovingTokenId] = useState<string | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const playersRef = useRef(game.players);
+  playersRef.current = game.players;
   const visualRef = useRef<Record<string, number>>(visualProgress);
   visualRef.current = visualProgress;
   const pieceNodesRef = useRef<Map<string, PieceDomNodes>>(new Map());
@@ -129,6 +132,12 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
   const gameIdRef = useRef<string>(game.id);
   const onAnimatingChangeRef = useRef(onAnimatingChange);
   onAnimatingChangeRef.current = onAnimatingChange;
+
+  useLayoutEffect(() => {
+    return () => {
+      onAnimatingChangeRef.current?.(false);
+    };
+  }, []);
 
   const getTrayDockSvgPoint = useCallback((color: GameState['players'][number]['color']): Point2D | null => {
     const svgEl = svgRef.current;
@@ -158,6 +167,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
 
   const effectiveMovingId = useMemo<string | null>(() => {
     if (movingTokenId) return movingTokenId;
+    if (isDiceRolling) return null;
     const move = game.lastSnlMove;
     if (
       gameIdRef.current === game.id &&
@@ -168,7 +178,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
       return move.tokenId;
     }
     return null;
-  }, [movingTokenId, game.id, game.lastSnlMove]);
+  }, [movingTokenId, isDiceRolling, game.id, game.lastSnlMove]);
 
   // Reset cleanly when a new game starts
   useLayoutEffect(() => {
@@ -176,12 +186,14 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
       gameIdRef.current = game.id;
       lastAnimatedRollIdRef.current = game.lastSnlMove?.rollId ?? 0;
       for (const nodes of pieceNodesRef.current.values()) {
+        nodes.groupEl.style.transform = '';
+        nodes.scaleEl.style.transform = '';
         nodes.bodyEl.style.transform = '';
         nodes.shadowEl.style.transform = '';
         nodes.shadowEl.style.opacity = '';
       }
       const fresh: Record<string, number> = {};
-      for (const p of game.players) {
+      for (const p of playersRef.current) {
         for (const t of p.tokens) fresh[t.id] = t.progress;
       }
       visualRef.current = fresh;
@@ -189,14 +201,14 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
       setMovingTokenId(null);
       onAnimatingChangeRef.current?.(false);
     }
-  }, [game.id, game.players, game.lastSnlMove?.rollId]);
+  }, [game.id, game.lastSnlMove?.rollId]);
 
   // Smooth 60/120fps S&L movement: C1 Hermite hops -> continuous ladder climb / Bezier snake slide
   useLayoutEffect(() => {
     const move = game.lastSnlMove;
     const syncAll = () => {
       const synced: Record<string, number> = {};
-      for (const p of game.players) {
+      for (const p of playersRef.current) {
         for (const t of p.tokens) synced[t.id] = t.progress;
       }
       visualRef.current = synced;
@@ -211,7 +223,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
     // Never start moving the pawn while a dice roll animation is still in flight
     if (isDiceRolling) {
       const holdMap: Record<string, number> = {};
-      for (const p of game.players) {
+      for (const p of playersRef.current) {
         for (const t of p.tokens) {
           holdMap[t.id] = t.id === move.tokenId ? move.from : t.progress;
         }
@@ -241,34 +253,38 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
       syncAll();
       if (move.trigger === 'ladder') soundFx.ladderClimb();
       else if (move.trigger === 'snake') soundFx.snakeBite(0.55);
-      else if (move.finalTo < 100) soundFx.step(0);
+      else if (move.finalTo < SNL_BOARD_SIZE) soundFx.step(0);
       onAnimatingChangeRef.current?.(false);
       return;
     }
 
     let cancelled = false;
+    let finished = false;
     let rafId: number | null = null;
 
     const resetMoverNodes = () => {
       const nodes = pieceNodesRef.current.get(move.tokenId);
       if (!nodes) return;
+      nodes.groupEl.style.transform = '';
+      nodes.scaleEl.style.transform = '';
       nodes.bodyEl.style.transform = '';
       nodes.shadowEl.style.transform = '';
       nodes.shadowEl.style.opacity = '';
     };
 
+    const currentPlayers = playersRef.current;
     const preMoveMap: Record<string, number> = {};
     const finalMap: Record<string, number> = {};
-    for (const p of game.players) {
+    for (const p of currentPlayers) {
       for (const t of p.tokens) {
         preMoveMap[t.id] = t.id === move.tokenId ? move.from : t.progress;
         finalMap[t.id] = t.progress;
       }
     }
 
-    const prePoses = computeSnlPoses(game, preMoveMap);
-    const finalPoses = computeSnlPoses(game, finalMap);
-    const moverPlayer = game.players.find((p) => p.tokens.some((t) => t.id === move.tokenId));
+    const prePoses = computeSnlPoses(currentPlayers, preMoveMap);
+    const finalPoses = computeSnlPoses(currentPlayers, finalMap);
+    const moverPlayer = currentPlayers.find((p) => p.tokens.some((t) => t.id === move.tokenId));
     const isEnteringBoard = move.from <= 0;
     const trayStartPt = isEnteringBoard && moverPlayer ? getTrayDockSvgPoint(moverPlayer.color) : null;
     const startPose = trayStartPt
@@ -414,6 +430,15 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
             nodes.shadowEl.style.opacity = '';
           }
         }
+      } else if (stepCount > 0 && (hasLadder || hasSnake) && elapsed < glideStartMs) {
+        if (nodes) {
+          const restPt = hopWaypoints[hopWaypoints.length - 1];
+          nodes.groupEl.style.transform = `translate(${restPt.x.toFixed(2)}px, ${restPt.y.toFixed(2)}px)`;
+          nodes.scaleEl.style.transform = 'scale(1.4400)';
+          nodes.bodyEl.style.transform = '';
+          nodes.shadowEl.style.transform = '';
+          nodes.shadowEl.style.opacity = '';
+        }
       } else if ((hasLadder || hasSnake) && elapsed >= glideStartMs) {
         if (!glideSoundStarted) {
           glideSoundStarted = true;
@@ -449,11 +474,12 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
         rafId = requestAnimationFrame(tick);
       } else {
         rafId = null;
+        finished = true;
+        resetMoverNodes();
         if (nodes) {
           nodes.groupEl.style.transform = `translate(${endPose.x}px, ${endPose.y}px)`;
           nodes.scaleEl.style.transform = `scale(${endPose.scale})`;
         }
-        resetMoverNodes();
         syncAll();
         setMovingTokenId(null);
         onAnimatingChangeRef.current?.(false);
@@ -465,9 +491,13 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
     return () => {
       cancelled = true;
       if (rafId !== null) cancelAnimationFrame(rafId);
-      resetMoverNodes();
+      if (!finished) {
+        resetMoverNodes();
+      }
+      setMovingTokenId(null);
+      onAnimatingChangeRef.current?.(false);
     };
-  }, [game.lastSnlMove, game.players, isDiceRolling, getTrayDockSvgPoint]);
+  }, [game.lastSnlMove, isDiceRolling, getTrayDockSvgPoint]);
 
   const renderedPawns = useMemo(() => {
     const bySquare = new Map<
@@ -475,6 +505,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({
       Array<{ player: GameState['players'][number]; tokenId: string; sq: number }>
     >();
     for (const player of game.players) {
+      if (player.finishRank === 99) continue;
       const token = player.tokens[0];
       if (!token) continue;
       const sq = visualProgress[token.id] ?? token.progress;

@@ -60,6 +60,7 @@ const assertSnlState = (state: GameState, config: SnlConfig): void => {
     !state ||
     typeof state.id !== 'string' ||
     !state.id ||
+    state.gameType !== 'snakes_and_ladders' ||
     !['awaiting_roll', 'finished'].includes(state.phase) ||
     !Array.isArray(state.players) ||
     state.players.length < 2 ||
@@ -89,6 +90,10 @@ const assertSnlState = (state: GameState, config: SnlConfig): void => {
     if (!token.id || !Number.isInteger(token.progress) || token.progress < 0 || token.progress > config.boardSize) {
       throw new GameRuleError('Snakes & Ladders token progress is malformed.', 'INVALID_STATE');
     }
+  }
+
+  if (state.phase === 'awaiting_roll' && state.players[state.currentPlayerIndex].finishRank !== null) {
+    throw new GameRuleError('Current player has already finished or forfeited.', 'INVALID_STATE');
   }
 };
 
@@ -254,7 +259,7 @@ export const rollSnlDice = (
   // Standard step forward (classic entry moves 0 -> diceValue directly)
   const target = from + diceValue;
 
-  // Exact roll required to land on 100
+  // Exact roll required to land on boardSize; overshoot never grants a bonus turn
   if (target > config.boardSize) {
     next.lastSnlMove = {
       playerId,
@@ -265,14 +270,7 @@ export const rollSnlDice = (
       trigger: 'overshoot',
       rollId,
     };
-    if (diceValue === 6 && config.extraTurnOnSix) {
-      next.consecutiveSixes = consecutiveSixes;
-      next.phase = 'awaiting_roll';
-      next.diceValue = null;
-      next.turnExpiresAt = calculateTurnExpiry(config);
-    } else {
-      advanceTurn(next, events, config);
-    }
+    advanceTurn(next, events, config);
     next.revision += 1;
     return { state: next, events };
   }
@@ -335,11 +333,17 @@ export const rollSnlDice = (
 
 export const handleSnlTurnTimeout = (
   state: GameState,
+  now: Date = new Date(),
   config: SnlConfig = DEFAULT_SNL_CONFIG,
 ): EngineResult => {
   assertSnlState(state, config);
   if (state.phase === 'finished') {
     throw new GameRuleError('Game is already finished.', 'GAME_FINISHED');
+  }
+
+  const expiresMs = state.turnExpiresAt ? Date.parse(state.turnExpiresAt) : NaN;
+  if (!Number.isFinite(expiresMs) || expiresMs > now.getTime()) {
+    throw new GameRuleError('The current turn has not expired yet.', 'TURN_NOT_EXPIRED');
   }
 
   const next = cloneState(state);
@@ -390,6 +394,7 @@ export const forfeitSnlPlayer = (
     next.winnerId = winner.id;
     next.phase = 'finished';
     next.diceValue = null;
+    next.consecutiveSixes = 0;
     next.turnExpiresAt = null;
     events.push({ type: 'game_finished', winnerId: winner.id });
   } else if (next.currentPlayerIndex === targetIndex) {

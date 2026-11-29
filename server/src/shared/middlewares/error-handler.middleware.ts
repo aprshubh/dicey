@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { ZodError } from 'zod';
 import { GameRuleError } from '../../modules/game/game.engine.js';
 import { AppError } from '../errors/index.js';
 
@@ -22,6 +23,25 @@ export const errorHandler = (
             message: err.message,
             code: err.code,
             requestId: res.getHeader('X-Request-Id'),
+        });
+        return;
+    }
+
+    if (err instanceof ZodError) {
+        const message =
+            err.issues
+                .map((issue) =>
+                    issue.path.length > 0
+                        ? `${issue.path.map(String).join('.')}: ${issue.message}`
+                        : issue.message,
+                )
+                .join('; ') || 'Invalid request data';
+        res.status(400).json({
+            success: false,
+            message,
+            code: 'VALIDATION_ERROR',
+            requestId: res.getHeader('X-Request-Id'),
+            errors: err.issues,
         });
         return;
     }

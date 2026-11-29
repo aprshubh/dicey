@@ -191,11 +191,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     const activeRot = rotationRef.current;
     let cancelled = false;
 
-    const resetNodeOverrides = (ids?: Iterable<string>) => {
+    const resetNodeOverrides = (ids?: Iterable<string>, poses?: Map<string, TokenPose>) => {
       const targets = ids ?? pieceNodesRef.current.keys();
       for (const id of targets) {
         const nodes = pieceNodesRef.current.get(id);
         if (!nodes) continue;
+        const pose = poses?.get(id);
+        nodes.groupEl.style.transform = pose ? `translate(${pose.x}px, ${pose.y}px)` : '';
+        nodes.scaleEl.style.transform = pose ? `scale(${pose.scale})` : '';
         nodes.bodyEl.style.transform = '';
         nodes.shadowEl.style.transform = '';
         nodes.shadowEl.style.opacity = '';
@@ -214,12 +217,20 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
     if (gameIdRef.current !== currentGame.id) {
       clearAnimations();
-      resetNodeOverrides();
+      lastSettledPoseRef.current.clear();
       gameIdRef.current = currentGame.id;
       const fresh: Record<string, number> = {};
       for (const p of currentGame.players) {
         for (const t of p.tokens) fresh[t.id] = t.progress;
       }
+      const freshPoses = computePosesForProgressMap(
+        currentGame,
+        fresh,
+        trackLength,
+        finishProgress,
+        activeRot,
+      );
+      resetNodeOverrides(undefined, freshPoses);
       visualRef.current = fresh;
       setVisualProgress(fresh);
       setMovingTokenIds(new Set());
@@ -333,13 +344,6 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     ]);
     setMovingTokenIds(activeIds);
     onAnimatingChange?.(true);
-
-    // Update stationary neighbors immediately if an advancing piece leaves their cluster
-    if (advances.length > 0) {
-      const postAdvanceMap: Record<string, number> = { ...visualRef.current };
-      for (const adv of advances) postAdvanceMap[adv.id] = adv.to;
-      // Keep visualProgress of non-moving pawns unchanged; moving pawns stay anchored until settle
-    }
 
     const advancePlans = advances.map((adv) => {
       const isYardDeploy = adv.from === -1;
@@ -580,7 +584,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         rafIdRef.current = requestAnimationFrame(tick);
       } else {
         rafIdRef.current = null;
-        resetNodeOverrides(activeIds);
+        resetNodeOverrides(activeIds, targetPoses);
         visualRef.current = finalProgressMap;
         setVisualProgress(finalProgressMap);
         setMovingTokenIds(new Set());
@@ -592,9 +596,9 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
     return () => {
       clearAnimations();
-      resetNodeOverrides(activeIds);
+      resetNodeOverrides(activeIds, targetPoses);
     };
-  }, [positionsKey, finishProgress, trackLength, onAnimatingChange]);
+  }, [positionsKey, finishProgress, trackLength, rotation, onAnimatingChange]);
 
   useEffect(() => {
     return () => {
@@ -602,7 +606,10 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     };
   }, [onAnimatingChange]);
 
-  const sortedTokens = useMemo<TokenRenderEntry[]>(() => {
+  const { sortedTokens, settledPoses } = useMemo<{
+    sortedTokens: TokenRenderEntry[];
+    settledPoses: Map<string, TokenPose>;
+  }>(() => {
     const items = game.players.flatMap((player) =>
       player.tokens.map((token, tokenIndex) => {
         const shownProgress = visualProgress[token.id] ?? token.progress;
@@ -646,6 +653,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       }
     };
 
+    const settled = new Map<string, TokenPose>();
     const entries = Array.from(map.values())
       .flatMap((group) =>
         group.map((entry, idxInGroup) => {
@@ -675,7 +683,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           const scale = getPieceScale(isYard, isFinished, group.length, isInteractive);
 
           if (!isMoving) {
-            lastSettledPoseRef.current.set(entry.token.id, { x, y, scale });
+            settled.set(entry.token.id, { x, y, scale });
           }
 
           return {
@@ -697,7 +705,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         return a.token.id.localeCompare(b.token.id);
       });
 
-    return entries;
+    return { sortedTokens: entries, settledPoses: settled };
   }, [
     game.players,
     visualProgress,
@@ -709,12 +717,18 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     effectiveMovingIds,
   ]);
 
+  useLayoutEffect(() => {
+    for (const [id, pose] of settledPoses) {
+      lastSettledPoseRef.current.set(id, pose);
+    }
+  }, [settledPoses]);
+
   return (
     <div className="board-frame">
       <svg
         className="ludo-svg"
         viewBox="0 0 600 600"
-        role="img"
+        role="group"
         aria-label="Ludo game board"
       >
         <defs>

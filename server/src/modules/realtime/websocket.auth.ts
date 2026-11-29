@@ -12,7 +12,7 @@ import type { WebSocketPeer } from './websocket.peer.js';
 
 export interface AuthenticatedTicket {
     userId: string;
-    authVersion: number | null;
+    authVersion: number;
 }
 
 export const writeHttpError = (socket: Socket, status: number, message: string): void => {
@@ -24,7 +24,10 @@ export const writeHttpError = (socket: Socket, status: number, message: string):
 };
 
 export const isPeerSessionValid = async (peer: WebSocketPeer): Promise<boolean> => {
-    if (peer.authVersion === null) return true;
+    if (peer.authVersion === null) {
+        peer.close(1008, 'Session revoked');
+        return false;
+    }
     try {
         let userStatus: IUserAuthStatus | null = await getCachedUserAuthStatus(peer.userId);
         if (!userStatus) {
@@ -72,20 +75,22 @@ export const authenticateUpgrade = async (
     if (!ticket || ticket.length > 256) return null;
     const ticketHash = createHash('sha256').update(ticket).digest('hex');
     const raw = await redisClient.getDel(`realtime:ticket:${ticketHash}`);
-    if (!raw) return null;
-    if (raw.startsWith('{')) {
-        try {
-            const parsed = JSON.parse(raw) as { userId?: unknown; authVersion?: unknown };
-            if (typeof parsed.userId === 'string' && parsed.userId.length > 0) {
-                return {
-                    userId: parsed.userId,
-                    authVersion: typeof parsed.authVersion === 'number' ? parsed.authVersion : 0,
-                };
-            }
-            return null;
-        } catch {
-            return null;
+    if (!raw || !raw.startsWith('{')) return null;
+    try {
+        const parsed = JSON.parse(raw) as { userId?: unknown; authVersion?: unknown };
+        if (
+            typeof parsed.userId === 'string' &&
+            parsed.userId.length > 0 &&
+            typeof parsed.authVersion === 'number' &&
+            Number.isFinite(parsed.authVersion)
+        ) {
+            return {
+                userId: parsed.userId,
+                authVersion: parsed.authVersion,
+            };
         }
+        return null;
+    } catch {
+        return null;
     }
-    return { userId: raw, authVersion: null };
 };

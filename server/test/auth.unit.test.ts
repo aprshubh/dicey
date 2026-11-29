@@ -148,6 +148,7 @@ class InMemoryRedis {
             if (!existing) {
                 const graceNewId = this.get(KEYS[3]);
                 if (graceNewId) {
+                    this.del(KEYS[3]);
                     const graceSessionKey = `${ARGV[3]}${ARGV[4]}:${graceNewId}`;
                     if (this.exists(graceSessionKey) === 1) {
                         return graceNewId;
@@ -277,22 +278,32 @@ const runAuthUnitTests = async () => {
     assert.equal(rotatedA, 'jti-2');
 
     // Concurrent Request B arrives with jti-1 within the grace window -> gets jti-2 without revoking sessions
-    const rotatedB = await validateAndRotateRefreshToken(userId, 'jti-1', 'jti-2-ignored', {}, 10);
+    const rotatedB = await validateAndRotateRefreshToken(userId, 'jti-1', 'jti-2-ignored', {}, 5);
     assert.equal(rotatedB, 'jti-2', 'Concurrent refresh within grace window must return the newly rotated tokenId');
     assert.equal(mockRedis.exists(`auth:refresh:${userId}:other-device-jti`), 1, 'Other device session must remain intact');
 
-    // Now jti-2 rotates to jti-3
-    const rotatedC = await validateAndRotateRefreshToken(userId, 'jti-2', 'jti-3', {}, 10);
-    assert.equal(rotatedC, 'jti-3');
-
-    // Reusing jti-1 after jti-2 has already rotated to jti-3 MUST trigger TOKEN_REUSE_DETECTED and purge all user sessions
+    // A second replay of jti-1 within the grace window MUST fail (single-use grace key) and revoke all sessions
     await assert.rejects(
-        () => validateAndRotateRefreshToken(userId, 'jti-1', 'jti-attacker', {}, 10),
+        () => validateAndRotateRefreshToken(userId, 'jti-1', 'jti-replay-2', {}, 5),
         (err: unknown) => err instanceof UnauthorizedError && err.code === 'TOKEN_REUSE_DETECTED'
     );
-    assert.equal(mockRedis.exists(`auth:refresh:${userId}:jti-3`), 0, 'Active session must be revoked on token reuse');
+    assert.equal(mockRedis.exists(`auth:refresh:${userId}:jti-2`), 0, 'Active session must be revoked on repeated grace replay');
+    assert.equal(mockRedis.exists(`auth:refresh:${userId}:other-device-jti`), 0, 'All user device sessions must be revoked on repeated grace replay');
+
+    // Re-seed and verify reuse after subsequent rotation also revokes all sessions
+    await storeRefreshToken(userId, 'jti-10');
+    await storeRefreshToken(userId, 'other-device-jti');
+    const rotated11 = await validateAndRotateRefreshToken(userId, 'jti-10', 'jti-11', {}, 5);
+    assert.equal(rotated11, 'jti-11');
+    const rotated12 = await validateAndRotateRefreshToken(userId, 'jti-11', 'jti-12', {}, 5);
+    assert.equal(rotated12, 'jti-12');
+    await assert.rejects(
+        () => validateAndRotateRefreshToken(userId, 'jti-10', 'jti-attacker', {}, 5),
+        (err: unknown) => err instanceof UnauthorizedError && err.code === 'TOKEN_REUSE_DETECTED'
+    );
+    assert.equal(mockRedis.exists(`auth:refresh:${userId}:jti-12`), 0, 'Active session must be revoked on token reuse');
     assert.equal(mockRedis.exists(`auth:refresh:${userId}:other-device-jti`), 0, 'All user device sessions must be revoked on token reuse');
-    console.log('✓ Refresh-token concurrency grace window & reuse theft detection passed');
+    console.log('✓ Refresh-token single-use grace window & reuse theft detection passed');
 
     // 2. Peppered OTP hashing & atomic 5-attempt lockout
     const otp = await createEmailVerificationToken(userId, 900);

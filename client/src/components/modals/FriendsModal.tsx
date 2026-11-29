@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { friendsApi, type RoomInviteEntry, type UserSearchResult } from '../../api/friends.js';
 import { soundFx } from '../../audio/index.js';
 import type { FriendsState } from '../../hooks/useFriends.js';
@@ -10,7 +10,8 @@ interface FriendsModalProps {
   onClose: () => void;
   friendsState: FriendsState;
   activeRoom?: RoomDocument | null;
-  onAcceptInvite: (invite: RoomInviteEntry) => void;
+  joiningInviteId?: string | null;
+  onAcceptInvite: (invite: RoomInviteEntry) => void | Promise<boolean | void>;
 }
 
 type FriendsTab = 'friends' | 'requests' | 'add';
@@ -20,12 +21,14 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   onClose,
   friendsState,
   activeRoom = null,
+  joiningInviteId = null,
   onAcceptInvite,
 }) => {
   const headingId = useId();
   const [tab, setTab] = useState<FriendsTab>('friends');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
@@ -38,13 +41,18 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     ? new Set(friendsState.invitedByRoom[activeRoom.id] ?? [])
     : new Set<string>();
 
+  const latestInboxCountRef = useRef(0);
+  latestInboxCountRef.current =
+    friendsState.incomingRequests.length + friendsState.roomInvites.length;
+  const refreshRef = useRef(friendsState.refresh);
+  refreshRef.current = friendsState.refresh;
+
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
-    void friendsState.refresh();
-    if (friendsState.incomingRequests.length > 0 || friendsState.roomInvites.length > 0) {
-      setTab('requests');
-    }
+    setSearchError(null);
+    setTab(latestInboxCountRef.current > 0 ? 'requests' : 'friends');
+    void refreshRef.current();
   }, [open]);
 
   useEffect(() => {
@@ -52,19 +60,29 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     const clean = searchQuery.trim().replace(/^@+/, '');
     if (clean.length < 2) {
       setSearchResults([]);
+      setSearchError(null);
       setSearching(false);
       return;
     }
     let cancelled = false;
+    setSearchError(null);
     setSearching(true);
     const timer = window.setTimeout(() => {
       void friendsApi
         .searchUsers(clean)
         .then((users) => {
-          if (!cancelled) setSearchResults(users);
+          if (!cancelled) {
+            setSearchResults(users);
+            setSearchError(null);
+          }
         })
-        .catch(() => {
-          if (!cancelled) setSearchResults([]);
+        .catch((err) => {
+          if (!cancelled) {
+            setSearchResults([]);
+            setSearchError(
+              err instanceof Error ? err.message : 'Could not search players. Please try again.',
+            );
+          }
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -76,12 +94,17 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     };
   }, [open, tab, searchQuery]);
 
-  const runAction = async (id: string, action: () => Promise<void>, successText?: string) => {
+  const runAction = async (
+    id: string,
+    action: () => Promise<string | void>,
+    successText?: string,
+  ) => {
     setBusyId(id);
     setFeedback(null);
     try {
-      await action();
-      if (successText) setFeedback({ kind: 'info', text: successText });
+      const dynamicMessage = await action();
+      const message = typeof dynamicMessage === 'string' ? dynamicMessage : successText;
+      if (message) setFeedback({ kind: 'info', text: message });
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -264,13 +287,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                         <button
                           type="button"
                           className="top-pill-btn friend-invite-btn"
+                          disabled={Boolean(joiningInviteId)}
                           onClick={() => {
                             soundFx.click();
-                            onAcceptInvite(invite);
-                            onClose();
+                            void Promise.resolve(onAcceptInvite(invite)).then((joined) => {
+                              if (joined !== false) onClose();
+                            });
                           }}
                         >
-                          Join
+                          {joiningInviteId === invite.id ? 'Joining…' : 'Join'}
                         </button>
                         <button
                           type="button"
@@ -390,6 +415,10 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               <p className="public-rooms-empty">Type at least 2 characters to search players.</p>
             ) : searching ? (
               <p className="public-rooms-empty">Searching players…</p>
+            ) : searchError ? (
+              <div className="form-alert form-alert-error" role="alert">
+                {searchError}
+              </div>
             ) : searchResults.length === 0 ? (
               <p className="public-rooms-empty">No players found matching "{searchQuery.trim()}".</p>
             ) : (
@@ -455,9 +484,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                                       : u,
                                   ),
                                 );
-                              },
-                              `Friend request sent to ${person.name}!`,
-                            )
+                                  return res.status === 'accepted'
+                                    ? `You and ${person.name} are now friends!`
+                                    : `Friend request sent to ${person.name}!`;
+                                },
+                              )
                           }
                         >
                           {busyId === `add:${person.id}` ? 'Sending…' : '+ Add'}

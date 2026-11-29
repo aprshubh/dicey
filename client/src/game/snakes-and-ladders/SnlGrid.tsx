@@ -45,7 +45,7 @@ export const SnlGrid: React.FC = () => {
           fill = 'var(--snl-tile-snake, #fee2e2)';
         }
 
-        const isRowTurnRight = sq % 10 === 0 && sq < 100;
+        const isRowTurn = sq % 10 === 0 && sq < SNL_BOARD_SIZE;
 
         return (
           <g key={sq}>
@@ -106,7 +106,7 @@ export const SnlGrid: React.FC = () => {
             )}
 
             {/* Subtle upward chevron at row turn squares (10, 20, ..., 90) */}
-            {isRowTurnRight && (
+            {isRowTurn && (
               <path
                 d={`M ${x + SNL_CELL_PX - 12} ${y + 13} L ${x + SNL_CELL_PX - 8} ${y + 8} L ${x + SNL_CELL_PX - 4} ${y + 13}`}
                 fill="none"
