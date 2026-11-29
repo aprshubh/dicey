@@ -1,13 +1,21 @@
 # Dicey
 
-> Dicey is a free, instant-play browser Ludo game at https://www.dicey.in/ with zero downloads. Play online multiplayer in private 6-character rooms with 2 to 4 friends, challenge smart offline AI bots, or play locally in Hot Seat (Pass & Play) mode on mobile or desktop.
+> Dicey (https://www.dicey.in/) is a free, instant-play browser arcade featuring online multiplayer Ludo and Snakes and Ladders (also known as Saamp Seedhi / साँप सीढ़ी, Chutes and Ladders, and Moksha Patam) with built-in live room chat and zero downloads. Play online in private 6-character rooms with 2 to 4 friends, challenge smart offline AI bots, or play locally in Hot Seat (Pass & Play) mode on mobile or desktop.
 
-## Play Modes
+## Ludo Modes
 
-- [Dicey Home — Play Ludo Online Free](https://www.dicey.in/): Launch online private rooms, VS Bot matches, or local Pass & Play directly in the browser.
+- [Dicey Home — Ludo & Snakes and Ladders Online Free](https://www.dicey.in/): Launch online multiplayer rooms with live chat, VS Bot matches, or local Pass & Play directly in the browser.
+- [Ludo Game Online Multiplayer](https://www.dicey.in/ludo-online-multiplayer): Play real-time 2, 3, or 4 player multiplayer Ludo and 2v2 team mode free in your browser.
+- [Ludo Game Online with Live Chat](https://www.dicey.in/ludo-game-with-chat): Play free online multiplayer Ludo with built-in live room chat in private friend rooms.
 - [Play Ludo Online with Friends](https://www.dicey.in/play-ludo-with-friends): Host or join private 6-character rooms for 2 to 4 players, including 2v2 team mode and real-time room chat.
 - [Play Ludo vs Computer (VS Bot)](https://www.dicey.in/ludo-vs-computer): Play instant offline Ludo against smart AI bots with no sign-up required.
 - [Ludo Pass and Play (Hot Seat)](https://www.dicey.in/ludo-pass-and-play): Share one phone, tablet, or laptop with 2 to 4 players locally.
+
+## Snakes & Ladders (Saamp Seedhi / Chutes & Ladders)
+
+- [Snakes and Ladders Online Free](https://www.dicey.in/snakes-and-ladders-online): Play 1–100 Snakes and Ladders online multiplayer with live room chat, Classic or Open-on-6 rules, VS Computer AI, and Pass & Play.
+- [Saamp Seedhi Game Online (साँप सीढ़ी)](https://www.dicey.in/saamp-seedhi-game-online): साँप सीढ़ी गेम ऑनलाइन फ्री — दोस्तों के साथ प्राइवेट रूम, लाइव चैट, VS Bot और Pass & Play।
+- [Chutes and Ladders Online Free](https://www.dicey.in/chutes-and-ladders-online): Play free browser Chutes and Ladders online with friends, live chat, AI bots, or local Pass & Play.
 
 ## Rules & Guides
 

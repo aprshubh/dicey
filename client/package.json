@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && tsx scripts/prerender-seo.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
     "test": "tsx --test test/offlineLudo.test.ts test/authClient.test.ts test/router.test.ts",

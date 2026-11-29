@@ -1,12 +1,24 @@
 {
   "name": "Dicey",
   "short_name": "Dicey",
-  "description": "Play free Ludo online in your browser — private multiplayer rooms, vs AI bots, and local Pass & Play.",
+  "description": "Play free Ludo and Snakes & Ladders online in your browser — private multiplayer rooms with chat, vs AI bots, and local Pass & Play.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#faf6ee",
   "theme_color": "#faf6ee",
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/favicon.svg",
       "sizes": "any",

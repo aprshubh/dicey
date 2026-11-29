@@ -234,7 +234,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     });
   }, [activeGame, isMatchFinished, winnerPlayer?.id, finishProgress]);
 
-  const showWinnerModal = Boolean(isMatchFinished && winnerPlayer && !isAnimatingMove);
+  const showWinnerModal = Boolean(
+    isMatchFinished && winnerPlayer && !isAnimatingMove && !isRolling,
+  );
+
+  const celebratedGameIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const gameId = activeGame?.id ?? null;
+    if (showWinnerModal && gameId && celebratedGameIdRef.current !== gameId) {
+      celebratedGameIdRef.current = gameId;
+      soundFx.win();
+    } else if (!isMatchFinished) {
+      celebratedGameIdRef.current = null;
+    }
+  }, [showWinnerModal, isMatchFinished, activeGame?.id]);
 
   const confettiPieces = useMemo(
     () =>

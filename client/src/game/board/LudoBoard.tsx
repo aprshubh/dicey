@@ -510,12 +510,12 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
           if (globalT < 1) {
             const lift = Math.sin(Math.PI * u);
-            const arcHeight = plan.isYardDeploy ? 12.5 : 8.6;
+            const arcHeight = plan.isYardDeploy ? 7.0 : 4.5;
             const hopY = -lift * arcHeight;
-            const sx = 1 - lift * 0.028;
-            const sy = 1 + lift * 0.044;
-            const shScale = 1 - lift * 0.25;
-            const shOp = 0.92 - lift * 0.36;
+            const sx = 1 - lift * 0.015;
+            const sy = 1 + lift * 0.022;
+            const shScale = 1 - lift * 0.16;
+            const shOp = 0.92 - lift * 0.24;
 
             nodes.groupEl.style.transform = `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)`;
             nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;
@@ -551,8 +551,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
               const curScale =
                 plan.startPose.scale + (plan.endPose.scale - plan.startPose.scale) * eased;
               const lift = Math.sin(Math.PI * capT);
-              const hopY = -lift * 5.2;
-              const shScale = 1 - lift * 0.16;
+              const hopY = -lift * 3.8;
+              const shScale = 1 - lift * 0.12;
 
               nodes.groupEl.style.transform = `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)`;
               nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;

@@ -1,10 +1,11 @@
 import React from 'react';
 import { SEO_ROUTE_LIST, type SeoPageConfig, type SeoPlayAction } from '../seo/pages.js';
+import type { GameType } from '../types.js';
 
 interface SeoLandingPageProps {
   page: SeoPageConfig;
   onNavigate: (path: string) => void;
-  onPlayAction: (action: SeoPlayAction) => void;
+  onPlayAction: (action: SeoPlayAction, gameType: GameType) => void;
   children?: React.ReactNode;
 }
 
@@ -36,7 +37,7 @@ export const SeoLandingPage: React.FC<SeoLandingPageProps> = ({
         <button
           type="button"
           className="top-pill-btn room-pill-code"
-          onClick={() => onPlayAction(page.primaryCta.action)}
+          onClick={() => onPlayAction(page.primaryCta.action, page.gameType)}
         >
           PLAY NOW
         </button>
@@ -51,14 +52,14 @@ export const SeoLandingPage: React.FC<SeoLandingPageProps> = ({
             <button
               type="button"
               className="seo-cta-primary"
-              onClick={() => onPlayAction(page.primaryCta.action)}
+              onClick={() => onPlayAction(page.primaryCta.action, page.gameType)}
             >
               {page.primaryCta.label}
             </button>
             <button
               type="button"
               className="seo-cta-secondary"
-              onClick={() => onPlayAction(page.secondaryCta.action)}
+              onClick={() => onPlayAction(page.secondaryCta.action, page.gameType)}
             >
               {page.secondaryCta.label}
             </button>

@@ -24,7 +24,7 @@ export const easeInOutSine = (t: number): number => 0.5 - 0.5 * Math.cos(Math.PI
 export const hermiteStep = (u: number, v0: number, v1: number): number => {
   const u2 = u * u;
   const u3 = u2 * u;
-  return (2 - v0 - v1) * u3 + (-3 + 2 * v0 + v1) * u2 + v0 * u;
+  return (v0 + v1 - 2) * u3 + (3 - 2 * v0 - v1) * u2 + v0 * u;
 };
 
 export const VICTORY_SPRING: Transition = {

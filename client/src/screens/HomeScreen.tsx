@@ -1,9 +1,10 @@
-import React from 'react';
-import { SEO_ROUTE_LIST } from '../seo/pages.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { HOME_FAQS, SEO_ROUTE_LIST } from '../seo/pages.js';
 import type { GameType, IUser, OfflineMode } from '../types.js';
 import { soundFx } from '../audio/index.js';
 
 export type AuthInitStatus = 'initializing' | 'authenticated' | 'unauthenticated' | 'failed';
+type RulesTab = 'ludo' | 'snl' | 'info';
 
 interface HomeScreenProps {
   user: IUser | null;
@@ -39,12 +40,68 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   children,
 }) => {
   const authInitializing = authStatus === 'initializing';
+  const rulesDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [rulesTab, setRulesTab] = useState<RulesTab>(
+    selectedGame === 'snakes_and_ladders' ? 'snl' : 'ludo',
+  );
+
+  // Fallback light-dismiss for browsers without native <dialog closedby="any"> (e.g. Safari)
+  useEffect(() => {
+    const dialog = rulesDialogRef.current;
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+
+    const isOutside = (e: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      return (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      );
+    };
+
+    let pressedOutside = false;
+    const onPointerDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) {
+        dialog.close();
+      }
+      pressedOutside = false;
+    };
+
+    dialog.addEventListener('pointerdown', onPointerDown);
+    dialog.addEventListener('pointerup', onPointerUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', onPointerDown);
+      dialog.removeEventListener('pointerup', onPointerUp);
+    };
+  }, []);
+
+  const openRulesDialog = () => {
+    soundFx.click();
+    setRulesTab(selectedGame === 'snakes_and_ladders' ? 'snl' : 'ludo');
+    const dialog = rulesDialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  };
+
+  const closeRulesDialog = () => {
+    soundFx.click();
+    const dialog = rulesDialogRef.current;
+    if (dialog?.open) {
+      dialog.close();
+    }
+  };
 
   const handleSeoLinkClick = (event: React.MouseEvent<HTMLAnchorElement>, path: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return;
     }
     event.preventDefault();
+    rulesDialogRef.current?.close();
     onNavigate(path);
   };
 
@@ -255,85 +312,150 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </span>
           </button>
         </div>
+        <button
+          type="button"
+          className="bento-rules-btn"
+          onClick={openRulesDialog}
+        >
+          <span className="bento-rules-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            </svg>
+            <span>RULES &amp; HOW TO PLAY</span>
+          </span>
+          <span className="bento-rules-pill">FAQ · GUIDES</span>
+        </button>
       </nav>
       </div>
 
-      <section className="home-seo" aria-labelledby="about-dicey-heading">
-        <div className="seo-card">
-          <h2 id="about-dicey-heading" className="seo-heading">
-            Play Ludo Online Free on Dicey
-          </h2>
-          <p className="seo-copy">
-            Dicey is a fast, free browser Ludo game with zero downloads. Host a private online
-            room with a 6-character invite code for 2 to 4 friends, practice offline against smart
-            AI bots, or share one device in Hot Seat (Pass &amp; Play) mode.
-          </p>
+      <dialog
+        ref={rulesDialogRef}
+        className="rules-dialog"
+        aria-labelledby="rules-dialog-title"
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="dialog-head">
+          <h1 id="rules-dialog-title" className="rules-dialog-title">
+            Rules &amp; Game Guide
+          </h1>
+          <button
+            type="button"
+            className="icon-close-btn"
+            onClick={closeRulesDialog}
+            aria-label="Close rules dialog"
+          >
+            ✕
+          </button>
         </div>
 
-        <div className="seo-grid">
-          <article className="seo-mini-card">
-            <h3>Online Private Rooms</h3>
-            <p>
-              Create or join real-time multiplayer Ludo rooms with friends on mobile or desktop.
-            </p>
-          </article>
-          <article className="seo-mini-card">
-            <h3>Play vs Computer</h3>
-            <p>
-              Jump into instant offline Ludo matches against AI bots with no sign-up required.
-            </p>
-          </article>
-          <article className="seo-mini-card">
-            <h3>Pass &amp; Play (Hot Seat)</h3>
-            <p>
-              Play classic 2 to 4 player Ludo together on a single phone, tablet, or laptop.
-            </p>
-          </article>
+        <div className="segmented-tabs segmented-tabs-3" role="tablist" aria-label="Rules sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rulesTab === 'ludo'}
+            className={`seg-tab ${rulesTab === 'ludo' ? 'active' : ''}`}
+            onClick={() => {
+              soundFx.click();
+              setRulesTab('ludo');
+            }}
+          >
+            Ludo
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rulesTab === 'snl'}
+            className={`seg-tab ${rulesTab === 'snl' ? 'active' : ''}`}
+            onClick={() => {
+              soundFx.click();
+              setRulesTab('snl');
+            }}
+          >
+            Snakes
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rulesTab === 'info'}
+            className={`seg-tab ${rulesTab === 'info' ? 'active' : ''}`}
+            onClick={() => {
+              soundFx.click();
+              setRulesTab('info');
+            }}
+          >
+            FAQ
+          </button>
         </div>
 
-        <div className="seo-card">
-          <h2 className="seo-heading">Quick Ludo Rules &amp; FAQ</h2>
-          <div className="seo-faq-list">
-            <details className="seo-faq-item">
-              <summary>Can I play Ludo online without downloading an app?</summary>
-              <p>
-                Yes. Dicey runs straight in your browser on Android, iOS, and desktop with no
-                installation needed.
-              </p>
-            </details>
-            <details className="seo-faq-item">
-              <summary>How do I invite friends to a private Ludo room?</summary>
-              <p>
-                Tap Play Online, sign in, and create a room to get a 6-character room code. Share
-                the code with up to 3 friends to start playing immediately.
-              </p>
-            </details>
-            <details className="seo-faq-item">
-              <summary>How do you win a match of Ludo?</summary>
-              <p>
-                Roll a 6 to bring a token out of your yard, move clockwise around the board while
-                using star safe tiles for protection, and be the first player to get all 4 tokens
-                into the center home triangle.
-              </p>
-            </details>
-          </div>
+        <div className="rules-dialog-body">
+          {rulesTab === 'ludo' && (
+            <div className="rules-list-card">
+              <h2 className="seo-heading">Ludo Rules</h2>
+              <ul className="seo-bullet-list">
+                <li><strong>Roll a 6 to Enter:</strong> Roll a 6 to bring a token out of your home yard onto your starting square.</li>
+                <li><strong>Bonus Rolls:</strong> Earn an extra roll on a 6, when you capture an opponent&apos;s token, or when your token reaches the center Home.</li>
+                <li><strong>Three 6s Forfeit:</strong> Rolling three 6s in a row forfeits the third move and passes the turn.</li>
+                <li><strong>Safe Star Squares:</strong> Tokens on starred squares and colored start tiles cannot be captured.</li>
+                <li><strong>Win Condition:</strong> Race all 4 tokens (or 1 token in Quick 1-Goti mode) into the center triangle. In 2v2 Teams, both teammates must finish.</li>
+              </ul>
+            </div>
+          )}
+
+          {rulesTab === 'snl' && (
+            <div className="rules-list-card">
+              <h2 className="seo-heading">Snakes &amp; Ladders (Saamp Seedhi)</h2>
+              <ul className="seo-bullet-list">
+                <li><strong>Race 1 to 100:</strong> Roll the die to climb from square 1 to 100 along the numbered zig-zag path.</li>
+                <li><strong>Ladders &amp; Snakes:</strong> Land at the base of a ladder to climb straight up; land on a snake&apos;s head to slide down to its tail.</li>
+                <li><strong>Entry Rules:</strong> In Classic mode you enter on any roll; in Open-on-6 mode you need a 1 or 6 to enter the board.</li>
+                <li><strong>Bonus Roll on 6:</strong> Rolling a 6 grants another turn, but three consecutive 6s forfeit your turn.</li>
+                <li><strong>Exact Finish:</strong> You must roll the exact number needed to land on square 100 to win.</li>
+              </ul>
+            </div>
+          )}
+
+          {rulesTab === 'info' && (
+            <div className="rules-info-stack">
+              <div className="seo-card">
+                <h2 className="seo-heading">About Dicey</h2>
+                <p className="seo-copy">
+                  Dicey is a fast, free browser board-game arcade with zero downloads and no coin
+                  paywalls. Play online multiplayer Ludo or Snakes &amp; Ladders with live room chat,
+                  challenge smart offline AI bots, or share one device in Hot Seat.
+                </p>
+              </div>
+
+              <div className="seo-card">
+                <h2 className="seo-heading">Frequently Asked Questions</h2>
+                <div className="seo-faq-list">
+                  {HOME_FAQS.map((faq) => (
+                    <details key={faq.question} className="seo-faq-item">
+                      <summary>{faq.question}</summary>
+                      <p>{faq.answer}</p>
+                    </details>
+                  ))}
+                </div>
+              </div>
+
+              <div className="seo-card">
+                <h2 className="seo-heading">Explore Modes &amp; Guides</h2>
+                <nav className="seo-guide-links" aria-label="Dicey Ludo and Snakes and Ladders guides">
+                  {SEO_ROUTE_LIST.map((page) => (
+                    <a
+                      key={page.path}
+                      href={page.path}
+                      className="seo-guide-chip"
+                      onClick={(event) => handleSeoLinkClick(event, page.path)}
+                    >
+                      {page.navLabel}
+                    </a>
+                  ))}
+                </nav>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="seo-card">
-          <h2 className="seo-heading">Guides &amp; Dedicated Modes</h2>
-          <nav className="seo-guide-links" aria-label="Dicey Ludo guides and modes">
-            {SEO_ROUTE_LIST.map((page) => (
-              <a
-                key={page.path}
-                href={page.path}
-                className="seo-guide-chip"
-                onClick={(event) => handleSeoLinkClick(event, page.path)}
-              >
-                {page.navLabel}
-              </a>
-            ))}
-          </nav>
-        </div>
-      </section>
+      </dialog>
 
       {children}
     </main>

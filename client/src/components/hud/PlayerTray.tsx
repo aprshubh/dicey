@@ -2,7 +2,7 @@ import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { createChatBubbleVariants } from '../../animations/index.js';
 import { COLOR_PALETTE } from '../../constants/colors.js';
-import { Dice3D } from '../../game/index.js';
+import { Dice3D, PawnSvg } from '../../game/index.js';
 import type {
   ChatNotificationBubble,
   GamePlayer,
@@ -114,9 +114,25 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
     </div>
   );
 
+  const snlDockNode = isSnl ? (
+    <span
+      className={`snl-tray-dock ${snlSquare === 0 ? 'is-docked' : 'is-deployed'}`}
+      data-snl-dock={color}
+      aria-label={snlSquare === 0 ? `${player.name} piece ready to enter` : undefined}
+      aria-hidden={snlSquare > 0 ? true : undefined}
+    >
+      {snlSquare === 0 && (
+        <svg className="snl-tray-pawn-svg" viewBox="-16 -24 32 34" aria-hidden="true">
+          <PawnSvg color={color} scale={0.96} />
+        </svg>
+      )}
+    </span>
+  ) : null;
+
   return (
     <div
       className={`player-tray tray-${align} ${isTurn ? 'tray-active' : ''}`}
+      data-tray-color={color}
       style={{ '--tray-color': pal.main } as React.CSSProperties}
     >
       <AnimatePresence mode="wait">
@@ -141,9 +157,11 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
         <>
           {diceNode}
           {infoNode}
+          {snlDockNode}
         </>
       ) : (
         <>
+          {snlDockNode}
           {infoNode}
           {diceNode}
         </>

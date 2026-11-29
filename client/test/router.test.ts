@@ -11,12 +11,37 @@ import {
 
 test('parses home and SEO routes accurately', () => {
   assert.deepEqual(parseRoute('/'), { kind: 'home' });
+  assert.deepEqual(parseRoute('/ludo-online-multiplayer'), {
+    kind: 'seo',
+    path: '/ludo-online-multiplayer',
+  });
+  assert.deepEqual(parseRoute('/ludo-game-with-chat/'), {
+    kind: 'seo',
+    path: '/ludo-game-with-chat',
+  });
   assert.deepEqual(parseRoute('/ludo-rules/'), { kind: 'seo', path: '/ludo-rules' });
   assert.deepEqual(parseRoute('/ludo-rules-in-hindi'), {
     kind: 'seo',
     path: '/ludo-rules-in-hindi',
   });
+  assert.equal(isKnownRoute('/ludo-online-multiplayer'), true);
+  assert.equal(isKnownRoute('/ludo-game-with-chat'), true);
   assert.equal(isKnownRoute('/play-ludo-with-friends'), true);
+  assert.deepEqual(parseRoute('/snakes-and-ladders-online'), {
+    kind: 'seo',
+    path: '/snakes-and-ladders-online',
+  });
+  assert.deepEqual(parseRoute('/saamp-seedhi-game-online/'), {
+    kind: 'seo',
+    path: '/saamp-seedhi-game-online',
+  });
+  assert.deepEqual(parseRoute('/chutes-and-ladders-online'), {
+    kind: 'seo',
+    path: '/chutes-and-ladders-online',
+  });
+  assert.equal(isKnownRoute('/snakes-and-ladders-online'), true);
+  assert.equal(isKnownRoute('/saamp-seedhi-game-online'), true);
+  assert.equal(isKnownRoute('/chutes-and-ladders-online'), true);
   assert.equal(isKnownRoute('/does-not-exist'), false);
   assert.deepEqual(parseRoute('/does-not-exist'), { kind: 'home' });
 });

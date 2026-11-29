@@ -363,10 +363,11 @@ function App() {
     }
   }, [route, offlineGame, replaceUrl]);
 
-  // Sync URL when an online room is created, joined, or transitions to playing
+  // Sync URL when an online room is created, joined, or transitions to playing/finished
   useEffect(() => {
     if (!room || !user) return;
-    const isPlaying = room.status === 'playing' && Boolean(room.game);
+    const isPlaying =
+      (room.status === 'playing' || room.status === 'finished') && Boolean(room.game);
     const targetUrl = buildRouteUrl({
       kind: 'online-room',
       code: room.code,
@@ -482,7 +483,11 @@ function App() {
     pushUrl(returnTo);
   }, [modalReturnUrl, user, pushUrl]);
 
-  const handleOpenOfflineSetup = (mode: OfflineMode) => {
+  const handleOpenOfflineSetup = (mode: OfflineMode, gameTypeOverride?: GameType) => {
+    const targetGame = gameTypeOverride ?? selectedGame;
+    if (gameTypeOverride) {
+      setSelectedGame(gameTypeOverride);
+    }
     soundFx.click();
     rememberBackgroundForModal();
     setSetupMounted(true);
@@ -492,8 +497,8 @@ function App() {
         mode,
         settings: {
           ...DEFAULT_OFFLINE_SETTINGS,
-          gameType: selectedGame,
-          tokensToWin: selectedGame === 'snakes_and_ladders' ? 1 : DEFAULT_OFFLINE_SETTINGS.tokensToWin,
+          gameType: targetGame,
+          tokensToWin: targetGame === 'snakes_and_ladders' ? 1 : DEFAULT_OFFLINE_SETTINGS.tokensToWin,
         },
       }),
     );
@@ -531,7 +536,11 @@ function App() {
     pushUrl('/');
   };
 
-  const handlePlayOnlineTap = () => {
+  const handlePlayOnlineTap = (gameTypeOverride?: GameType) => {
+    const targetGame = gameTypeOverride ?? selectedGame;
+    if (gameTypeOverride) {
+      setSelectedGame(gameTypeOverride);
+    }
     soundFx.click();
     setOnlineError('');
     if (authStatus === 'initializing') return;
@@ -540,8 +549,8 @@ function App() {
       tab: 'create',
       settings: {
         ...lastOnlineCreateSettings,
-        gameType: selectedGame,
-        teamMode: selectedGame === 'snakes_and_ladders' ? false : lastOnlineCreateSettings.teamMode,
+        gameType: targetGame,
+        teamMode: targetGame === 'snakes_and_ladders' ? false : lastOnlineCreateSettings.teamMode,
       },
     });
     if (user) {
@@ -560,11 +569,11 @@ function App() {
     }
   };
 
-  const handleSeoPlayAction = (action: SeoPlayAction) => {
+  const handleSeoPlayAction = (action: SeoPlayAction, gameType: GameType) => {
     if (action === 'online') {
-      handlePlayOnlineTap();
+      handlePlayOnlineTap(gameType);
     } else {
-      handleOpenOfflineSetup(action);
+      handleOpenOfflineSetup(action, gameType);
     }
   };
 
@@ -935,8 +944,8 @@ function App() {
       onOpenLogin={handleOpenLogin}
       onOpenProfile={handleOpenProfile}
       onLogout={() => void handleLogout()}
-      onPlayOnline={handlePlayOnlineTap}
-      onOpenOfflineSetup={handleOpenOfflineSetup}
+      onPlayOnline={() => handlePlayOnlineTap()}
+      onOpenOfflineSetup={(mode) => handleOpenOfflineSetup(mode)}
       onNavigate={navigateTo}
     >
       {sharedHomeModals}

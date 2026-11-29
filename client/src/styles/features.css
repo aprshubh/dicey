@@ -853,3 +853,34 @@
   border-radius: 999px;
   transition: width 0.28s var(--ease-in-out-smooth);
 }
+
+.snl-tray-dock {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 32px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 1.5px dashed var(--border-subtle);
+  transition:
+    opacity 0.22s var(--ease-in-out-smooth),
+    border-color 0.22s var(--ease-in-out-smooth);
+}
+
+.snl-tray-dock.is-docked {
+  border-style: solid;
+  border-color: var(--tray-color, var(--border-subtle));
+  background: color-mix(in srgb, var(--tray-color, var(--surface-muted)) 14%, var(--surface));
+}
+
+.snl-tray-dock.is-deployed {
+  opacity: 0.38;
+}
+
+.snl-tray-pawn-svg {
+  display: block;
+  inline-size: 24px;
+  block-size: 28px;
+  overflow: visible;
+}

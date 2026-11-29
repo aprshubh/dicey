@@ -115,6 +115,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
   });
   const [movingTokenId, setMovingTokenId] = useState<string | null>(null);
 
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const visualRef = useRef<Record<string, number>>(visualProgress);
   visualRef.current = visualProgress;
   const pieceNodesRef = useRef<Map<string, PieceDomNodes>>(new Map());
@@ -123,6 +124,24 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
   const gameIdRef = useRef<string>(game.id);
   const onAnimatingChangeRef = useRef(onAnimatingChange);
   onAnimatingChangeRef.current = onAnimatingChange;
+
+  const getTrayDockSvgPoint = useCallback((color: GameState['players'][number]['color']): Point2D | null => {
+    const svgEl = svgRef.current;
+    if (!svgEl || typeof document === 'undefined') return null;
+    const dockEl =
+      document.querySelector(`[data-snl-dock="${color}"]`) ??
+      document.querySelector(`[data-tray-color="${color}"]`);
+    if (!dockEl) return null;
+    const svgRect = svgEl.getBoundingClientRect();
+    if (svgRect.width <= 0 || svgRect.height <= 0) return null;
+    const dockRect = dockEl.getBoundingClientRect();
+    const cx = dockRect.left + dockRect.width / 2;
+    const cy = dockRect.top + dockRect.height / 2;
+    return {
+      x: ((cx - svgRect.left) / svgRect.width) * 600,
+      y: ((cy - svgRect.top) / svgRect.height) * 600,
+    };
+  }, []);
 
   const handleRegisterNodes = useCallback((tokenId: string, nodes: PieceDomNodes | null) => {
     if (nodes) {
@@ -204,8 +223,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       syncAll();
       if (move.trigger === 'ladder') soundFx.ladderClimb();
       else if (move.trigger === 'snake') soundFx.snakeBite(0.55);
-      else if (move.finalTo >= 100) soundFx.win();
-      else soundFx.step(0);
+      else if (move.finalTo < 100) soundFx.step(0);
       onAnimatingChangeRef.current?.(false);
       return;
     }
@@ -232,12 +250,16 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
 
     const prePoses = computeSnlPoses(game, preMoveMap);
     const finalPoses = computeSnlPoses(game, finalMap);
-    const startPose =
-      lastSettledPoseRef.current.get(move.tokenId) ??
-      prePoses.get(move.tokenId) ?? {
-        ...squareToPixel(move.from),
-        scale: 1.44,
-      };
+    const moverPlayer = game.players.find((p) => p.tokens.some((t) => t.id === move.tokenId));
+    const isEnteringBoard = move.from <= 0;
+    const trayStartPt = isEnteringBoard && moverPlayer ? getTrayDockSvgPoint(moverPlayer.color) : null;
+    const startPose = trayStartPt
+      ? { x: trayStartPt.x, y: trayStartPt.y, scale: 1.05 }
+      : (lastSettledPoseRef.current.get(move.tokenId) ??
+        prePoses.get(move.tokenId) ?? {
+          ...squareToPixel(move.from),
+          scale: 1.44,
+        });
     const endPose =
       finalPoses.get(move.tokenId) ?? {
         ...squareToPixel(move.finalTo),
@@ -259,7 +281,6 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
     }
 
     const stepCount = Math.max(0, move.steppedTo - move.from);
-    const hopDurationMs = stepCount === 0 ? 0 : stepCount === 1 ? 245 : stepCount * 215;
 
     const hopWaypoints: Point2D[] = [{ x: startPose.x, y: startPose.y }];
     for (let i = 1; i <= stepCount; i += 1) {
@@ -271,9 +292,28 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       }
     }
 
+    // Match Ludo's exact visual speed (40px / 212ms ≈ 0.189 px/ms) across S&L's 1.5x wider 60px tiles
+    const segDurations: number[] = [];
+    for (let i = 0; i < stepCount; i += 1) {
+      if (isEnteringBoard && i === 0) {
+        const p0 = hopWaypoints[0];
+        const p1 = hopWaypoints[1] ?? p0;
+        const entryDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        segDurations.push(Math.max(380, Math.min(640, Math.round(entryDist * 1.05))));
+      } else {
+        segDurations.push(stepCount === 1 ? 360 : 320);
+      }
+    }
+    const segStarts: number[] = [];
+    let hopDurationMs = 0;
+    for (const d of segDurations) {
+      segStarts.push(hopDurationMs);
+      hopDurationMs += d;
+    }
+
     const hasLadder = move.trigger === 'ladder' && move.finalTo !== move.steppedTo;
     const hasSnake = move.trigger === 'snake' && move.finalTo !== move.steppedTo;
-    const glidePauseMs = (hasLadder || hasSnake) && stepCount > 0 ? 75 : 0;
+    const glidePauseMs = (hasLadder || hasSnake) && stepCount > 0 ? 110 : 0;
 
     let glideDurationMs = 0;
     const ladderStart = squareToPixel(move.steppedTo);
@@ -282,13 +322,13 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
 
     if (hasLadder) {
       const dist = Math.hypot(ladderEnd.x - ladderStart.x, ladderEnd.y - ladderStart.y);
-      glideDurationMs = Math.max(520, Math.min(860, Math.round(dist * 1.85)));
+      glideDurationMs = Math.max(680, Math.min(1150, Math.round(dist * 2.45)));
     } else if (hasSnake) {
       const snakeDef = SNL_SNAKE_BY_HEAD[move.steppedTo];
       const rawCurve = getSnakeCurve(move.steppedTo, move.finalTo, snakeDef?.curveSign ?? 1);
       snakeCurve = { ...rawCurve, p3: { x: endPose.x, y: endPose.y } };
       const dist = Math.hypot(snakeCurve.p3.x - snakeCurve.p0.x, snakeCurve.p3.y - snakeCurve.p0.y);
-      glideDurationMs = Math.max(640, Math.min(1040, Math.round(dist * 2.1)));
+      glideDurationMs = Math.max(820, Math.min(1380, Math.round(dist * 2.8)));
     }
 
     const glideStartMs = hopDurationMs + glidePauseMs;
@@ -309,9 +349,15 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
 
       if (stepCount > 0 && elapsed <= hopDurationMs) {
         const hopT = Math.min(1, elapsed / hopDurationMs);
-        const scaled = hopT * stepCount;
-        const k = Math.min(stepCount - 1, Math.floor(scaled));
-        const u = hopT >= 1 ? 1 : scaled - k;
+        let k = stepCount - 1;
+        for (let i = 0; i < stepCount; i += 1) {
+          if (elapsed < segStarts[i] + segDurations[i]) {
+            k = i;
+            break;
+          }
+        }
+        const segDur = Math.max(1, segDurations[k] ?? 272);
+        const u = hopT >= 1 ? 1 : Math.min(1, Math.max(0, (elapsed - (segStarts[k] ?? 0)) / segDur));
 
         if (k > lastPlayedStep) {
           lastPlayedStep = k;
@@ -334,12 +380,13 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
 
           if (hopT < 1) {
             const lift = Math.sin(Math.PI * u);
-            const hopY = -lift * 8.6;
+            const arcHeight = isEnteringBoard && k === 0 ? 7.2 : 4.5;
+            const hopY = -lift * arcHeight;
             nodes.groupEl.style.transform = `translate(${px.toFixed(2)}px, ${py.toFixed(2)}px)`;
             nodes.scaleEl.style.transform = `scale(${curScale.toFixed(4)})`;
-            nodes.bodyEl.style.transform = `translate(0px, ${hopY.toFixed(2)}px) scale(${(1 - lift * 0.026).toFixed(4)}, ${(1 + lift * 0.042).toFixed(4)})`;
-            nodes.shadowEl.style.transform = `scale(${(1 - lift * 0.24).toFixed(4)})`;
-            nodes.shadowEl.style.opacity = (0.92 - lift * 0.34).toFixed(3);
+            nodes.bodyEl.style.transform = `translate(0px, ${hopY.toFixed(2)}px) scale(${(1 - lift * 0.015).toFixed(4)}, ${(1 + lift * 0.022).toFixed(4)})`;
+            nodes.shadowEl.style.transform = `scale(${(1 - lift * 0.16).toFixed(4)})`;
+            nodes.shadowEl.style.opacity = (0.92 - lift * 0.24).toFixed(3);
           } else {
             const restPt = hopWaypoints[hopWaypoints.length - 1];
             nodes.groupEl.style.transform = `translate(${restPt.x.toFixed(2)}px, ${restPt.y.toFixed(2)}px)`;
@@ -391,9 +438,6 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
         resetMoverNodes();
         syncAll();
         setMovingTokenId(null);
-        if (move.finalTo >= 100) {
-          soundFx.win();
-        }
         onAnimatingChangeRef.current?.(false);
       }
     };
@@ -405,7 +449,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       if (rafId !== null) cancelAnimationFrame(rafId);
       resetMoverNodes();
     };
-  }, [game.lastSnlMove, game.players]);
+  }, [game.lastSnlMove, game.players, getTrayDockSvgPoint]);
 
   const renderedPawns = useMemo(() => {
     const bySquare = new Map<
@@ -416,6 +460,8 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       const token = player.tokens[0];
       if (!token) continue;
       const sq = visualProgress[token.id] ?? token.progress;
+      // Unstarted pieces (sq <= 0) sit inside their player tray rectangle until they launch onto Square 1
+      if (sq <= 0 && effectiveMovingId !== token.id) continue;
       const list = bySquare.get(sq) ?? [];
       list.push({ player, tokenId: token.id, sq });
       bySquare.set(sq, list);
@@ -462,6 +508,7 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
   return (
     <div className="board-frame snl-board-wrap">
       <svg
+        ref={svgRef}
         className="ludo-svg snl-svg"
         viewBox="0 0 600 600"
         role="img"
@@ -469,6 +516,9 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
       >
         <defs>
           <PawnDefs />
+          <clipPath id="snl-board-clip">
+            <rect width="600" height="600" rx="14" ry="14" />
+          </clipPath>
           <filter id="snl-overlay-shadow" x="-15%" y="-15%" width="130%" height="130%">
             <feDropShadow dx="0" dy="2" stdDeviation="2.2" floodColor="#111114" floodOpacity="0.24" />
           </filter>
@@ -482,11 +532,26 @@ export const SnlBoard: React.FC<SnlBoardProps> = ({ game, onAnimatingChange }) =
           </linearGradient>
         </defs>
 
-        <rect width="600" height="600" rx="18" fill="var(--board-surface, #ffffff)" />
+        <rect width="600" height="600" rx="14" ry="14" fill="var(--board-surface, #ffffff)" />
 
-        <SnlGrid />
-        <LaddersOverlay />
-        <SnakesOverlay />
+        <g clipPath="url(#snl-board-clip)">
+          <SnlGrid />
+          <LaddersOverlay />
+          <SnakesOverlay />
+        </g>
+
+        <rect
+          x="0.6"
+          y="0.6"
+          width="598.8"
+          height="598.8"
+          rx="13.5"
+          ry="13.5"
+          fill="none"
+          stroke="var(--snl-grid-stroke, rgba(17, 17, 20, 0.16))"
+          strokeWidth="1.2"
+          pointerEvents="none"
+        />
 
         <g className="snl-pawns">
           {renderedPawns.map((entry) => (

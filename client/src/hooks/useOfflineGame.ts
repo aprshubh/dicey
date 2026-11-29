@@ -162,7 +162,7 @@ export function useOfflineGame({
       offlineGameRef.current = outcome.state;
       setOfflineGame(outcome.state);
       if (outcome.winner) {
-        window.setTimeout(() => soundFx.win(), moveDurationMs + 120);
+        // Winner fanfare plays in GameTableScreen as the victory celebration opens
       } else if (outcome.finishedToken) {
         flashBanner('HOME! BONUS ROLL');
       } else if (outcome.captured) {

@@ -97,9 +97,6 @@ export function useOnlineRoom({
         lastSeenRollIdRef.current = 0;
         autoMovedRevisionRef.current = null;
       }
-      if (prev?.game?.phase !== 'finished' && updated.game?.phase === 'finished') {
-        window.setTimeout(() => soundFx.win(), 350);
-      }
       return updated;
     });
   }, []);
@@ -149,7 +146,7 @@ export function useOnlineRoom({
               applyRoomUpdate(fresh, subscribedRoomId);
               if (
                 activeRoomIdRef.current === subscribedRoomId &&
-                fresh.status === 'playing' &&
+                (fresh.status === 'playing' || fresh.status === 'finished') &&
                 fresh.game
               ) {
                 setScreen('online-game');
@@ -172,7 +169,7 @@ export function useOnlineRoom({
         applyRoomUpdate(event.room, subscribedRoomId);
         if (
           activeRoomIdRef.current === subscribedRoomId &&
-          event.room.status === 'playing' &&
+          (event.room.status === 'playing' || event.room.status === 'finished') &&
           event.room.game
         ) {
           setScreen('online-game');
