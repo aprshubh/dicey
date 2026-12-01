@@ -8,6 +8,7 @@ import {
 } from '../engine/offlineLudo.js';
 import { bannerVariants, victoryCardVariants } from '../animations/index.js';
 import { soundFx } from '../audio/index.js';
+import { HomeDice } from '../components/home/HomeDice.js';
 import { PlayerTray, type PlayerTrayVoiceProps } from '../components/hud/PlayerTray.js';
 import { RoomChatPanel } from '../components/hud/RoomChatPanel.js';
 import { Modal } from '../components/ui/Modal.js';
@@ -310,6 +311,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   return (
     <MotionConfig reducedMotion="user">
     <main className="screen-shell game-shell">
+      <div className="game-bg-decor" aria-hidden="true">
+        <span className="game-bg-blob" />
+        <div className="home-landscape game-landscape">
+          <div className="home-landscape-art">
+            <span className="game-wave-spark" />
+            <span className="home-rays" />
+            <HomeDice />
+          </div>
+        </div>
+      </div>
+
       {/* Compact Top Bar */}
       <header className="compact-topbar">
         <button

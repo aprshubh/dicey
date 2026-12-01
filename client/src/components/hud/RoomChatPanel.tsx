@@ -211,29 +211,39 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
               >
                 {messages.length === 0 ? (
                   <div className="chat-empty-state">
-                    No messages yet. Say hi or tap a quick message below!
+                    No messages yet — say hi or tap a quick reply.
                   </div>
                 ) : (
-                  messages.map((msg) => {
+                  messages.map((msg, idx) => {
                     const isOwn = Boolean(currentUserId && msg.senderId === currentUserId);
+                    const prev = idx > 0 ? messages[idx - 1] : null;
+                    const isGrouped = Boolean(
+                      prev &&
+                        prev.senderId === msg.senderId &&
+                        Math.abs(
+                          new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime(),
+                        ) < 120_000,
+                    );
                     const accent = COLOR_PALETTE[msg.senderColor]?.main ?? '#22a7f2';
                     return (
                       <div
                         key={msg.id}
-                        className={`chat-msg-row ${isOwn ? 'is-own' : 'is-other'}`}
+                        className={`chat-msg-row ${isOwn ? 'is-own' : 'is-other'} ${isGrouped ? 'is-grouped' : ''}`}
                       >
                         <div
                           className="chat-msg-bubble"
                           style={{ '--msg-accent': accent } as React.CSSProperties}
                         >
-                          <div className="chat-msg-meta">
-                            <span className="chat-msg-dot" aria-hidden="true" />
-                            <span className="chat-msg-sender">
-                              {isOwn ? 'You' : msg.senderName}
-                            </span>
+                          {!isGrouped && !isOwn && (
+                            <div className="chat-msg-meta">
+                              <span className="chat-msg-dot" aria-hidden="true" />
+                              <span className="chat-msg-sender">{msg.senderName}</span>
+                            </div>
+                          )}
+                          <p className="chat-msg-text">
+                            <span>{msg.text}</span>
                             <span className="chat-msg-time">{formatTime(msg.createdAt)}</span>
-                          </div>
-                          <p className="chat-msg-text">{msg.text}</p>
+                          </p>
                         </div>
                       </div>
                     );

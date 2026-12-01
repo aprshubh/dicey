@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { HOME_FAQS, SEO_ROUTE_LIST } from '../seo/pages.js';
 import type { GameType, IUser, OfflineMode } from '../types.js';
 import { soundFx } from '../audio/index.js';
-import { HomeBoardPreview } from '../components/home/HomeBoardPreview.js';
+import { HomeDice } from '../components/home/HomeDice.js';
 
 export type AuthInitStatus = 'initializing' | 'authenticated' | 'unauthenticated' | 'failed';
 type RulesTab = 'ludo' | 'snl' | 'info';
@@ -178,25 +178,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const isSnl = selectedGame === 'snakes_and_ladders';
 
   return (
-    <main className="screen-shell home-shell">
+    <main className="screen-shell home-shell dicey-home">
       <div className="home-fold">
+        <div className="home-landscape" aria-hidden="true">
+          <div className="home-landscape-art">
+            <span className="home-rays" />
+            <HomeDice />
+          </div>
+        </div>
         <header className="home-header">
           <div className="brand-lockup">
-            <div className="brand-emblem" aria-hidden="true">
-              <span className="emblem-q q-red" />
-              <span className="emblem-q q-green" />
-              <span className="emblem-q q-blue" />
-              <span className="emblem-q q-yellow" />
-            </div>
-            <div className="brand-wordmark">
-              <div className="brand-title-row">
-                <h1 className="brand-title">Dicey</h1>
-                <span className="brand-badge">ARCADE</span>
-              </div>
-              <p className="brand-sub">
-                {isSnl ? 'CLIMB HIGH. DODGE THE BITE.' : 'DROP A 6 OR CRY.'}
-              </p>
-            </div>
+            <img className="brand-emblem" src="/home/brand.png" alt="" width="96" height="96" />
+            <h1 className="brand-title">Dicey<span className="home-rays" aria-hidden="true" /></h1>
           </div>
 
           <div className="header-icon-actions">
@@ -252,80 +245,86 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </header>
 
         <div className="home-stage">
-          <div className="home-primary-col">
-            <section className="home-picker-section" aria-labelledby="pick-game-heading">
-              <div className="home-section-head">
-                <h2 id="pick-game-heading" className="home-section-title">
-                  Pick a game
-                </h2>
-              </div>
+          <section className="home-picker-section" aria-labelledby="pick-game-heading">
+            <div className="home-section-head">
+              <h2 id="pick-game-heading" className="home-section-title">
+                Pick a game<span className="home-rays" aria-hidden="true" />
+              </h2>
+            </div>
 
-              <div className="game-switcher" role="radiogroup" aria-label="Select game">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedGame === 'ludo'}
-                  className={`game-switch-btn ${selectedGame === 'ludo' ? 'active' : ''}`}
-                  onClick={() => {
-                    soundFx.click();
-                    onSelectGame('ludo');
-                  }}
-                >
-                  <span className="game-switch-title">Ludo</span>
-                  <span className="game-switch-sub">Race your pawns · 2v2</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedGame === 'snakes_and_ladders'}
-                  className={`game-switch-btn ${selectedGame === 'snakes_and_ladders' ? 'active' : ''}`}
-                  onClick={() => {
-                    soundFx.click();
-                    onSelectGame('snakes_and_ladders');
-                  }}
-                >
-                  <span className="game-switch-title">Snakes &amp; Ladders</span>
-                  <span className="game-switch-sub">Climb to 100 · Saamp Seedhi</span>
-                </button>
-              </div>
-            </section>
-
-            <nav className="mode-bento" aria-label="Game modes">
+            <div className="game-switcher" role="radiogroup" aria-label="Select game">
               <button
                 type="button"
-                className="bento-hero mode-online"
-                onClick={onPlayOnline}
-                disabled={authInitializing}
+                role="radio"
+                aria-checked={selectedGame === 'ludo'}
+                className={`game-switch-btn ${selectedGame === 'ludo' ? 'active' : ''}`}
+                onClick={() => {
+                  soundFx.click();
+                  onSelectGame('ludo');
+                }}
               >
-                <div className="bento-hero-main">
-                  <div className="bento-hero-top">
-                    <span className="sticker-tag">
-                      <span className="live-dot" aria-hidden="true" />
-                      LIVE ROOMS
-                    </span>
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mode-arrow">
-                      <path d="M7 17 17 7" />
-                      <path d="M7 7h10v10" />
-                    </svg>
-                  </div>
-                  <div className="bento-hero-copy">
-                    <strong>Play online</strong>
-                    <span>
-                      {authInitializing
-                        ? 'Restoring session…'
-                        : user
-                          ? 'Create or join a room · 2–4 friends'
-                          : authStatus === 'failed'
-                            ? 'Session check failed · Tap to sign in'
-                            : 'Sign in to host or join friends'}
-                    </span>
-                  </div>
-                </div>
-                <div className="bento-hero-art" aria-hidden="true">
-                  <HomeBoardPreview game={selectedGame} className="hero-preview-svg" />
-                </div>
+                <span className="game-switch-title">Ludo</span>
+                <span className="game-switch-sub">Race your pawns</span>
               </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selectedGame === 'snakes_and_ladders'}
+                className={`game-switch-btn ${selectedGame === 'snakes_and_ladders' ? 'active' : ''}`}
+                onClick={() => {
+                  soundFx.click();
+                  onSelectGame('snakes_and_ladders');
+                }}
+              >
+                <span className="game-switch-title">Snakes &amp; Ladders</span>
+                <span className="game-switch-sub">Climb to 100</span>
+              </button>
+            </div>
+          </section>
 
+          <nav className="mode-bento" aria-label="Game modes">
+            <button
+              type="button"
+              className="bento-hero mode-online"
+              onClick={onPlayOnline}
+              disabled={authInitializing}
+            >
+              <div className="bento-hero-main">
+                <div className="bento-hero-top">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mode-arrow">
+                    <path d="M5 19 19 5M5 5h14v14" />
+                  </svg>
+                </div>
+                <div className="bento-hero-copy">
+                  <strong>Play online</strong>
+                  <span>
+                    {authInitializing
+                      ? 'Restoring session…'
+                      : authStatus === 'failed'
+                        ? 'Session check failed · Tap to sign in'
+                        : 'Create or join a room'}
+                  </span>
+                </div>
+              </div>
+              <div className="bento-hero-art" aria-hidden="true">
+                <img
+                  src={isSnl ? '/home/preview-snl.png' : '/home/preview-ludo.png'}
+                  alt=""
+                  width="520"
+                  height="390"
+                />
+                <span className="home-rays" />
+                <span className="hero-spark hero-spark-top" />
+                <span className="hero-spark hero-spark-bottom" />
+              </div>
+            </button>
+
+            <section className="home-offline-section" aria-labelledby="play-offline-heading">
+              <div className="home-section-head">
+                <h2 id="play-offline-heading" className="home-section-title">
+                  Play offline<span className="home-rays" aria-hidden="true" />
+                </h2>
+              </div>
               <div className="bento-row">
                 <button
                   type="button"
@@ -334,13 +333,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 >
                   <span className="mode-icon" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="11" width="18" height="10" rx="2" />
+                      <rect x="3" y="11" width="18" height="10" rx="2" fill="#ffca41" />
                       <circle cx="12" cy="5" r="2" />
                       <path d="M12 7v4" />
                       <line x1="8" y1="16" x2="8.01" y2="16" />
                       <line x1="16" y1="16" x2="16.01" y2="16" />
                     </svg>
                   </span>
+                  <svg className="mode-watermark" viewBox="0 0 48 48" aria-hidden="true">
+                    <path fillRule="evenodd" d="M9 11c-4 2-6 7-7 17-1 8 3 12 8 10 3-1 6-5 8-6h12c2 1 5 5 8 6 5 2 9-2 8-10-1-10-3-15-7-17-5-3-25-3-30 0Zm5 6a2 2 0 0 1 2 2v2h2a2 2 0 0 1 0 4h-2v2a2 2 0 0 1-4 0v-2h-2a2 2 0 0 1 0-4h2v-2a2 2 0 0 1 2-2Zm20 0a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Zm0 9a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Zm-4.5-4.5a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Zm9 0a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Z" />
+                  </svg>
                   <span className="bento-tile-copy">
                     <strong>Vs. computer</strong>
                     <span>Play against bots</span>
@@ -360,125 +362,95 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                     </svg>
                   </span>
+                  <svg className="mode-watermark" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle cx="16" cy="15" r="8" />
+                    <circle cx="35" cy="12" r="7" />
+                    <path d="M2 41v-3a14 14 0 0 1 28 0v3H2Zm31-7a17 17 0 0 0-6-10 12 12 0 0 1 20 9v1H33Z" />
+                  </svg>
                   <span className="bento-tile-copy">
                     <strong>Pass &amp; play</strong>
                     <span>Share this device</span>
                   </span>
                 </button>
               </div>
-            </nav>
+            </section>
+          </nav>
 
-            <div className="home-utility-dock" data-auth-status={authStatus}>
-              {authInitializing ? (
-                <span className="utility-dock-btn utility-dock-muted" role="status" aria-live="polite">
-                  <span className="utility-dock-label">Session…</span>
-                </span>
-              ) : user ? (
-                <button
-                  type="button"
-                  className="utility-dock-btn"
-                  onClick={() => {
-                    soundFx.click();
-                    onOpenProfile();
-                  }}
-                >
-                  <span className="mini-avatar">{user.name.charAt(0).toUpperCase()}</span>
-                  <span className="utility-dock-label">{user.name}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="utility-dock-btn utility-dock-accent"
-                  onClick={onOpenLogin}
-                >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </svg>
-                  <span className="utility-dock-label">
-                    {authStatus === 'failed' ? 'Retry Login' : 'Sign in'}
-                  </span>
-                </button>
-              )}
-
-              {onOpenFriends && (
-                <button
-                  type="button"
-                  className="utility-dock-btn"
-                  onClick={() => {
-                    soundFx.click();
-                    if (user) {
-                      onOpenFriends();
-                    } else {
-                      onOpenLogin();
-                    }
-                  }}
-                  aria-label="Open friends list"
-                >
-                  <span className="utility-icon-wrap" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                      <circle cx="9" cy="7" r="4" />
-                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                    </svg>
-                    {friendsBadgeCount > 0 && (
-                      <span className="chat-unread-badge">
-                        {friendsBadgeCount > 9 ? '9+' : friendsBadgeCount}
-                      </span>
-                    )}
-                  </span>
-                  <span className="utility-dock-label">Friends</span>
-                </button>
-              )}
-
+          <div className="home-utility-dock">
+            {authInitializing ? (
+              <span className="utility-dock-btn utility-dock-muted" role="status" aria-live="polite">
+                <span className="utility-dock-label">Session…</span>
+              </span>
+            ) : user ? (
               <button
                 type="button"
                 className="utility-dock-btn"
-                onClick={openRulesDialog}
+                onClick={() => {
+                  soundFx.click();
+                  onOpenProfile();
+                }}
               >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-                </svg>
-                <span className="utility-dock-label">Rules</span>
+                <span className="mini-avatar">{user.name.charAt(0).toUpperCase()}</span>
+                <span className="utility-dock-label">{user.name}</span>
               </button>
-            </div>
+            ) : (
+              <button
+                type="button"
+                className="utility-dock-btn utility-dock-accent"
+                onClick={onOpenLogin}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <span className="utility-dock-label">
+                  {authStatus === 'failed' ? 'Retry Login' : 'Sign in'}
+                </span>
+              </button>
+            )}
+
+            {onOpenFriends && (
+              <button
+                type="button"
+                className="utility-dock-btn"
+                onClick={() => {
+                  soundFx.click();
+                  if (user) {
+                    onOpenFriends();
+                  } else {
+                    onOpenLogin();
+                  }
+                }}
+                aria-label="Open friends list"
+              >
+                <span className="utility-icon-wrap" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                  {friendsBadgeCount > 0 && (
+                    <span className="chat-unread-badge">
+                      {friendsBadgeCount > 9 ? '9+' : friendsBadgeCount}
+                    </span>
+                  )}
+                </span>
+                <span className="utility-dock-label">Friends</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="utility-dock-btn"
+              onClick={openRulesDialog}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              </svg>
+              <span className="utility-dock-label">Rules</span>
+            </button>
           </div>
-
-          <aside className="home-showcase-col" aria-label="Selected game preview">
-            <div className="showcase-card">
-              <div className="showcase-card-head">
-                <span className="showcase-kicker">
-                  {isSnl ? 'CLASSIC 1–100 BOARD' : '4-PLAYER ARCADE BOARD'}
-                </span>
-                <span className="bento-rules-pill">
-                  {isSnl ? '1–100' : '2V2 READY'}
-                </span>
-              </div>
-
-              <div className="showcase-board-frame">
-                <HomeBoardPreview game={selectedGame} className="showcase-preview-svg" />
-              </div>
-
-              <div className="showcase-card-foot">
-                <strong className="showcase-title">
-                  {isSnl ? 'Snakes & Ladders' : 'Classic Ludo'}
-                </strong>
-                <p className="showcase-desc">
-                  {isSnl
-                    ? 'Race from 1 to 100 with lucky ladders, sneaky snakes, live voice chat, and zero-lag online rooms.'
-                    : 'Roll 6s, capture rivals, team up in 2v2, and talk live with friends — right in your browser.'}
-                </p>
-                <div className="showcase-chips">
-                  <span className="showcase-chip">2–4 Players</span>
-                  <span className="showcase-chip">Voice &amp; Chat</span>
-                  <span className="showcase-chip">
-                    {isSnl ? 'Classic or 1/6 Entry' : '4-Goti or Quick 1-Goti'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </aside>
         </div>
       </div>
 

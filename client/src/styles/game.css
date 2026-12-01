@@ -176,10 +176,10 @@
 .board-frame {
   inline-size: var(--board-size);
   block-size: var(--board-size);
-  border-radius: 16px;
-  padding: 2px;
+  border-radius: 18px;
+  padding: 3px;
   background: var(--surface);
-  border: 1.5px solid var(--border-ink);
+  border: 1px solid var(--border-ink);
   box-shadow: var(--shadow-md);
   @media (prefers-reduced-motion: no-preference) {
     animation: stage-enter 0.26s var(--ease-in-out-smooth) both;
@@ -336,16 +336,16 @@
   margin: auto;
   inline-size: fit-content;
   block-size: fit-content;
-  padding: 0.48rem 1.15rem;
+  padding: 0.46rem 1.1rem;
   border-radius: 999px;
-  background: #111114;
-  border: 2.5px solid var(--lime);
-  color: var(--lime);
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  background: var(--forest-face);
+  border: 2px solid #d8fa64;
+  color: #f3ffaa;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 0 #1e4008, 0 10px 22px rgba(17, 25, 8, 0.35);
 }

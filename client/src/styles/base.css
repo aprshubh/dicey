@@ -170,88 +170,95 @@
 
 /* === styles/tokens.css === */
 :root {
-  /* Raw light / dark color tokens */
-  --bg-canvas-light: #faf6ee;
-  --bg-canvas-dark: #0f1117;
-  --bg-dots-light: #dfd9cc;
-  --bg-dots-dark: #1d2230;
+  /* Raw light / dark color tokens — unified with Dicey warm-paper tactile theme */
+  --bg-canvas-light: #fbf7ef;
+  --bg-canvas-dark: #17181b;
+  --bg-dots-light: #e1d7ca;
+  --bg-dots-dark: #2f2f2a;
   --surface-light: #ffffff;
-  --surface-dark: #171a24;
-  --surface-muted-light: #f4efe4;
-  --surface-muted-dark: #1f2433;
-  --surface-tint-light: #fff9e6;
-  --surface-tint-dark: #22283a;
-  --surface-active-light: #fff3b0;
-  --surface-active-dark: #1f283b;
-  --seg-bg-light: #ede7d9;
-  --seg-bg-dark: #12151e;
-  --ink-light: #111114;
-  --ink-dark: #f1f5f9;
-  --ink-soft-light: #3f3f46;
-  --ink-soft-dark: #cbd5e1;
-  --ink-muted-light: #52525b;
-  --ink-muted-dark: #94a3b8;
-  --border-ink-light: #18181b;
-  --border-ink-dark: #38415a;
-  --border-subtle-light: rgba(24, 24, 27, 0.14);
-  --border-subtle-dark: rgba(148, 163, 184, 0.18);
-  --shadow-ink-light: #18181b;
-  --shadow-ink-dark: #05060a;
-  --alert-error-bg-light: #ffe4e6;
-  --alert-error-bg-dark: #3b1721;
-  --alert-error-text-light: #9f1239;
+  --surface-dark: #23252a;
+  --surface-end-light: #f6f2eb;
+  --surface-end-dark: #1d1f24;
+  --surface-muted-light: #f2ece1;
+  --surface-muted-dark: #2a2d34;
+  --surface-tint-light: #f9f5ec;
+  --surface-tint-dark: #282c34;
+  --surface-active-light: #f4fce0;
+  --surface-active-dark: #232d1c;
+  --seg-bg-light: #ece5d8;
+  --seg-bg-dark: #141518;
+  --ink-light: #141318;
+  --ink-dark: #f7f4ee;
+  --ink-soft-light: #3f4147;
+  --ink-soft-dark: #d1d4da;
+  --ink-muted-light: #64676e;
+  --ink-muted-dark: #9ca1ab;
+  --border-ink-light: #c8bfb2;
+  --border-ink-dark: #43464f;
+  --border-subtle-light: rgba(68, 56, 40, 0.13);
+  --border-subtle-dark: rgba(255, 255, 255, 0.1);
+  --shadow-ink-light: #c7bfb3;
+  --shadow-ink-dark: #0e0f12;
+  --highlight-top-light: rgba(255, 255, 255, 0.85);
+  --highlight-top-dark: rgba(255, 255, 255, 0.09);
+  --ambient-shadow-light: rgba(72, 59, 39, 0.14);
+  --ambient-shadow-dark: rgba(0, 0, 0, 0.44);
+  --alert-error-bg-light: #ffe7ea;
+  --alert-error-bg-dark: #381820;
+  --alert-error-text-light: #a61b39;
   --alert-error-text-dark: #fda4af;
-  --alert-info-bg-light: #dcfce7;
-  --alert-info-bg-dark: #143322;
-  --alert-info-text-light: #14532d;
-  --alert-info-text-dark: #86efac;
-  --board-surface-light: #f2eee4;
-  --board-surface-dark: #161924;
-  --board-cell-stroke-light: #b5bfce;
-  --board-cell-stroke-dark: #323952;
+  --alert-info-bg-light: #e4f8df;
+  --alert-info-bg-dark: #18301d;
+  --alert-info-text-light: #1f5c1a;
+  --alert-info-text-dark: #a6eb9c;
+  --board-surface-light: #f4efe4;
+  --board-surface-dark: #1c1f27;
+  --board-cell-stroke-light: #b9c1ce;
+  --board-cell-stroke-dark: #343a4d;
   --board-star-neutral-light: #7c8aa0;
   --board-star-neutral-dark: #8c97b5;
   --board-socket-outer-light: #f1f5f9;
-  --board-socket-outer-dark: #202536;
+  --board-socket-outer-dark: #232836;
   --board-socket-inner-light: #ffffff;
-  --board-socket-inner-dark: #161924;
-  --pawn-ring-stroke-light: #111114;
-  --pawn-ring-stroke-dark: #f1f5f9;
-  --scrollbar-track-light: #ede7d9;
-  --scrollbar-track-dark: #12151e;
-  --scrollbar-thumb-light: #6b6b76;
-  --scrollbar-thumb-dark: #586280;
+  --board-socket-inner-dark: #191c24;
+  --pawn-ring-stroke-light: #141318;
+  --pawn-ring-stroke-dark: #f7f4ee;
+  --scrollbar-track-light: #efe9dc;
+  --scrollbar-track-dark: #141518;
+  --scrollbar-thumb-light: #9e9588;
+  --scrollbar-thumb-dark: #585c69;
 
   /* Snakes & Ladders board light / dark tokens */
   --snl-tile-a-light: #fffbeb;
-  --snl-tile-a-dark: #202330;
+  --snl-tile-a-dark: #22242e;
   --snl-tile-b-light: #fef3c7;
-  --snl-tile-b-dark: #262938;
+  --snl-tile-b-dark: #282b37;
   --snl-tile-c-light: #ecfdf5;
-  --snl-tile-c-dark: #1d2828;
+  --snl-tile-c-dark: #1e2926;
   --snl-tile-d-light: #eff6ff;
-  --snl-tile-d-dark: #1d2534;
+  --snl-tile-d-dark: #1f2634;
   --snl-tile-e-light: #fdf2f8;
-  --snl-tile-e-dark: #282130;
+  --snl-tile-e-dark: #29222f;
   --snl-tile-ladder-light: #dcfce7;
-  --snl-tile-ladder-dark: #1a3326;
+  --snl-tile-ladder-dark: #1b3324;
   --snl-tile-snake-light: #fee2e2;
   --snl-tile-snake-dark: #381e22;
-  --snl-grid-stroke-light: rgba(17, 17, 20, 0.15);
-  --snl-grid-stroke-dark: rgba(255, 255, 255, 0.12);
-  --snl-num-color-light: rgba(17, 17, 20, 0.65);
-  --snl-num-color-dark: rgba(241, 245, 249, 0.76);
+  --snl-grid-stroke-light: rgba(20, 19, 24, 0.14);
+  --snl-grid-stroke-dark: rgba(255, 255, 255, 0.11);
+  --snl-num-color-light: rgba(20, 19, 24, 0.65);
+  --snl-num-color-dark: rgba(247, 244, 238, 0.76);
   --snl-snake-text-light: #991b1b;
   --snl-snake-text-dark: #fca5a5;
   --snl-ladder-text-light: #166534;
   --snl-ladder-text-dark: #86efac;
-  --snl-bar-bg-light: rgba(17, 17, 20, 0.14);
-  --snl-bar-bg-dark: rgba(255, 255, 255, 0.16);
+  --snl-bar-bg-light: rgba(20, 19, 24, 0.12);
+  --snl-bar-bg-dark: rgba(255, 255, 255, 0.14);
 
   /* Default (light) fallback tokens for browsers without light-dark() */
   --bg-canvas: var(--bg-canvas-light);
   --bg-dots: var(--bg-dots-light);
   --surface: var(--surface-light);
+  --surface-end: var(--surface-end-light);
   --surface-muted: var(--surface-muted-light);
   --surface-tint: var(--surface-tint-light);
   --surface-active: var(--surface-active-light);
@@ -259,10 +266,12 @@
   --ink: var(--ink-light);
   --ink-soft: var(--ink-soft-light);
   --ink-muted: var(--ink-muted-light);
-  --ink-on-accent: #111114;
+  --ink-on-accent: #141714;
   --border-ink: var(--border-ink-light);
   --border-subtle: var(--border-subtle-light);
   --shadow-ink: var(--shadow-ink-light);
+  --highlight-top: var(--highlight-top-light);
+  --ambient-shadow: var(--ambient-shadow-light);
   --alert-error-bg: var(--alert-error-bg-light);
   --alert-error-text: var(--alert-error-text-light);
   --alert-info-bg: var(--alert-info-bg-light);
@@ -293,6 +302,7 @@
     --bg-canvas: var(--bg-canvas-dark);
     --bg-dots: var(--bg-dots-dark);
     --surface: var(--surface-dark);
+    --surface-end: var(--surface-end-dark);
     --surface-muted: var(--surface-muted-dark);
     --surface-tint: var(--surface-tint-dark);
     --surface-active: var(--surface-active-dark);
@@ -303,6 +313,8 @@
     --border-ink: var(--border-ink-dark);
     --border-subtle: var(--border-subtle-dark);
     --shadow-ink: var(--shadow-ink-dark);
+    --highlight-top: var(--highlight-top-dark);
+    --ambient-shadow: var(--ambient-shadow-dark);
     --alert-error-bg: var(--alert-error-bg-dark);
     --alert-error-text: var(--alert-error-text-dark);
     --alert-info-bg: var(--alert-info-bg-dark);
@@ -334,6 +346,7 @@
     --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
     --bg-dots: light-dark(var(--bg-dots-light), var(--bg-dots-dark));
     --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-end: light-dark(var(--surface-end-light), var(--surface-end-dark));
     --surface-muted: light-dark(var(--surface-muted-light), var(--surface-muted-dark));
     --surface-tint: light-dark(var(--surface-tint-light), var(--surface-tint-dark));
     --surface-active: light-dark(var(--surface-active-light), var(--surface-active-dark));
@@ -344,6 +357,8 @@
     --border-ink: light-dark(var(--border-ink-light), var(--border-ink-dark));
     --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
     --shadow-ink: light-dark(var(--shadow-ink-light), var(--shadow-ink-dark));
+    --highlight-top: light-dark(var(--highlight-top-light), var(--highlight-top-dark));
+    --ambient-shadow: light-dark(var(--ambient-shadow-light), var(--ambient-shadow-dark));
     --alert-error-bg: light-dark(var(--alert-error-bg-light), var(--alert-error-bg-dark));
     --alert-error-text: light-dark(var(--alert-error-text-light), var(--alert-error-text-dark));
     --alert-info-bg: light-dark(var(--alert-info-bg-light), var(--alert-info-bg-dark));
@@ -373,7 +388,7 @@
   /* Default to light theme; mirror <meta name="color-scheme"> overrides for dark / auto */
   color-scheme: light;
   interpolate-size: allow-keywords;
-  accent-color: #22a7f2;
+  accent-color: #7fa914;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 
   &:has(> head > meta[name='color-scheme'][content='dark']) {
@@ -388,22 +403,34 @@
 
   --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-  --lime: #c8ff00;
+
+  /* Signature Dicey playful palette (matching HomeScreen) */
+  --lime: #c6f607;
+  --lime-face: linear-gradient(145deg, #e7ff49, #c6f607 68%, #bbf400);
+  --lime-rim: #9fc128;
+  --lime-edge: #89b719;
+  --lime-highlight: #f5ff93;
+  --forest-face: linear-gradient(145deg, #366718, #214808);
+  --forest-rim: #a8d52b;
+  --forest-edge: #93b922;
+  --surface-face: linear-gradient(155deg, var(--surface), var(--surface-end));
+  --peach-face: linear-gradient(130deg, #fff0db, #ffe0bc);
+  --peach-rim: #dfa979;
+  --peach-edge: #d49b6c;
+
   --coral: #ff5c6c;
   --cobalt: #22a7f2;
-  --sun: #ffc933;
   --mint: #2ec971;
   --danger: #e11d48;
-  --tile-peach: #ffdcaf;
-  --tile-sky: #d6e7ff;
-  --game-active-bg: #26351e;
-  --game-active-sub: #d8edbe;
-  --shadow-sm: 1.5px 1.5px 0 var(--shadow-ink);
-  --shadow-md: 2.5px 2.5px 0 var(--shadow-ink);
-  --shadow-lg: 3.5px 3.5px 0 var(--shadow-ink);
-  --shadow-ledge-sm: 0 2.5px 0 var(--shadow-ink);
-  --shadow-ledge-md: 0 4px 0 var(--shadow-ink);
-  --shadow-ledge-lg: 0 5px 0 var(--shadow-ink);
+
+  /* Soft-bevel tactile elevation system */
+  --shadow-sm: inset 0 1.5px 0 var(--highlight-top), 0 2.5px 0 var(--shadow-ink), 0 5px 10px var(--ambient-shadow);
+  --shadow-md: inset 0 2px 0 var(--highlight-top), 0 3.5px 0 var(--shadow-ink), 0 8px 18px var(--ambient-shadow);
+  --shadow-lg: inset 0 2px 0 var(--highlight-top), 0 5px 0 var(--shadow-ink), 0 14px 32px var(--ambient-shadow);
+  --shadow-soft: 0 2px 10px var(--ambient-shadow);
+  --shadow-lime: inset 0 2px 0 var(--lime-highlight), 0 3.5px 0 var(--lime-edge), 0 8px 16px var(--ambient-shadow);
+  --shadow-lime-sm: inset 0 1.5px 0 var(--lime-highlight), 0 2.5px 0 var(--lime-edge), 0 5px 10px var(--ambient-shadow);
+
   --target-size: 38px;
   --board-size: min(
     calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
@@ -442,8 +469,8 @@ body,
 body {
   font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(var(--bg-dots) 1.35px, transparent 1.35px);
-  background-size: 18px 18px;
+  background-image: radial-gradient(var(--bg-dots) 0.95px, transparent 1.2px);
+  background-size: 15px 15px;
   color: var(--ink);
   line-height: 1.4;
   overflow-wrap: break-word;
@@ -535,11 +562,6 @@ input:focus-visible,
   max-inline-size: 920px;
 }
 
-.home-account-slot {
-  min-inline-size: 0;
-  flex: 1 1 auto;
-}
-
 @media (max-width: 400px) {
   .compact-topbar,
   .home-header {
@@ -566,17 +588,15 @@ input:focus-visible,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-display);
   font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  color: var(--ink-on-accent);
-  background: var(--sun);
-  border: 1.5px solid var(--border-ink);
-  box-shadow: var(--shadow-sm);
-  padding: 0.25rem 0.68rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  background: var(--surface-muted);
+  border: 1px solid var(--border-subtle);
+  padding: 0.28rem 0.78rem;
   border-radius: 999px;
-  text-transform: uppercase;
 }
 
 .top-pill-btn {
@@ -585,43 +605,46 @@ input:focus-visible,
   align-items: center;
   gap: 0.4rem;
   min-block-size: var(--target-size);
-  padding: 0.35rem 0.85rem;
+  padding: 0.35rem 0.88rem;
   border-radius: 999px;
-  border: 1.5px solid var(--border-ink);
-  background: var(--surface);
+  border: 1px solid var(--border-ink);
+  background: var(--surface-face);
   color: var(--ink);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.01em;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   transition:
     transform 0.14s var(--ease-press),
     box-shadow 0.14s var(--ease-press),
+    filter 0.15s ease,
     background-color 0.16s ease,
     color 0.16s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .top-pill-btn:hover:not(:disabled) {
-    background: var(--surface-tint);
+    filter: brightness(1.03);
   }
 
   .top-pill-btn.room-pill-code:hover:not(:disabled) {
-    background: #d4ff33;
+    filter: brightness(1.04);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .top-pill-btn:active:not(:disabled) {
-    transform: translate(1.2px, 1.2px);
-    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+    transform: translateY(1.5px);
+    box-shadow: inset 0 1.5px 0 var(--highlight-top), 0 1px 0 var(--shadow-ink);
   }
 }
 
 .top-pill-muted {
   background: var(--surface-muted);
   color: var(--ink-soft);
+  box-shadow: none;
+  border-color: var(--border-subtle);
 }
 
 .room-pill-code {
@@ -631,10 +654,12 @@ input:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: 'JetBrains Mono', monospace;
-  letter-spacing: 0.07em;
-  background: var(--lime);
+  letter-spacing: 0.05em;
+  background: var(--lime-face);
+  border-color: var(--lime-rim);
   color: var(--ink-on-accent);
   font-weight: 800;
+  box-shadow: var(--shadow-lime-sm);
 }
 
 .icon-pill-btn {
@@ -644,28 +669,28 @@ input:focus-visible,
   min-inline-size: var(--target-size);
   min-block-size: var(--target-size);
   border-radius: 999px;
-  border: 1.5px solid var(--border-ink);
-  background: var(--surface);
+  border: 1px solid var(--border-ink);
+  background: var(--surface-face);
   color: var(--ink);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   transition:
     transform 0.14s var(--ease-press),
     box-shadow 0.14s var(--ease-press),
+    filter 0.15s ease,
     background-color 0.16s ease,
     color 0.16s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .icon-pill-btn:hover:not(:disabled) {
-    background: var(--lime);
-    color: var(--ink-on-accent);
+    filter: brightness(1.04);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .icon-pill-btn:active:not(:disabled) {
-    transform: translate(1.5px, 1.5px);
-    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+    transform: translateY(1.5px);
+    box-shadow: inset 0 1.5px 0 var(--highlight-top), 0 1px 0 var(--shadow-ink);
   }
 }
