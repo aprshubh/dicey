@@ -2,7 +2,7 @@ import { isSeoRoutePath, normalizePathname, type SeoRoutePath } from '../seo/pag
 import type { GameType, OfflineMode, PlayerColor, SnlEntryRule, TokensToWin } from '../types.js';
 
 export type AuthRouteMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
-export type ProfileSection = 'overview' | 'edit-name' | 'change-password';
+export type ProfileSection = 'overview' | 'edit-name' | 'change-password' | 'delete-account';
 export type OnlineLobbyTab = 'create' | 'join';
 export type MatchFormat = 'solo' | '2v2';
 
@@ -234,6 +234,9 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
   if (normalized === '/profile/change-password') {
     return { kind: 'profile', section: 'change-password' };
   }
+  if (normalized === '/profile/delete-account') {
+    return { kind: 'profile', section: 'delete-account' };
+  }
 
   // Fallback for unknown paths
   return { kind: 'home' };
@@ -257,7 +260,8 @@ export function isKnownRoute(pathname: string): boolean {
     normalized === '/reset-password' ||
     normalized === '/profile' ||
     normalized === '/profile/edit-name' ||
-    normalized === '/profile/change-password'
+    normalized === '/profile/change-password' ||
+    normalized === '/profile/delete-account'
   ) {
     return true;
   }
@@ -352,6 +356,7 @@ export function buildRouteUrl(route: AppRoute): string {
     case 'profile':
       if (route.section === 'edit-name') return '/profile/edit-name';
       if (route.section === 'change-password') return '/profile/change-password';
+      if (route.section === 'delete-account') return '/profile/delete-account';
       return '/profile';
   }
 }
@@ -388,6 +393,7 @@ export function getRouteTitle(route: AppRoute): string | null {
     case 'profile': {
       if (route.section === 'edit-name') return 'Edit Name — Profile | Dicey';
       if (route.section === 'change-password') return 'Change Password — Profile | Dicey';
+      if (route.section === 'delete-account') return 'Delete Account — Profile | Dicey';
       return 'Profile | Dicey';
     }
   }

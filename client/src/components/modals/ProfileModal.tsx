@@ -13,6 +13,7 @@ interface ProfileModalProps {
   onClose: () => void;
   onUserUpdated: (user: IUser) => void;
   onLogout: () => void;
+  onAccountDeleted: () => void;
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -23,6 +24,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onClose,
   onUserUpdated,
   onLogout,
+  onAccountDeleted,
 }) => {
   const [stats, setStats] = useState<UserMatchStats | null>(null);
   const [editingName, setEditingName] = useState(section === 'edit-name');
@@ -32,6 +34,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [showPasswordForm, setShowPasswordForm] = useState(section === 'change-password');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showDeleteForm, setShowDeleteForm] = useState(section === 'delete-account');
+  const [deleteOtpSent, setDeleteOtpSent] = useState(false);
+  const [deleteOtp, setDeleteOtp] = useState('');
+  const [deleteRemainingToday, setDeleteRemainingToday] = useState<number | null>(null);
+  const [deleteDailyLimit, setDeleteDailyLimit] = useState<number>(3);
+  const [deleteCooldownLeft, setDeleteCooldownLeft] = useState(0);
+  const [deleteDevToken, setDeleteDevToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -43,6 +52,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const updateSection = (next: ProfileSection) => {
     setEditingName(next === 'edit-name');
     setShowPasswordForm(next === 'change-password');
+    setShowDeleteForm(next === 'delete-account');
+    setError('');
+    setInfo('');
+    if (next !== 'delete-account') {
+      setDeleteOtp('');
+      setDeleteDevToken('');
+    }
     onSectionChange?.(next);
   };
 
@@ -50,8 +66,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (open) {
       setEditingName(section === 'edit-name');
       setShowPasswordForm(section === 'change-password');
+      setShowDeleteForm(section === 'delete-account');
     }
   }, [open, section]);
+
+  useEffect(() => {
+    if (deleteCooldownLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      setDeleteCooldownLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deleteCooldownLeft]);
 
   useEffect(() => {
     if (open && userId) {
@@ -59,6 +84,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         initializedForUserIdRef.current = userId;
         setCurrentPassword('');
         setNewPassword('');
+        setDeleteOtpSent(false);
+        setDeleteOtp('');
+        setDeleteRemainingToday(null);
+        setDeleteCooldownLeft(0);
+        setDeleteDevToken('');
         setError('');
         setInfo('');
 
@@ -151,6 +181,48 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setInfo('Password changed successfully.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestDeleteOtp = async () => {
+    setBusy(true);
+    setError('');
+    setInfo('');
+    try {
+      const res = await authApi.requestDeleteAccountOtp();
+      setDeleteOtpSent(true);
+      setDeleteRemainingToday(res.data.remainingToday);
+      setDeleteDailyLimit(res.data.dailyLimit);
+      setDeleteCooldownLeft(res.data.cooldownSeconds || 60);
+      setDeleteDevToken(res.data.deleteToken ?? '');
+      setInfo(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send deletion code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanOtp = deleteOtp.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setInfo('');
+    try {
+      await authApi.confirmDeleteAccount(cleanOtp);
+      setDeleteOtp('');
+      setDeleteOtpSent(false);
+      setDeleteDevToken('');
+      onAccountDeleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete account.');
     } finally {
       setBusy(false);
     }
@@ -348,6 +420,112 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           onClick={() => updateSection('change-password')}
         >
           <span>Change Password</span>
+          <span aria-hidden="true">›</span>
+        </button>
+      )}
+
+      {showDeleteForm ? (
+        <div className="delete-account-panel">
+          <p className="delete-account-warning">
+            Deleting your account is <strong>permanent</strong> and cannot be undone. Your profile,
+            friends list, and active sessions will be removed.
+          </p>
+
+          {!deleteOtpSent ? (
+            <>
+              <p className="delete-otp-meta">
+                We will send a 6-digit confirmation OTP to <strong>{user.email}</strong> (limit:{' '}
+                {deleteDailyLimit} requests per 24 hours).
+              </p>
+              <div className="profile-inline-actions">
+                <button
+                  type="button"
+                  className="btn-danger-solid"
+                  disabled={busy}
+                  onClick={() => void handleRequestDeleteOtp()}
+                >
+                  {busy ? 'Sending…' : 'Send Delete OTP'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline btn-compact-outline"
+                  disabled={busy}
+                  onClick={() => updateSection('overview')}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : (
+            <form className="auth-form" onSubmit={(e) => void handleConfirmDeleteAccount(e)}>
+              <div className="field-block">
+                <label htmlFor="delete-account-otp">6-Digit Delete OTP</label>
+                <input
+                  id="delete-account-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  className="field-input field-compact"
+                  required
+                  maxLength={6}
+                  pattern="\d{6}"
+                  placeholder="Enter 6-digit code"
+                  value={deleteOtp}
+                  onChange={(e) => setDeleteOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  autoFocus
+                />
+                <span className="delete-otp-meta">
+                  Sent to {user.email}. Expires in 10 minutes.
+                  {deleteRemainingToday !== null &&
+                    ` (${deleteRemainingToday} of ${deleteDailyLimit} daily OTPs left)`}
+                </span>
+                {deleteDevToken && (
+                  <span className="delete-otp-meta">
+                    Dev OTP: <strong>{deleteDevToken}</strong>
+                  </span>
+                )}
+              </div>
+
+              <div className="profile-inline-actions">
+                <button
+                  type="submit"
+                  className="btn-danger-solid"
+                  disabled={busy || deleteOtp.length !== 6}
+                >
+                  {busy ? 'Deleting…' : 'Delete Forever'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline btn-compact-outline"
+                  disabled={busy}
+                  onClick={() => updateSection('overview')}
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="btn-outline btn-compact-outline btn-full"
+                disabled={busy || deleteCooldownLeft > 0 || deleteRemainingToday === 0}
+                onClick={() => void handleRequestDeleteOtp()}
+              >
+                {deleteRemainingToday === 0
+                  ? 'Daily OTP limit reached'
+                  : deleteCooldownLeft > 0
+                    ? `Resend OTP in ${deleteCooldownLeft}s`
+                    : 'Resend Delete OTP'}
+              </button>
+            </form>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="profile-action-row profile-action-row-danger"
+          onClick={() => updateSection('delete-account')}
+        >
+          <span>Delete Account</span>
           <span aria-hidden="true">›</span>
         </button>
       )}

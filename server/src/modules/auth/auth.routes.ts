@@ -15,6 +15,7 @@ import {
     verifyEmailSchema,
     resendVerificationSchema,
     checkUsernameSchema,
+    confirmDeleteAccountSchema,
 } from './auth.validator.js';
 
 const router = Router();
@@ -169,6 +170,31 @@ router.post(
     rateLimiter({ prefix: 'ratelimit:logout-all', maxRequests: 10, windowSeconds: 900 }),
     authenticate,
     authController.logoutAll
+);
+
+router.post(
+    '/delete-account/request-otp',
+    authenticate,
+    rateLimiter({
+        prefix: 'ratelimit:delete-account:request',
+        maxRequests: 10,
+        windowSeconds: 900,
+        keyGenerator: userKey('ratelimit:delete-account:request'),
+    }),
+    authController.requestDeleteAccountOtp
+);
+
+router.post(
+    '/delete-account/confirm',
+    authenticate,
+    rateLimiter({
+        prefix: 'ratelimit:delete-account:confirm',
+        maxRequests: 10,
+        windowSeconds: 900,
+        keyGenerator: userKey('ratelimit:delete-account:confirm'),
+    }),
+    validate(confirmDeleteAccountSchema),
+    authController.confirmDeleteAccount
 );
 
 export default router;

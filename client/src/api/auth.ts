@@ -32,6 +32,18 @@ export interface UsernameCheckResponseData {
   available: boolean;
 }
 
+export interface RequestDeleteAccountOtpResponse {
+  success: boolean;
+  message: string;
+  data: {
+    remainingToday: number;
+    dailyLimit: number;
+    expiresInSeconds: number;
+    cooldownSeconds: number;
+    deleteToken?: string;
+  };
+}
+
 export const authApi = {
   async register(name: string, email: string, password: string, username?: string): Promise<RegisterResponseData> {
     const res = await request<{ success: boolean; message?: string; data: RegisterResponseData }>('/auth/register', {
@@ -116,6 +128,19 @@ export const authApi = {
     return request<{ success: boolean; message: string }>('/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
+  async requestDeleteAccountOtp(): Promise<RequestDeleteAccountOtpResponse> {
+    return request<RequestDeleteAccountOtpResponse>('/auth/delete-account/request-otp', {
+      method: 'POST',
+    });
+  },
+
+  async confirmDeleteAccount(otp: string) {
+    return request<{ success: boolean; message: string }>('/auth/delete-account/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ otp }),
     });
   },
 };

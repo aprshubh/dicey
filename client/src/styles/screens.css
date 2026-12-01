@@ -4,7 +4,9 @@
    ========================================= */
 .home-shell {
   align-items: center;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   block-size: 100dvh;
 }
 
@@ -15,10 +17,9 @@
 }
 
 .home-fold {
-  flex: 1;
-  min-block-size: 0;
+  flex: 1 0 auto;
+  min-block-size: 100%;
   inline-size: 100%;
-  block-size: 100%;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -91,6 +92,7 @@
   border-radius: 0.75rem;
   background: var(--surface-tint);
   padding: 0.65rem 0.85rem;
+  overflow: hidden;
 }
 
 .seo-faq-item summary {
@@ -98,6 +100,54 @@
   font-weight: 700;
   color: var(--ink);
   cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.seo-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.seo-faq-item summary::after {
+  content: '+';
+  flex: none;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--ink-muted);
+  transition: transform 0.2s var(--ease-out), color 0.16s ease;
+}
+
+.seo-faq-item[open] summary::after {
+  color: var(--ink);
+  @media (prefers-reduced-motion: no-preference) {
+    transform: rotate(45deg);
+  }
+}
+
+.seo-faq-item::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition-property: block-size, opacity, content-visibility;
+  transition-duration: 0.24s;
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.seo-faq-item[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seo-faq-item::details-content {
+    transition: none;
+  }
 }
 
 .seo-faq-item p {
@@ -378,14 +428,21 @@ a.top-pill-btn {
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .bento-hero:hover:not(:disabled) {
+    transform: translateY(-1.5px);
+    box-shadow: var(--shadow-lg);
+  }
+
   .bento-hero:hover:not(:disabled) .mode-arrow {
     transform: translate(2.5px, -2.5px);
   }
 }
 
-.bento-hero:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--shadow-ink);
+@media (prefers-reduced-motion: no-preference) {
+  .bento-hero:active:not(:disabled) {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--shadow-ink);
+  }
 }
 
 .bento-hero-top {
@@ -461,9 +518,18 @@ a.top-pill-btn {
   transition: transform 0.12s var(--ease-press), box-shadow 0.12s ease;
 }
 
-.bento-tile:active {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--shadow-ink);
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .bento-tile:hover {
+    transform: translateY(-1.5px);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bento-tile:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--shadow-ink);
+  }
 }
 
 .mode-computer {
@@ -565,11 +631,14 @@ a.top-pill-btn {
   border: 1.5px solid var(--border-ink);
 }
 
-/* Native <dialog> Rules & Info modal */
+/* Native <dialog> Rules & Info modal with smooth top-layer enter/exit */
 .rules-dialog {
   margin: auto;
   inline-size: min(92vw, 460px);
-  max-block-size: min(86dvh, 620px);
+  max-block-size: min(
+    calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+    620px
+  );
   border: 1.5px solid var(--border-ink);
   border-radius: 1.25rem;
   background: var(--bg-canvas);
@@ -579,6 +648,15 @@ a.top-pill-btn {
   overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: var(--ease-in-out-smooth);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(12px) scale(0.965);
+  }
 }
 
 .rules-dialog[open] {
@@ -592,11 +670,54 @@ a.top-pill-btn {
 }
 
 .rules-dialog::backdrop {
-  background: rgba(17, 17, 20, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: rgba(17, 17, 20, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: var(--ease-in-out-smooth);
+  transition-behavior: allow-discrete;
+}
+
+:is(.rules-dialog[open]):where(:not([data-closing])) {
+  opacity: 1;
+  transition-duration: 0.24s;
+  transition-timing-function: var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+
+    @starting-style {
+      transform: translateY(14px) scale(0.965);
+    }
+  }
+
+  &::backdrop {
+    background-color: rgba(17, 17, 20, 0.56);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    transition-duration: 0.22s;
+    transition-timing-function: var(--ease-out);
+
+    @starting-style {
+      background-color: rgba(17, 17, 20, 0);
+      backdrop-filter: blur(0px);
+      -webkit-backdrop-filter: blur(0px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rules-dialog,
+  .rules-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
 }
 
 .rules-dialog-title {
@@ -638,15 +759,20 @@ a.top-pill-btn {
 .online-center {
   flex: 1;
   min-block-size: 0;
+  inline-size: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 0.75rem;
+  padding-block: 0.5rem 0.75rem;
 }
 
 .glass-card {
-  inline-size: min(100%, 400px);
+  inline-size: min(100%, 408px);
+  margin-block: auto;
   padding: 1.25rem;
   border-radius: 1.25rem;
   background: var(--surface);
@@ -1332,7 +1458,7 @@ button.voice-btn:disabled {
   gap: 0.6rem;
 }
 
-/* Compact adjustments for short mobile viewports */
+/* Compact adjustments for short & narrow mobile viewports */
 @media (max-height: 670px) {
   :root {
     --board-size: min(calc(100vw - 16px), calc(100dvh - 188px), 480px);
@@ -1348,8 +1474,40 @@ button.voice-btn:disabled {
     block-size: 44px;
   }
   .bento-tile {
-    min-block-size: 120px;
+    min-block-size: 118px;
     padding: 0.85rem;
+  }
+  .bento-hero {
+    padding: 1rem 1.1rem;
+    gap: 0.85rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .brand-emblem {
+    inline-size: 52px;
+    block-size: 52px;
+    border-radius: 14px;
+  }
+  .bento-row {
+    gap: 0.65rem;
+  }
+  .bento-tile {
+    min-block-size: 126px;
+    padding: 0.85rem;
+  }
+  .lobby-share-row {
+    grid-template-columns: 1fr;
+  }
+  .trays-row {
+    gap: 0.35rem;
+  }
+  .player-tray {
+    gap: 0.4rem;
+    padding: 0.3rem 0.42rem;
+  }
+  .glass-card {
+    padding: 1rem;
   }
 }
 

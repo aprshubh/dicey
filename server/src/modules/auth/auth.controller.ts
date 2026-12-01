@@ -373,6 +373,51 @@ export class AuthController {
             next(error);
         }
     };
+
+    public requestDeleteAccountOtp = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const userId = req.user!.userId;
+            const result = await authService.requestDeleteAccountOtp(userId);
+
+            res.status(200).json({
+                success: true,
+                message: result.message,
+                data: {
+                    remainingToday: result.remainingToday,
+                    dailyLimit: result.dailyLimit,
+                    expiresInSeconds: result.expiresInSeconds,
+                    cooldownSeconds: result.cooldownSeconds,
+                    ...(!config.isProduction && result.deleteToken ? { deleteToken: result.deleteToken } : {}),
+                },
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    public confirmDeleteAccount = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const userId = req.user!.userId;
+
+            let accessToken: string | undefined;
+            const authHeader = req.headers.authorization;
+            if (authHeader && authHeader.startsWith('Bearer ')) {
+                accessToken = authHeader.split(' ')[1];
+            } else if (req.cookies?.accessToken) {
+                accessToken = req.cookies.accessToken;
+            }
+
+            const result = await authService.confirmDeleteAccount(userId, req.body.otp, accessToken);
+            clearAuthCookies(res);
+
+            res.status(200).json({
+                success: true,
+                message: result.message,
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
 }
 
 export const authController = new AuthController();

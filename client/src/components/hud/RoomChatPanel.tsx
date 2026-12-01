@@ -4,6 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { backdropVariants, chatDrawerVariants } from '../../animations/index.js';
 import { soundFx } from '../../audio/index.js';
 import { COLOR_PALETTE } from '../../constants/colors.js';
+import { acquireOverlayInert } from '../../utils/overlayInert.js';
 import type { ChatMessage } from '../../types.js';
 
 const QUICK_MESSAGES = [
@@ -43,8 +44,11 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   onSend,
 }) => {
   const [draft, setDraft] = useState('');
+  const panelRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const pressedBackdropRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const wasOpenRef = useRef(false);
 
@@ -77,12 +81,33 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   }, [open, lastMessageId]);
 
   useEffect(() => {
-    if (!open || disabled) return;
+    if (!open) return;
+
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const releaseInert = acquireOverlayInert();
+
     const raf = window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
+      if (!disabled && inputRef.current) {
+        inputRef.current.focus({ preventScroll: true });
+      } else if (panelRef.current && !panelRef.current.contains(document.activeElement)) {
+        panelRef.current.focus({ preventScroll: true });
+      }
     });
-    return () => window.cancelAnimationFrame(raf);
-  }, [open, disabled]);
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', handleKeyDown);
+      releaseInert();
+      previousFocusRef.current?.focus?.();
+    };
+  }, [open, disabled, onClose]);
 
   useEffect(() => {
     setDraft('');
@@ -93,17 +118,6 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
       setDraft('');
     }
   }, [disabled, open, messages.length]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -134,20 +148,31 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
             animate="visible"
             exit="exit"
             onPointerDown={(event) => {
-              if (event.target === event.currentTarget) onClose();
+              pressedBackdropRef.current = event.target === event.currentTarget;
+            }}
+            onPointerUp={(event) => {
+              if (pressedBackdropRef.current && event.target === event.currentTarget) {
+                onClose();
+              }
+              pressedBackdropRef.current = false;
             }}
             role="presentation"
           >
             <motion.section
+              ref={panelRef}
               className="chat-drawer-panel"
               role="dialog"
               aria-modal="true"
               aria-label="Room chat"
+              tabIndex={-1}
               variants={chatDrawerVariants}
               initial="hidden"
               animate="visible"
               exit="exit"
-              onPointerDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => {
+                pressedBackdropRef.current = false;
+                event.stopPropagation();
+              }}
             >
               <header className="chat-drawer-header">
                 <div className="chat-drawer-heading">

@@ -9,6 +9,8 @@ const REFRESH_GRACE_PREFIX = 'auth:refresh_grace:';
 const USER_TOKENS_PREFIX = 'auth:user_tokens:';
 const RESET_TOKEN_PREFIX = 'auth:reset:';
 const EMAIL_VERIFICATION_PREFIX = 'auth:verify-email:';
+const DELETE_ACCOUNT_PREFIX = 'auth:delete-account:';
+const DELETE_ACCOUNT_DAILY_PREFIX = 'auth:delete-account:daily:';
 const OTP_ATTEMPTS_PREFIX = 'auth:otp:attempts:';
 const EMAIL_COOLDOWN_PREFIX = 'auth:email_cooldown:';
 const BLACKLIST_PREFIX = 'auth:blacklist:';
@@ -17,11 +19,14 @@ const USER_STATUS_PREFIX = 'auth:user_status:';
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_LOCKOUT_SECONDS = 900;
 const EMAIL_SEND_COOLDOWN_SECONDS = 60;
+export const DELETE_ACCOUNT_OTP_DAILY_LIMIT = 3;
+export const DELETE_ACCOUNT_OTP_DAILY_WINDOW_SECONDS = 24 * 60 * 60;
+export const DELETE_ACCOUNT_OTP_TTL_SECONDS = 10 * 60;
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = config.accessTokenExpirySeconds || 15 * 60;
 const DEFAULT_REFRESH_GRACE_SECONDS = 5;
 const DEFAULT_USER_STATUS_CACHE_TTL_SECONDS = 30;
 
-export type OtpPurpose = 'verification' | 'password-reset';
+export type OtpPurpose = 'verification' | 'password-reset' | 'delete-account';
 
 export interface IUserAuthStatus {
     isActive: boolean;
@@ -58,6 +63,36 @@ if count >= tonumber(ARGV[2]) and KEYS[2] and KEYS[2] ~= '' then
     redis.call('DEL', KEYS[2])
 end
 return { count, ttl }
+`;
+
+const CONSUME_DAILY_OTP_QUOTA_SCRIPT = `
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+local limit = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+if current >= limit then
+    local ttl = redis.call('TTL', KEYS[1])
+    if ttl < 0 then
+        redis.call('EXPIRE', KEYS[1], window)
+        ttl = window
+    end
+    return { 0, current, ttl }
+end
+local nextCount = redis.call('INCR', KEYS[1])
+local ttl = redis.call('TTL', KEYS[1])
+if nextCount == 1 or ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], window)
+    ttl = window
+end
+return { 1, nextCount, ttl }
+`;
+
+const ROLLBACK_DAILY_OTP_QUOTA_SCRIPT = `
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+if current <= 1 then
+    redis.call('DEL', KEYS[1])
+    return 0
+end
+return redis.call('DECR', KEYS[1])
 `;
 
 const STORE_REFRESH_SESSION_SCRIPT = `
@@ -244,8 +279,23 @@ export const revokeAllUserSessions = async (userId: string): Promise<void> => {
     await deleteKeysByPattern(`${REFRESH_GRACE_PREFIX}${userId}:*`);
 };
 
-const otpKeyFor = (purpose: OtpPurpose, userId: string): string =>
-    `${purpose === 'verification' ? EMAIL_VERIFICATION_PREFIX : RESET_TOKEN_PREFIX}${userId}`;
+const otpKeyFor = (purpose: OtpPurpose, userId: string): string => {
+    if (purpose === 'verification') return `${EMAIL_VERIFICATION_PREFIX}${userId}`;
+    if (purpose === 'password-reset') return `${RESET_TOKEN_PREFIX}${userId}`;
+    return `${DELETE_ACCOUNT_PREFIX}${userId}`;
+};
+
+const formatRetryDuration = (seconds: number): string => {
+    if (seconds >= 3600) {
+        const hours = Math.ceil(seconds / 3600);
+        return `${hours} hour${hours === 1 ? '' : 's'}`;
+    }
+    if (seconds >= 60) {
+        const minutes = Math.ceil(seconds / 60);
+        return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+    }
+    return `${seconds} second${seconds === 1 ? '' : 's'}`;
+};
 
 export const assertOtpNotLocked = async (
     purpose: OtpPurpose,
@@ -307,8 +357,14 @@ export const assertEmailSendNotOnCooldown = async (
     if (acquired !== 'OK') {
         const ttl = await redisClient.ttl(cooldownKey);
         const retryAfter = ttl > 0 ? ttl : cooldownSeconds;
+        const purposeLabel =
+            purpose === 'verification'
+                ? 'verification'
+                : purpose === 'password-reset'
+                  ? 'password reset'
+                  : 'account deletion';
         throw new TooManyRequestsError(
-            `Please wait ${retryAfter} seconds before requesting another ${purpose === 'verification' ? 'verification' : 'password reset'} code.`,
+            `Please wait ${retryAfter} seconds before requesting another ${purposeLabel} code.`,
             retryAfter,
         );
     }
@@ -377,6 +433,96 @@ export const verifyAndConsumePasswordResetToken = async (
     }
 };
 
+export const assertDeleteAccountOtpDailyLimitNotReached = async (
+    userId: string,
+    dailyLimit = DELETE_ACCOUNT_OTP_DAILY_LIMIT,
+    windowSeconds = DELETE_ACCOUNT_OTP_DAILY_WINDOW_SECONDS,
+): Promise<void> => {
+    assertRedisReady();
+    const key = `${DELETE_ACCOUNT_DAILY_PREFIX}${userId}`;
+    const raw = await redisClient.get(key);
+    const count = raw ? Number(raw) : 0;
+    if (count >= dailyLimit) {
+        const ttl = await redisClient.ttl(key);
+        const retryAfter = ttl > 0 ? ttl : windowSeconds;
+        throw new TooManyRequestsError(
+            `You have reached the daily limit of ${dailyLimit} account deletion OTP requests. Please try again in ${formatRetryDuration(retryAfter)}.`,
+            retryAfter,
+        );
+    }
+};
+
+export const consumeDeleteAccountOtpDailyQuota = async (
+    userId: string,
+    dailyLimit = DELETE_ACCOUNT_OTP_DAILY_LIMIT,
+    windowSeconds = DELETE_ACCOUNT_OTP_DAILY_WINDOW_SECONDS,
+): Promise<{ usedToday: number; remainingToday: number; dailyLimit: number; resetAfterSeconds: number }> => {
+    assertRedisReady();
+    const key = `${DELETE_ACCOUNT_DAILY_PREFIX}${userId}`;
+    const result = (await redisClient.eval(CONSUME_DAILY_OTP_QUOTA_SCRIPT, {
+        keys: [key],
+        arguments: [String(dailyLimit), String(windowSeconds)],
+    })) as [number | string, number | string, number | string];
+
+    const allowed = Number(result[0]) === 1;
+    const count = Number(result[1]);
+    const ttl = Number(result[2]);
+    const retryAfter = ttl > 0 ? ttl : windowSeconds;
+
+    if (!allowed) {
+        throw new TooManyRequestsError(
+            `You have reached the daily limit of ${dailyLimit} account deletion OTP requests. Please try again in ${formatRetryDuration(retryAfter)}.`,
+            retryAfter,
+        );
+    }
+
+    return {
+        usedToday: count,
+        remainingToday: Math.max(0, dailyLimit - count),
+        dailyLimit,
+        resetAfterSeconds: retryAfter,
+    };
+};
+
+export const rollbackDeleteAccountOtpDailyQuota = async (userId: string): Promise<void> => {
+    if (!redisClient.isReady) return;
+    const key = `${DELETE_ACCOUNT_DAILY_PREFIX}${userId}`;
+    await redisClient.eval(ROLLBACK_DAILY_OTP_QUOTA_SCRIPT, {
+        keys: [key],
+        arguments: [],
+    });
+};
+
+export const createDeleteAccountToken = async (
+    userId: string,
+    expirySeconds = DELETE_ACCOUNT_OTP_TTL_SECONDS,
+): Promise<string> => {
+    assertRedisReady();
+    const otp = String(randomInt(100000, 1000000));
+    const otpHash = hashOtp('delete-account', userId, otp);
+    await redisClient.set(otpKeyFor('delete-account', userId), otpHash, { EX: expirySeconds });
+    return otp;
+};
+
+export const verifyAndConsumeDeleteAccountToken = async (
+    userId: string,
+    rawToken: string,
+): Promise<void> => {
+    assertRedisReady();
+    const key = otpKeyFor('delete-account', userId);
+    const candidateHash = hashOtp('delete-account', userId, rawToken.trim());
+    const consumed = await redisClient.eval(CONSUME_OTP_SCRIPT, {
+        keys: [key],
+        arguments: [candidateHash],
+    });
+    if (Number(consumed) !== 1) {
+        throw new UnauthorizedError(
+            'Account deletion OTP is invalid or has expired',
+            'DELETE_ACCOUNT_OTP_INVALID',
+        );
+    }
+};
+
 export const blacklistAccessToken = async (
     token: string,
     expSeconds?: number,
@@ -407,10 +553,14 @@ export const cleanupUserAuthRedisKeys = async (userId: string, email: string): P
     const directKeys = [
         otpKeyFor('verification', userId),
         otpKeyFor('password-reset', userId),
+        otpKeyFor('delete-account', userId),
+        `${DELETE_ACCOUNT_DAILY_PREFIX}${userId}`,
         `${OTP_ATTEMPTS_PREFIX}verification:${emailHash}`,
         `${OTP_ATTEMPTS_PREFIX}password-reset:${emailHash}`,
+        `${OTP_ATTEMPTS_PREFIX}delete-account:${emailHash}`,
         `${EMAIL_COOLDOWN_PREFIX}verification:${emailHash}`,
         `${EMAIL_COOLDOWN_PREFIX}password-reset:${emailHash}`,
+        `${EMAIL_COOLDOWN_PREFIX}delete-account:${emailHash}`,
         `${USER_STATUS_PREFIX}${userId}`,
     ];
     if (directKeys.length > 0) {

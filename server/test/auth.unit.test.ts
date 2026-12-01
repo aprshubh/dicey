@@ -10,25 +10,36 @@ import {
     UnauthorizedError,
 } from '../src/shared/errors/index.js';
 import {
+    assertDeleteAccountOtpDailyLimitNotReached,
     assertEmailSendNotOnCooldown,
     assertOtpNotLocked,
     blacklistAccessToken,
     cleanupUserAuthRedisKeys,
     clearEmailSendCooldown,
+    consumeDeleteAccountOtpDailyQuota,
+    createDeleteAccountToken,
     createEmailVerificationToken,
     createPasswordResetToken,
+    DELETE_ACCOUNT_OTP_DAILY_LIMIT,
     getCachedUserAuthStatus,
     isAccessTokenBlacklisted,
     recordOtpFailure,
     revokeAllUserSessions,
     revokeRefreshToken,
+    rollbackDeleteAccountOtpDailyQuota,
     setCachedUserAuthStatus,
     storeRefreshToken,
     validateAndRotateRefreshToken,
+    verifyAndConsumeDeleteAccountToken,
     verifyAndConsumeEmailToken,
 } from '../src/modules/auth/utils/redis-token.util.js';
 import { generateRefreshToken } from '../src/modules/auth/utils/token.util.js';
-import { registerSchema, updateProfileSchema, checkUsernameSchema } from '../src/modules/auth/auth.validator.js';
+import {
+    registerSchema,
+    updateProfileSchema,
+    checkUsernameSchema,
+    confirmDeleteAccountSchema,
+} from '../src/modules/auth/auth.validator.js';
 
 // In-memory Redis mock supporting GET, SET, DEL, EXISTS, INCR, EXPIRE, TTL, KEYS, SADD, SREM, SMEMBERS, and Lua scripts
 class InMemoryRedis {
@@ -194,6 +205,41 @@ class InMemoryRedis {
             if (!stored || stored !== ARGV[0]) return 0;
             this.del(KEYS[0]);
             return 1;
+        }
+
+        // 4b. CONSUME_DAILY_OTP_QUOTA_SCRIPT
+        if (script.includes("local nextCount = redis.call('INCR', KEYS[1])")) {
+            const current = Number(this.get(KEYS[0]) ?? '0');
+            const limit = Number(ARGV[0]);
+            const window = Number(ARGV[1]);
+            if (current >= limit) {
+                let ttl = this.ttl(KEYS[0]);
+                if (ttl < 0) {
+                    this.expire(KEYS[0], window);
+                    ttl = window;
+                }
+                return [0, current, ttl];
+            }
+            const nextCount = this.incr(KEYS[0]);
+            let ttl = this.ttl(KEYS[0]);
+            if (nextCount === 1 || ttl < 0) {
+                this.expire(KEYS[0], window);
+                ttl = window;
+            }
+            return [1, nextCount, ttl];
+        }
+
+        // 4c. ROLLBACK_DAILY_OTP_QUOTA_SCRIPT
+        if (script.includes("return redis.call('DECR', KEYS[1])")) {
+            const current = Number(this.get(KEYS[0]) ?? '0');
+            if (current <= 1) {
+                this.del(KEYS[0]);
+                return 0;
+            }
+            const item = this.kv.get(KEYS[0]);
+            const next = current - 1;
+            this.kv.set(KEYS[0], { value: String(next), expiresAt: item?.expiresAt ?? null });
+            return next;
         }
 
         // 5. REVOKE_ALL_SESSIONS_SCRIPT
@@ -591,6 +637,62 @@ const runAuthUnitTests = async () => {
         'Valid username query passes checkUsernameSchema',
     );
     console.log('✓ Unique username schema validation passed');
+
+    // 13. Delete account OTP, daily limit (3/day), rollback, and schema validation
+    const delUserId = '507f1f77bcf86cd799439099';
+    const delEmail = 'delete-me@example.com';
+
+    assert.equal(
+        confirmDeleteAccountSchema.safeParse({ body: { otp: '123456' } }).success,
+        true,
+        'Valid 6-digit delete OTP passes schema',
+    );
+    assert.equal(
+        confirmDeleteAccountSchema.safeParse({ body: { otp: '12ab56' } }).success,
+        false,
+        'Non-numeric delete OTP fails schema',
+    );
+
+    const deleteOtp = await createDeleteAccountToken(delUserId, 600);
+    assert.match(deleteOtp, /^\d{6}$/, 'Delete account OTP must be 6 digits');
+    await assert.rejects(
+        () => verifyAndConsumeDeleteAccountToken(delUserId, '000000'),
+        (err: unknown) => err instanceof UnauthorizedError && err.code === 'DELETE_ACCOUNT_OTP_INVALID',
+    );
+    await verifyAndConsumeDeleteAccountToken(delUserId, deleteOtp);
+    await assert.rejects(
+        () => verifyAndConsumeDeleteAccountToken(delUserId, deleteOtp),
+        (err: unknown) => err instanceof UnauthorizedError,
+        'Delete account OTP must be single-use',
+    );
+
+    // Daily quota: 3 allowed, 4th blocked with 429; rollback restores 1 slot
+    for (let i = 1; i <= DELETE_ACCOUNT_OTP_DAILY_LIMIT; i += 1) {
+        await assertDeleteAccountOtpDailyLimitNotReached(delUserId);
+        const quota = await consumeDeleteAccountOtpDailyQuota(delUserId);
+        assert.equal(quota.usedToday, i);
+        assert.equal(quota.remainingToday, DELETE_ACCOUNT_OTP_DAILY_LIMIT - i);
+    }
+    await assert.rejects(
+        () => assertDeleteAccountOtpDailyLimitNotReached(delUserId),
+        (err: unknown) => err instanceof TooManyRequestsError && err.statusCode === 429,
+        '4th daily delete OTP check must throw 429',
+    );
+    await assert.rejects(
+        () => consumeDeleteAccountOtpDailyQuota(delUserId),
+        (err: unknown) => err instanceof TooManyRequestsError && err.statusCode === 429,
+        '4th daily delete OTP consume must throw 429',
+    );
+
+    // Rollback restores one slot (e.g., if email provider failed)
+    await rollbackDeleteAccountOtpDailyQuota(delUserId);
+    const afterRollback = await consumeDeleteAccountOtpDailyQuota(delUserId);
+    assert.equal(afterRollback.usedToday, DELETE_ACCOUNT_OTP_DAILY_LIMIT);
+
+    // Cleanup removes delete-account keys too
+    await cleanupUserAuthRedisKeys(delUserId, delEmail);
+    await assertDeleteAccountOtpDailyLimitNotReached(delUserId);
+    console.log('✓ Delete account OTP, 3/day rate limit, rollback, and cleanup verified');
 };
 
 runAuthUnitTests().catch((err) => {

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { inlineDrawerVariants } from '../animations/index.js';
 import { roomsApi, type CreateRoomOptions } from '../api/rooms.js';
 import { teamForColor } from '../engine/offlineLudo.js';
 import {
@@ -238,40 +240,6 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               {chat.unreadCount > 0 && !chat.isOpen && (
                 <span className="chat-unread-badge" aria-label={`${chat.unreadCount} unread messages`}>
                   {chat.unreadCount > 9 ? '9+' : chat.unreadCount}
-                </span>
-              )}
-            </button>
-          )}
-          {onOpenFriends && (
-            <button
-              type="button"
-              className="icon-pill-btn chat-toggle-btn"
-              onClick={() => {
-                soundFx.click();
-                onOpenFriends();
-              }}
-              aria-label="Open friends list"
-              title="Friends & Invites"
-            >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-              {(friendsState?.badgeCount ?? 0) > 0 && (
-                <span className="chat-unread-badge">
-                  {(friendsState?.badgeCount ?? 0) > 9 ? '9+' : friendsState?.badgeCount}
                 </span>
               )}
             </button>
@@ -685,6 +653,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                     <button
                       type="button"
                       className={`top-pill-btn lobby-invite-toggle ${inviteOpen ? 'is-open' : ''}`}
+                      aria-expanded={inviteOpen}
                       onClick={() => {
                         soundFx.click();
                         setInviteOpen((prev) => !prev);
@@ -708,83 +677,96 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 </div>
               </div>
 
-              {inviteOpen && friendsState && (
-                <div className="lobby-invite-drawer">
-                  {inviteNotice && (
-                    <p className="lobby-invite-notice" role="status">
-                      {inviteNotice}
-                    </p>
-                  )}
-                  {friendsState.friends.length === 0 ? (
-                    <div className="lobby-invite-empty">
-                      <span>No friends in your list yet.</span>
-                      {onOpenFriends && (
-                        <button
-                          type="button"
-                          className="top-pill-btn friend-invite-btn"
-                          onClick={() => {
-                            soundFx.click();
-                            onOpenFriends();
-                          }}
-                        >
-                          + Add Friends
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="lobby-invite-list">
-                      {friendsState.friends.map((friend) => {
-                        const inRoom = room.players.some((pl) => pl.id === friend.id);
-                        const alreadyInvited = (friendsState.invitedByRoom[room.id] ?? []).includes(
-                          friend.id,
-                        );
-                        const isSending = invitingFriendId === friend.id;
-                        return (
-                          <div key={friend.id} className="lobby-invite-item">
-                            <span className="user-avatar-dot friend-avatar-sm">
-                              {friend.name.charAt(0).toUpperCase()}
-                            </span>
-                            <div className="friend-meta">
-                              <span className="friend-name">{friend.name}</span>
-                              {friend.username && (
-                                <span className="friend-handle">@{friend.username}</span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              className={`top-pill-btn ${inRoom || alreadyInvited ? 'top-pill-muted' : 'friend-invite-btn'}`}
-                              disabled={inRoom || alreadyInvited || isSending}
-                              onClick={async () => {
-                                soundFx.click();
-                                setInvitingFriendId(friend.id);
-                                setInviteNotice(null);
-                                try {
-                                  await friendsState.inviteToRoom(room.id, friend.id);
-                                  setInviteNotice(`Invited ${friend.name}!`);
-                                } catch (err) {
-                                  setInviteNotice(
-                                    err instanceof Error ? err.message : 'Could not send invite.',
-                                  );
-                                } finally {
-                                  setInvitingFriendId(null);
-                                }
-                              }}
-                            >
-                              {inRoom
-                                ? 'In Room'
-                                : alreadyInvited
-                                  ? 'Invited ✓'
-                                  : isSending
-                                    ? 'Sending…'
-                                    : 'Invite'}
-                            </button>
+              <MotionConfig reducedMotion="user">
+                <AnimatePresence initial={false}>
+                  {inviteOpen && friendsState && (
+                    <motion.div
+                      key="lobby-invite-drawer"
+                      className="lobby-invite-drawer-clip"
+                      variants={inlineDrawerVariants}
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
+                    >
+                      <div className="lobby-invite-drawer">
+                        {inviteNotice && (
+                          <p className="lobby-invite-notice" role="status">
+                            {inviteNotice}
+                          </p>
+                        )}
+                        {friendsState.friends.length === 0 ? (
+                          <div className="lobby-invite-empty">
+                            <span>No friends in your list yet.</span>
+                            {onOpenFriends && (
+                              <button
+                                type="button"
+                                className="top-pill-btn friend-invite-btn"
+                                onClick={() => {
+                                  soundFx.click();
+                                  onOpenFriends();
+                                }}
+                              >
+                                + Add Friends
+                              </button>
+                            )}
                           </div>
-                        );
-                      })}
-                    </div>
+                        ) : (
+                          <div className="lobby-invite-list">
+                            {friendsState.friends.map((friend) => {
+                              const inRoom = room.players.some((pl) => pl.id === friend.id);
+                              const alreadyInvited = (friendsState.invitedByRoom[room.id] ?? []).includes(
+                                friend.id,
+                              );
+                              const isSending = invitingFriendId === friend.id;
+                              return (
+                                <div key={friend.id} className="lobby-invite-item">
+                                  <span className="user-avatar-dot friend-avatar-sm">
+                                    {friend.name.charAt(0).toUpperCase()}
+                                  </span>
+                                  <div className="friend-meta">
+                                    <span className="friend-name">{friend.name}</span>
+                                    {friend.username && (
+                                      <span className="friend-handle">@{friend.username}</span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className={`top-pill-btn ${inRoom || alreadyInvited ? 'top-pill-muted' : 'friend-invite-btn'}`}
+                                    disabled={inRoom || alreadyInvited || isSending}
+                                    onClick={async () => {
+                                      soundFx.click();
+                                      setInvitingFriendId(friend.id);
+                                      setInviteNotice(null);
+                                      try {
+                                        await friendsState.inviteToRoom(room.id, friend.id);
+                                        setInviteNotice(`Invited ${friend.name}!`);
+                                      } catch (err) {
+                                        setInviteNotice(
+                                          err instanceof Error ? err.message : 'Could not send invite.',
+                                        );
+                                      } finally {
+                                        setInvitingFriendId(null);
+                                      }
+                                    }}
+                                  >
+                                    {inRoom
+                                      ? 'In Room'
+                                      : alreadyInvited
+                                        ? 'Invited ✓'
+                                        : isSending
+                                          ? 'Sending…'
+                                          : 'Invite'}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
                   )}
-                </div>
-              )}
+                </AnimatePresence>
+              </MotionConfig>
 
               {voice?.voiceError && (
                 <div className="form-alert form-alert-error lobby-voice-error" role="alert">

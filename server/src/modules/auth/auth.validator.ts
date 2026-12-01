@@ -120,9 +120,16 @@ export const checkUsernameSchema = z.object({
     }),
 });
 
+export const confirmDeleteAccountSchema = z.object({
+    body: z.object({
+        otp: z.string().trim().regex(/^\d{6}$/, 'Delete account code must be a 6-digit OTP'),
+    }),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>['body'];
 export type LoginInput = z.infer<typeof loginSchema>['body'];
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>['body'];
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>['body'];
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>['body'];
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>['body'];
+export type ConfirmDeleteAccountInput = z.infer<typeof confirmDeleteAccountSchema>['body'];

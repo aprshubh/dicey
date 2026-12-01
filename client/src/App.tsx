@@ -157,6 +157,7 @@ function App() {
   const bannerTimerRef = useRef<number | null>(null);
   const attemptedJoinCodeRef = useRef<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [leaveConfirmMounted, setLeaveConfirmMounted] = useState(false);
   const pendingLeaveTargetRef = useRef<string | null>(null);
   const liveGameGuardRef = useRef<{
     active: boolean;
@@ -413,6 +414,7 @@ function App() {
       if (guard.active && nextFullUrl !== guard.currentUrl) {
         window.history.pushState({}, '', guard.currentUrl);
         pendingLeaveTargetRef.current = nextFullUrl;
+        setLeaveConfirmMounted(true);
         setLeaveConfirmOpen(true);
         return;
       }
@@ -750,6 +752,15 @@ function App() {
     }
   };
 
+  const handleAccountDeleted = async () => {
+    await teardownOnlineSession();
+    setUser(null);
+    setAuthStatus('unauthenticated');
+    setModalReturnUrl('/');
+    pushUrl('/');
+    flashBanner('Your account has been permanently deleted.');
+  };
+
   const handleOnlineTabChange = useCallback(
     (tab: OnlineLobbyTab) => {
       if (tab === 'create') {
@@ -827,6 +838,7 @@ function App() {
           onClose={handleCloseModal}
           onUserUpdated={setUser}
           onLogout={() => void handleLogout()}
+          onAccountDeleted={() => void handleAccountDeleted()}
         />
       )}
     </Suspense>
@@ -868,7 +880,7 @@ function App() {
     </>
   );
 
-  const leaveMatchConfirmModal = leaveConfirmOpen ? (
+  const leaveMatchConfirmModal = leaveConfirmMounted ? (
     <Suspense fallback={null}>
       <MotionModal
         open={leaveConfirmOpen}
@@ -1040,6 +1052,7 @@ function App() {
             onClose={handleCloseModal}
             onUserUpdated={setUser}
             onLogout={() => void handleLogout()}
+            onAccountDeleted={() => void handleAccountDeleted()}
           />
         )}
         {settingsModalNode}

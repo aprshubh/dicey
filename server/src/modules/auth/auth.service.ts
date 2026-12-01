@@ -22,6 +22,13 @@ import {
     blacklistAccessToken,
     createEmailVerificationToken,
     verifyAndConsumeEmailToken,
+    createDeleteAccountToken,
+    verifyAndConsumeDeleteAccountToken,
+    assertDeleteAccountOtpDailyLimitNotReached,
+    consumeDeleteAccountOtpDailyQuota,
+    rollbackDeleteAccountOtpDailyQuota,
+    cleanupUserAuthRedisKeys,
+    DELETE_ACCOUNT_OTP_TTL_SECONDS,
     invalidateUserAuthStatus,
     assertOtpNotLocked,
     recordOtpFailure,
@@ -38,8 +45,11 @@ import type {
 } from './auth.validator.js';
 import type { ITokenPair, IUserResponse } from './auth.types.js';
 import config from '../../config/config.js';
+import { redisClient } from '../../config/redis.js';
 import { sendEmail } from '../../shared/services/email.service.js';
 import { closeUserRealtimeConnections } from '../realtime/websocket.server.js';
+import { Friendship } from '../friends/friendship.model.js';
+import { MatchHistory } from '../matches/match-history.model.js';
 
 // Constant dummy bcrypt hash so unknown-email login takes the same time as a real password check
 const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6d2wF7j1lO/Q2P8V9r6z0kH2L3r4S5e';
@@ -484,6 +494,119 @@ export class AuthService {
         await invalidateUserAuthStatus(userId);
 
         return user.toJSON() as unknown as IUserResponse;
+    }
+
+    public async requestDeleteAccountOtp(userId: string): Promise<{
+        message: string;
+        remainingToday: number;
+        dailyLimit: number;
+        expiresInSeconds: number;
+        cooldownSeconds: number;
+        deleteToken?: string;
+    }> {
+        const user = await User.findById(userId);
+        if (!user || !user.isActive) {
+            throw new NotFoundError('User not found');
+        }
+
+        // Check daily limit first so hitting the daily cap reports the 24h reset instead of a 60s cooldown
+        await assertDeleteAccountOtpDailyLimitNotReached(user.id);
+        await assertEmailSendNotOnCooldown('delete-account', user.email);
+
+        let quota: { remainingToday: number; dailyLimit: number };
+        try {
+            quota = await consumeDeleteAccountOtpDailyQuota(user.id);
+        } catch (error) {
+            await clearEmailSendCooldown('delete-account', user.email);
+            throw error;
+        }
+
+        const deleteToken = await createDeleteAccountToken(user.id, DELETE_ACCOUNT_OTP_TTL_SECONDS);
+        await clearOtpAttempts('delete-account', user.email);
+
+        let emailSent = false;
+        if (config.resendApiKey && config.mailFrom) {
+            try {
+                emailSent = await sendEmail({
+                    to: user.email,
+                    subject: 'Your Dicey account deletion code',
+                    html: `<p>We received a request to permanently delete your Dicey account.</p><p>Your 6-digit confirmation code is:</p><h2 style="letter-spacing:6px;font-family:monospace;">${deleteToken}</h2><p>This code expires in 10 minutes. If you did not request this, please ignore this email and change your password.</p>`,
+                });
+            } catch (error) {
+                await clearEmailSendCooldown('delete-account', user.email);
+                await rollbackDeleteAccountOtpDailyQuota(user.id);
+                console.error('Delete account OTP email delivery failed:', error);
+                throw new AppError(
+                    'Failed to send account deletion code email. Please try again later.',
+                    502,
+                    'EMAIL_DELIVERY_FAILED',
+                );
+            }
+        }
+
+        const message = 'A 6-digit account deletion code has been sent to your email address.';
+        return {
+            message,
+            remainingToday: quota.remainingToday,
+            dailyLimit: quota.dailyLimit,
+            expiresInSeconds: DELETE_ACCOUNT_OTP_TTL_SECONDS,
+            cooldownSeconds: 60,
+            ...(!config.isProduction && !emailSent ? { deleteToken } : {}),
+        };
+    }
+
+    public async confirmDeleteAccount(
+        userId: string,
+        otp: string,
+        accessToken?: string,
+    ): Promise<{ message: string }> {
+        const user = await User.findById(userId);
+        if (!user) {
+            throw new NotFoundError('User not found');
+        }
+
+        const normalizedEmail = user.email.trim().toLowerCase();
+        await assertOtpNotLocked('delete-account', normalizedEmail);
+
+        try {
+            await verifyAndConsumeDeleteAccountToken(user.id, otp);
+        } catch (error) {
+            await recordOtpFailure('delete-account', normalizedEmail, user.id);
+            throw error;
+        }
+
+        // Remove friendships and anonymize historical match entries so opponents' stats stay intact
+        await Promise.all([
+            Friendship.deleteMany({ $or: [{ requester: user._id }, { recipient: user._id }] }),
+            MatchHistory.updateMany(
+                { 'players.userId': user.id },
+                { $set: { 'players.$[p].name': 'Deleted Player' } },
+                { arrayFilters: [{ 'p.userId': user.id }] },
+            ),
+        ]);
+
+        await User.deleteOne({ _id: user._id });
+
+        if (accessToken) {
+            let decodedExp: number | undefined;
+            try {
+                const decoded = verifyAccessToken(accessToken) as { exp?: number };
+                decodedExp = decoded.exp;
+            } catch {
+                // Ignore if already expired
+            }
+            await blacklistAccessToken(accessToken, decodedExp);
+        }
+
+        await cleanupUserAuthRedisKeys(user.id, normalizedEmail);
+        if (redisClient.isReady) {
+            await redisClient.del(`dicey:room-invites:${user.id}`);
+        }
+        closeUserRealtimeConnections(user.id, 1008, 'Account deleted');
+
+        return {
+            message: 'Your account has been permanently deleted.',
+        };
     }
 }
 

@@ -1,10 +1,40 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { HOME_FAQS, SEO_ROUTE_LIST } from '../seo/pages.js';
 import type { GameType, IUser, OfflineMode } from '../types.js';
 import { soundFx } from '../audio/index.js';
 
 export type AuthInitStatus = 'initializing' | 'authenticated' | 'unauthenticated' | 'failed';
 type RulesTab = 'ludo' | 'snl' | 'info';
+
+let supportsDisplayTransitionCache: boolean | undefined;
+
+/**
+ * Reliably probes discrete `display` transition support (Firefox 129+ parses
+ * `transition-behavior: allow-discrete` without actually transitioning `display`).
+ */
+function canTransitionDisplay(): boolean {
+  if (supportsDisplayTransitionCache !== undefined) return supportsDisplayTransitionCache;
+  if (
+    typeof window === 'undefined' ||
+    !window.CSS?.supports?.('transition-behavior', 'allow-discrete') ||
+    !document.body
+  ) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  const initialDisplay = window.getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransitionCache =
+    initialDisplay === 'block' && window.getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransitionCache;
+}
+
+function supportsTopLayerExit(): boolean {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+}
 
 interface HomeScreenProps {
   user: IUser | null;
@@ -49,10 +79,48 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     selectedGame === 'snakes_and_ladders' ? 'snl' : 'ludo',
   );
 
-  // Fallback light-dismiss for browsers without native <dialog closedby="any"> (e.g. Safari)
+  const closeRulesDialog = useCallback(async (playClick = true) => {
+    const dialog = rulesDialogRef.current;
+    if (!dialog?.open || dialog.hasAttribute('data-closing')) return;
+    if (playClick) soundFx.click();
+
+    if (!supportsTopLayerExit()) {
+      dialog.setAttribute('data-closing', '');
+      const animations = dialog.getAnimations({ subtree: true });
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
+        ]);
+      }
+      if (!dialog.hasAttribute('data-closing')) return;
+      dialog.removeAttribute('data-closing');
+    }
+
+    if (dialog.open) {
+      dialog.close();
+    }
+  }, []);
+
+  // Route native cancel (Esc / closedby light dismiss) and Safari light-dismiss fallback
+  // through closeRulesDialog so exit animations run smoothly across all browsers.
   useEffect(() => {
     const dialog = rulesDialogRef.current;
-    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+    if (!dialog) return;
+
+    const onCancel = (event: Event) => {
+      if (!supportsTopLayerExit()) {
+        event.preventDefault();
+        void closeRulesDialog(false);
+      }
+    };
+    dialog.addEventListener('cancel', onCancel);
+
+    if ('closedBy' in HTMLDialogElement.prototype) {
+      return () => {
+        dialog.removeEventListener('cancel', onCancel);
+      };
+    }
 
     const isOutside = (e: PointerEvent) => {
       const rect = dialog.getBoundingClientRect();
@@ -70,7 +138,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
     const onPointerUp = (e: PointerEvent) => {
       if (pressedOutside && isOutside(e)) {
-        dialog.close();
+        void closeRulesDialog(false);
       }
       pressedOutside = false;
     };
@@ -78,25 +146,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     dialog.addEventListener('pointerdown', onPointerDown);
     dialog.addEventListener('pointerup', onPointerUp);
     return () => {
+      dialog.removeEventListener('cancel', onCancel);
       dialog.removeEventListener('pointerdown', onPointerDown);
       dialog.removeEventListener('pointerup', onPointerUp);
     };
-  }, []);
+  }, [closeRulesDialog]);
 
   const openRulesDialog = () => {
     soundFx.click();
     setRulesTab(selectedGame === 'snakes_and_ladders' ? 'snl' : 'ludo');
     const dialog = rulesDialogRef.current;
-    if (dialog && !dialog.open) {
-      dialog.showModal();
-    }
-  };
-
-  const closeRulesDialog = () => {
-    soundFx.click();
-    const dialog = rulesDialogRef.current;
-    if (dialog?.open) {
-      dialog.close();
+    if (dialog) {
+      dialog.removeAttribute('data-closing');
+      if (!dialog.open) {
+        dialog.showModal();
+      }
     }
   };
 
@@ -105,6 +169,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       return;
     }
     event.preventDefault();
+    rulesDialogRef.current?.removeAttribute('data-closing');
     rulesDialogRef.current?.close();
     onNavigate(path);
   };
@@ -379,7 +444,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             className="icon-close-btn"
-            onClick={closeRulesDialog}
+            onClick={() => void closeRulesDialog(true)}
             aria-label="Close rules dialog"
           >
             ✕

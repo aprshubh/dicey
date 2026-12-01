@@ -404,7 +404,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           <div className="friends-add-box">
             <input
               type="search"
-              className="code-input friends-search-input"
+              className="field-input field-compact friends-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by @username or name…"
