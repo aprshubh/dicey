@@ -932,10 +932,8 @@
 .game-switcher {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  width: 100%;
-  max-width: 440px;
-  margin: 14px auto 0;
+  gap: 0.55rem;
+  inline-size: 100%;
 }
 
 .game-switch-btn {
@@ -943,17 +941,18 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 11px 14px;
-  border-radius: 14px;
+  min-block-size: 56px;
+  padding: 0.65rem 0.82rem;
+  border-radius: 0.9rem;
   border: 1.5px solid var(--border-ink);
   background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-ledge-sm);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   transition:
-    transform 0.16s var(--ease-in-out-smooth),
-    box-shadow 0.16s var(--ease-in-out-smooth),
+    transform 0.1s var(--ease-press),
+    box-shadow 0.1s var(--ease-press),
     background-color 0.18s var(--ease-in-out-smooth),
     color 0.18s var(--ease-in-out-smooth);
 }
@@ -962,34 +961,40 @@
   .game-switch-btn:not(.active):hover {
     transform: translateY(-1px);
     background: var(--surface-tint);
+    box-shadow: 0 3.5px 0 var(--shadow-ink);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .game-switch-btn:active {
-    transform: translate(1.2px, 1.2px);
-    box-shadow: 0.5px 0.5px 0 var(--shadow-ink);
+    transform: translateY(2px);
+    box-shadow: 0 0.5px 0 var(--shadow-ink);
   }
 }
 
 .game-switch-btn.active {
-  background: var(--lime);
-  color: var(--ink-on-accent);
-  box-shadow: var(--shadow-md);
+  background: var(--game-active-bg);
+  border-color: var(--game-active-bg);
+  color: #ffffff;
+  box-shadow: 0 3px 0 #111114;
 }
 
 .game-switch-title {
-  font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 0.88rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   line-height: 1.15;
 }
 
 .game-switch-sub {
-  font-size: 0.7rem;
-  font-weight: 700;
-  opacity: 0.78;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.game-switch-btn.active .game-switch-sub {
+  color: var(--game-active-sub);
 }
 
 .tray-snl-progress {

@@ -323,6 +323,32 @@ function App() {
 
   const friendsState = useFriends(user);
   const [joiningInviteId, setJoiningInviteId] = useState<string | null>(null);
+  const [inviteConfirmState, setInviteConfirmState] = useState<{
+    open: boolean;
+    mounted: boolean;
+    isOnlineMatch: boolean;
+    roomCode: string;
+  }>({ open: false, mounted: false, isOnlineMatch: false, roomCode: '' });
+  const inviteConfirmResolveRef = useRef<((confirmed: boolean) => void) | null>(null);
+
+  const requestInviteSwitchConfirm = useCallback(
+    (isOnlineMatch: boolean, roomCode: string): Promise<boolean> =>
+      new Promise((resolve) => {
+        if (inviteConfirmResolveRef.current) {
+          inviteConfirmResolveRef.current(false);
+        }
+        inviteConfirmResolveRef.current = resolve;
+        setInviteConfirmState({ open: true, mounted: true, isOnlineMatch, roomCode });
+      }),
+    [],
+  );
+
+  const settleInviteSwitchConfirm = useCallback((confirmed: boolean) => {
+    setInviteConfirmState((prev) => ({ ...prev, open: false }));
+    const resolver = inviteConfirmResolveRef.current;
+    inviteConfirmResolveRef.current = null;
+    resolver?.(confirmed);
+  }, []);
 
   const handleAcceptRoomInvite = useCallback(
     async (invite: RoomInviteEntry): Promise<boolean> => {
@@ -340,11 +366,7 @@ function App() {
         room?.game?.phase !== 'finished';
 
       if (inOfflineGame || inLiveOnlineMatch) {
-        const confirmed = window.confirm(
-          inLiveOnlineMatch
-            ? 'Leave your active online match to join this room invite?'
-            : 'Leave your active offline match to join this room invite?',
-        );
+        const confirmed = await requestInviteSwitchConfirm(inLiveOnlineMatch, invite.roomCode);
         if (!confirmed) return false;
       }
 
@@ -375,6 +397,7 @@ function App() {
       room,
       route,
       friendsState.dismissInvite,
+      requestInviteSwitchConfirm,
       exitOfflineMatch,
       teardownOnlineSession,
       pushUrl,
@@ -877,6 +900,49 @@ function App() {
         onJoin={(inv) => void handleAcceptRoomInvite(inv)}
         onDismiss={(id) => void friendsState.dismissInvite(id)}
       />
+      {inviteConfirmState.mounted && (
+        <Suspense fallback={null}>
+          <MotionModal
+            open={inviteConfirmState.open}
+            onClose={() => settleInviteSwitchConfirm(false)}
+            labelledBy="invite-switch-heading"
+            className="setup-dialog"
+          >
+            <div className="dialog-head">
+              <h2 id="invite-switch-heading">Switch to Room {inviteConfirmState.roomCode}?</h2>
+              <button
+                type="button"
+                className="icon-close-btn"
+                onClick={() => settleInviteSwitchConfirm(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="team-hint" style={{ marginBottom: 16 }}>
+              {inviteConfirmState.isOnlineMatch
+                ? 'Joining this invite will leave your active online match.'
+                : 'Joining this invite will end your current offline match.'}
+            </p>
+            <div className="profile-inline-actions">
+              <button
+                type="button"
+                className="btn-gold btn-compact-gold"
+                onClick={() => settleInviteSwitchConfirm(false)}
+              >
+                Stay Here
+              </button>
+              <button
+                type="button"
+                className="btn-danger-outline btn-compact-outline"
+                onClick={() => settleInviteSwitchConfirm(true)}
+              >
+                Leave &amp; Join
+              </button>
+            </div>
+          </MotionModal>
+        </Suspense>
+      )}
     </>
   );
 

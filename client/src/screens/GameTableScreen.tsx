@@ -581,7 +581,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       />
                       <span className="standing-name">{player.name}</span>
                       <span className="standing-score">
-                        {isWinnerRow ? 'WINNER' : `${homeCount}/${targetCount} Home`}
+                        {isWinnerRow
+                          ? 'WINNER'
+                          : isSnl
+                            ? `Sq ${Math.max(0, player.tokens[0]?.progress ?? 0)}/100`
+                            : `${homeCount}/${targetCount} Home`}
                       </span>
                     </li>
                   );

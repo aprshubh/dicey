@@ -96,9 +96,34 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
           </span>
         )}
         {isAssisting && <span className="assist-badge">ASSIST</span>}
-        {isTurn && showTimer && secondsLeft !== null && (
-          <span className={`tray-timer ${secondsLeft <= 8 ? 'low' : ''}`}>{secondsLeft}s</span>
-        )}
+        {isTurn && showTimer && secondsLeft !== null && (() => {
+          const TURN_SECONDS = 30;
+          const clamped = Math.max(0, Math.min(TURN_SECONDS, secondsLeft));
+          const progress = clamped / TURN_SECONDS;
+          const radius = 11;
+          const circumference = 2 * Math.PI * radius;
+          const dashOffset = circumference * (1 - progress);
+          const isLow = secondsLeft <= 8;
+          return (
+            <span
+              className={`tray-timer-ring ${isLow ? 'low' : ''}`}
+              aria-label={`${secondsLeft} seconds left`}
+            >
+              <svg className="tray-timer-svg" viewBox="0 0 28 28" aria-hidden="true">
+                <circle className="tray-timer-track" cx="14" cy="14" r={radius} />
+                <circle
+                  className="tray-timer-arc"
+                  cx="14"
+                  cy="14"
+                  r={radius}
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                />
+              </svg>
+              <span className="tray-timer-value">{secondsLeft}</span>
+            </span>
+          );
+        })()}
       </div>
       <div className="tray-sub-row">
         {isSnl ? (
