@@ -9,6 +9,7 @@ export const connectionsByUser = new Map<string, Set<WebSocketPeer>>();
 
 export interface RoomChatMessage {
     id: string;
+    clientMessageId?: string;
     roomId: string;
     senderId: string;
     senderName: string;
@@ -23,6 +24,18 @@ const CHAT_RATE_WINDOW_MS = 5_000;
 const CHAT_RATE_WINDOW_SECONDS = Math.ceil(CHAT_RATE_WINDOW_MS / 1000);
 const CHAT_RATE_MAX_MESSAGES = 5;
 const CHAT_TTL_SECONDS = 24 * 60 * 60;
+const CHAT_RECEIPT_TTL_SECONDS = 10 * 60;
+const CHAT_CLIENT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const STORE_CHAT_SCRIPT = `
+local existing = redis.call('GET', KEYS[2])
+if existing then return existing end
+redis.call('RPUSH', KEYS[1], ARGV[1])
+redis.call('LTRIM', KEYS[1], -tonumber(ARGV[2]), -1)
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+if ARGV[4] ~= '0' then redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[4])) end
+redis.call('PUBLISH', 'dicey:realtime', ARGV[5])
+return false
+`;
 // Strip zero-width characters, BiDi override characters, and non-whitespace ASCII control chars
 // eslint-disable-next-line no-control-regex
 const CHAT_DISALLOWED_CHARS_RE = /[\u200B-\u200D\uFEFF\u202A-\u202E\u2066-\u2069\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
@@ -276,24 +289,25 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
 
     if (message.type === 'room:chat') {
         if (!(await isPeerSessionValid(peer))) return;
+        const clientMessageId = typeof message.clientMessageId === 'string' && CHAT_CLIENT_ID.test(message.clientMessageId)
+            ? message.clientMessageId.toLowerCase()
+            : undefined;
+        const fail = (code: string, detail: string) =>
+            peer.send({ type: 'error', code, message: detail, clientMessageId });
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         if (!roomId || !peer.rooms.has(roomId)) {
-            sendError(peer, 'ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before sending chat messages.');
+            fail('ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before sending chat messages.');
             return;
         }
 
         const rawText = typeof message.text === 'string' ? message.text : '';
         const text = rawText.replace(CHAT_DISALLOWED_CHARS_RE, '').replace(/\s+/g, ' ').trim();
         if (!text) {
-            sendError(peer, 'INVALID_CHAT_MESSAGE', 'Chat message cannot be empty.');
+            fail('INVALID_CHAT_MESSAGE', 'Chat message cannot be empty.');
             return;
         }
         if (text.length > MAX_CHAT_LENGTH) {
-            sendError(peer, 'CHAT_MESSAGE_TOO_LONG', `Chat message must be ${MAX_CHAT_LENGTH} characters or fewer.`);
-            return;
-        }
-        if (await isChatRateLimited(peer.userId)) {
-            sendError(peer, 'CHAT_RATE_LIMITED', 'You are sending messages too quickly. Please wait a moment.');
+            fail('CHAT_MESSAGE_TOO_LONG', `Chat message must be ${MAX_CHAT_LENGTH} characters or fewer.`);
             return;
         }
         if (peer.isClosed) return;
@@ -302,24 +316,25 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
         try {
             room = await roomService.getRoomForMember(roomId, peer.userId);
         } catch {
-            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            fail('ROOM_ACCESS_DENIED', 'You are not a member of this room.');
             return;
         }
         if (peer.isClosed) return;
 
         if (room.status === 'finished') {
-            sendError(peer, 'ROOM_FINISHED', 'Chat is closed because the match has ended.');
+            fail('ROOM_FINISHED', 'Chat is closed because the match has ended.');
             return;
         }
 
         const sender = room.players.find((player) => player.id === peer.userId);
         if (!sender) {
-            sendError(peer, 'ROOM_ACCESS_DENIED', 'You are not a member of this room.');
+            fail('ROOM_ACCESS_DENIED', 'You are not a member of this room.');
             return;
         }
 
         const chatMessage: RoomChatMessage = {
             id: randomUUID(),
+            ...(clientMessageId ? { clientMessageId } : {}),
             roomId,
             senderId: sender.id,
             senderName: sender.name,
@@ -328,29 +343,36 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             createdAt: new Date().toISOString(),
         };
 
+        const receiptKey = `dicey:room-chat-receipt:${roomId}:${peer.userId}:${clientMessageId ?? chatMessage.id}`;
         try {
-            const key = roomChatKey(roomId);
-            await redisClient.rPush(key, JSON.stringify(chatMessage));
-            await redisClient.lTrim(key, -MAX_CHAT_HISTORY, -1);
-            await redisClient.expire(key, CHAT_TTL_SECONDS);
+            if (clientMessageId) {
+                const receipt = await redisClient.get(receiptKey);
+                if (receipt) {
+                    peer.send({ type: 'room:chat', roomId, chatMessage: JSON.parse(receipt) });
+                    return;
+                }
+            }
+            if (await isChatRateLimited(peer.userId)) {
+                fail('CHAT_RATE_LIMITED', 'You are sending messages too quickly. Please wait a moment.');
+                return;
+            }
+            if (peer.isClosed) return;
+            const replay = await redisClient.eval(STORE_CHAT_SCRIPT, {
+                keys: [roomChatKey(roomId), receiptKey],
+                arguments: [
+                    JSON.stringify(chatMessage),
+                    String(MAX_CHAT_HISTORY),
+                    String(CHAT_TTL_SECONDS),
+                    String(clientMessageId ? CHAT_RECEIPT_TTL_SECONDS : 0),
+                    JSON.stringify({ type: 'room:chat', roomId, chatMessage }),
+                ],
+            });
+            if (typeof replay === 'string') {
+                peer.send({ type: 'room:chat', roomId, chatMessage: JSON.parse(replay) });
+            }
         } catch (error) {
-            console.error('Room chat Redis store failed:', error);
-            sendError(peer, 'CHAT_DELIVERY_FAILED', 'Could not store chat message.');
-            return;
-        }
-
-        try {
-            await redisClient.publish(
-                'dicey:realtime',
-                JSON.stringify({
-                    type: 'room:chat',
-                    roomId,
-                    chatMessage,
-                }),
-            );
-        } catch (error) {
-            console.error('Room chat broadcast failed:', error);
-            sendError(peer, 'CHAT_DELIVERY_FAILED', 'Could not deliver chat message.');
+            console.error('Room chat delivery failed:', error);
+            fail('CHAT_DELIVERY_FAILED', 'Could not deliver chat message.');
         }
         return;
     }

@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { authenticate } from '../../shared/middlewares/authenticate.middleware.js';
 import { rateLimiter } from '../../shared/middlewares/rate-limiter.middleware.js';
 import { validate } from '../../shared/middlewares/validate.middleware.js';
-import roomService from './room.service.js';
+import roomService, { roomChatKey } from './room.service.js';
+import { RoomReport } from './room-report.model.js';
+import { getTurnCredentials } from './turn-credentials.js';
+import User from '../auth/auth.model.js';
+import { redisClient } from '../../config/redis.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/index.js';
+import type { RoomChatMessage } from '../realtime/websocket.handlers.js';
 
 const router = Router();
 
@@ -28,6 +34,18 @@ const roomIdSchema = z.object({
     params: z.object({
         roomId: z.string().uuid(),
     }),
+});
+
+const reportSchema = roomIdSchema.extend({
+    body: z.object({
+        playerId: z.string().regex(/^[0-9a-f]{24}$/i),
+        messageId: z.string().uuid().optional(),
+        reason: z.enum(['harassment', 'hate', 'spam', 'other']),
+    }),
+});
+
+const reportReviewSchema = z.object({
+    params: z.object({ reportId: z.string().regex(/^[0-9a-f]{24}$/i) }),
 });
 
 const gameActionSchema = z.object({
@@ -62,6 +80,14 @@ const gameStartLimiter = userRateLimiter('ratelimit:game-start', 10, 60);
 const gameActionLimiter = userRateLimiter('ratelimit:game-action', 60, 60);
 const roomReadLimiter = userRateLimiter('ratelimit:room-read', 60, 60);
 const roomLeaveLimiter = userRateLimiter('ratelimit:room-leave', 20, 60);
+const roomReportLimiter = userRateLimiter('ratelimit:room-report', 10, 3600);
+
+const requireModerator = async (userId: string) => {
+    const user = await User.findById(userId).select('role').lean();
+    if (user?.role !== 'moderator' && user?.role !== 'admin') {
+        throw new ForbiddenError('Moderator access is required.');
+    }
+};
 
 const asyncRoute = (
     handler: (req: Request, res: Response) => Promise<void>,
@@ -86,9 +112,53 @@ router.get('/public', roomReadLimiter, asyncRoute(async (_req, res) => {
     res.status(200).json({ success: true, data: { rooms, serverTime: new Date().toISOString() } });
 }));
 
+router.get('/moderation/reports', roomReadLimiter, asyncRoute(async (req, res) => {
+    await requireModerator(req.user!.userId);
+    const reports = await RoomReport.find({ status: 'open' }).sort({ createdAt: 1 }).limit(50).lean();
+    res.json({ success: true, data: { reports } });
+}));
+
+router.patch('/moderation/reports/:reportId', roomReportLimiter, validate(reportReviewSchema), asyncRoute(async (req, res) => {
+    await requireModerator(req.user!.userId);
+    const report = await RoomReport.findByIdAndUpdate(req.params.reportId, {
+        status: 'reviewed',
+        reviewedBy: req.user!.userId,
+    });
+    if (!report) throw new NotFoundError('Report not found.');
+    res.json({ success: true });
+}));
+
+router.post('/:roomId/reports', roomReportLimiter, validate(reportSchema), asyncRoute(async (req, res) => {
+    const roomId = getRoomId(req);
+    const reporterId = req.user!.userId;
+    const { playerId, messageId, reason } = req.body as z.infer<typeof reportSchema>['body'];
+    const room = await roomService.getRoomForMember(roomId, reporterId);
+    if (playerId === reporterId) throw new BadRequestError('You cannot report yourself.');
+
+    let messageText: string | undefined;
+    if (messageId) {
+        const history = await redisClient.lRange(roomChatKey(roomId), -50, -1);
+        const message = history.map((raw) => JSON.parse(raw) as RoomChatMessage)
+            .find((entry) => entry.id === messageId && entry.senderId === playerId);
+        if (!message) throw new NotFoundError('This message is no longer available. You can still report the player if they are in the room.');
+        messageText = message.text;
+    } else if (!room.players.some((player) => player.id === playerId)) {
+        throw new NotFoundError('This player is no longer in the room.');
+    }
+    await RoomReport.create({ roomId, reporterId, playerId, messageId, messageText, reason });
+    res.status(201).json({ success: true });
+}));
+
 router.get('/:roomId', roomReadLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
     const room = await roomService.getRoomForMember(getRoomId(req), req.user!.userId);
     res.status(200).json({ success: true, data: { room, serverTime: new Date().toISOString() } });
+}));
+
+router.get('/:roomId/voice/ice', roomReadLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
+    const userId = req.user!.userId;
+    await roomService.getRoomForMember(getRoomId(req), userId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: { iceServers: getTurnCredentials(userId) } });
 }));
 
 router.post('/:roomId/start', gameStartLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
