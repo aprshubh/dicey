@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { redisClient } from '../../config/redis.js';
 import roomService, { roomChatKey } from '../rooms/room.service.js';
+import { roomKey } from '../rooms/room.store.js';
 import { isPeerSessionValid } from './websocket.auth.js';
 import type { JsonMessage, WebSocketPeer } from './websocket.peer.js';
 
@@ -27,6 +28,10 @@ const CHAT_TTL_SECONDS = 24 * 60 * 60;
 const CHAT_RECEIPT_TTL_SECONDS = 10 * 60;
 const CHAT_CLIENT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const STORE_CHAT_SCRIPT = `
+local roomRaw = redis.call('GET', KEYS[3])
+if not roomRaw then return 'ROOM_NOT_FOUND' end
+local room = cjson.decode(roomRaw)
+if room.status == 'finished' then return 'ROOM_FINISHED' end
 local existing = redis.call('GET', KEYS[2])
 if existing then return existing end
 redis.call('RPUSH', KEYS[1], ARGV[1])
@@ -36,9 +41,10 @@ if ARGV[4] ~= '0' then redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[4
 redis.call('PUBLISH', 'dicey:realtime', ARGV[5])
 return false
 `;
-// Strip zero-width characters, BiDi override characters, and non-whitespace ASCII control chars
+// Strip zero-width space/non-joiner, BiDi override characters, and non-whitespace ASCII control chars
+// Preserve U+200D (ZWJ) so compound emoji like 👩‍💻 render intact
 // eslint-disable-next-line no-control-regex
-const CHAT_DISALLOWED_CHARS_RE = /[\u200B-\u200D\uFEFF\u202A-\u202E\u2066-\u2069\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+const CHAT_DISALLOWED_CHARS_RE = /[\u200B-\u200C\uFEFF\u202A-\u202E\u2066-\u2069\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 const chatRateByUser = new Map<string, number[]>();
 
 const VOICE_SIGNAL_TYPES = new Set(['voice:offer', 'voice:answer', 'voice:ice']);
@@ -358,7 +364,7 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             }
             if (peer.isClosed) return;
             const replay = await redisClient.eval(STORE_CHAT_SCRIPT, {
-                keys: [roomChatKey(roomId), receiptKey],
+                keys: [roomChatKey(roomId), receiptKey, roomKey(roomId)],
                 arguments: [
                     JSON.stringify(chatMessage),
                     String(MAX_CHAT_HISTORY),
@@ -367,6 +373,14 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
                     JSON.stringify({ type: 'room:chat', roomId, chatMessage }),
                 ],
             });
+            if (replay === 'ROOM_FINISHED') {
+                fail('ROOM_FINISHED', 'Chat is closed because the match has ended.');
+                return;
+            }
+            if (replay === 'ROOM_NOT_FOUND') {
+                fail('ROOM_ACCESS_DENIED', 'This room is no longer available.');
+                return;
+            }
             if (typeof replay === 'string') {
                 peer.send({ type: 'room:chat', roomId, chatMessage: JSON.parse(replay) });
             }
@@ -384,7 +398,10 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             sendError(peer, 'ROOM_NOT_SUBSCRIBED', 'Subscribe to the room before using voice chat.');
             return;
         }
-        if (isVoiceRateLimited(peer.userId)) return;
+        if (isVoiceRateLimited(peer.userId)) {
+            sendError(peer, 'VOICE_RATE_LIMITED', 'Voice signaling rate limit exceeded. Please wait a moment.');
+            return;
+        }
 
         let room;
         try {
@@ -414,6 +431,7 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             );
         } catch (error) {
             console.error('Voice state broadcast failed:', error);
+            sendError(peer, 'VOICE_SIGNAL_FAILED', 'Could not relay voice state. Please try again.');
         }
         return;
     }
@@ -422,7 +440,10 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
         if (!(await isPeerSessionValid(peer))) return;
         const roomId = typeof message.roomId === 'string' ? message.roomId : '';
         if (!roomId || !peer.rooms.has(roomId)) return;
-        if (isVoiceRateLimited(peer.userId)) return;
+        if (isVoiceRateLimited(peer.userId)) {
+            sendError(peer, 'VOICE_RATE_LIMITED', 'Voice signaling rate limit exceeded. Please wait a moment.');
+            return;
+        }
 
         let room;
         try {
@@ -448,6 +469,7 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             );
         } catch (error) {
             console.error('Voice sync broadcast failed:', error);
+            sendError(peer, 'VOICE_SIGNAL_FAILED', 'Could not relay voice sync request. Please try again.');
         }
         return;
     }
@@ -464,7 +486,10 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             sendError(peer, 'INVALID_VOICE_TARGET', 'A valid targetUserId is required.');
             return;
         }
-        if (isVoiceRateLimited(peer.userId)) return;
+        if (isVoiceRateLimited(peer.userId)) {
+            sendError(peer, 'VOICE_RATE_LIMITED', 'Voice signaling rate limit exceeded. Please wait a moment.');
+            return;
+        }
 
         const payload = message.payload;
         if (!isValidVoiceSignalPayload(message.type, payload)) {
@@ -511,6 +536,7 @@ export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Pro
             await redisClient.publish('dicey:realtime', serialized);
         } catch (error) {
             console.error('Voice signal relay failed:', error);
+            sendError(peer, 'VOICE_SIGNAL_FAILED', 'Could not relay voice signal. Please try again.');
         }
         return;
     }

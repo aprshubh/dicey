@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { realtimeClient } from '../api/realtime.js';
+import { roomsApi } from '../api/rooms.js';
 import { duckMusic, getAudioSettings, subscribeAudioSettings } from '../audio/index.js';
 import type { IUser, RoomDocument } from '../types.js';
 
@@ -8,12 +9,15 @@ export interface RoomVoiceState {
   micOn: boolean;
   micBusy: boolean;
   speakerOn: boolean;
+  playbackBlocked: boolean;
   remoteMicByUserId: Record<string, boolean>;
   mutedPeers: Record<string, boolean>;
   speakingByUserId: Record<string, boolean>;
   voiceError: string | null;
+  isBlocked: (peerUserId: string) => boolean;
   toggleMic: () => Promise<void>;
   toggleSpeaker: () => void;
+  unlockAudio: () => void;
   togglePeerMute: (peerUserId: string) => void;
   clearVoiceError: () => void;
 }
@@ -22,6 +26,7 @@ interface UseRoomVoiceOptions {
   room: RoomDocument | null;
   user: IUser | null;
   enabled: boolean;
+  blockedPlayerIds?: readonly string[];
   onNotice?: (message: string) => void;
 }
 
@@ -53,7 +58,10 @@ const SPEAKING_RMS_THRESHOLD = 0.022;
 const SPEAKING_HANG_MS = 340;
 const METER_INTERVAL_MS = 120;
 
-const parseIceServers = (): RTCIceServer[] => {
+const RELAY_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+const RELAY_INITIAL_WAIT_MS = 1500;
+
+const parseBaseIceServers = (): RTCIceServer[] => {
   const raw = import.meta.env.VITE_ICE_SERVERS as string | undefined;
   if (!raw) return DEFAULT_ICE_SERVERS;
   try {
@@ -74,12 +82,14 @@ export function useRoomVoice({
   room,
   user,
   enabled,
+  blockedPlayerIds = [],
   onNotice,
 }: UseRoomVoiceOptions): RoomVoiceState {
   const supported = isVoiceSupported();
   const [micOn, setMicOn] = useState(false);
   const [micBusy, setMicBusy] = useState(false);
   const [speakerOn, setSpeakerOn] = useState(true);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [remoteMicByUserId, setRemoteMicByUserId] = useState<Record<string, boolean>>({});
   const [mutedPeers, setMutedPeers] = useState<Record<string, boolean>>({});
   const [speakingByUserId, setSpeakingByUserId] = useState<Record<string, boolean>>({});
@@ -94,6 +104,7 @@ export function useRoomVoice({
   const localStreamRef = useRef<MediaStream | null>(null);
   const micOnRef = useRef(false);
   const speakerOnRef = useRef(true);
+  const playbackBlockedRef = useRef(false);
   const mutedPeersRef = useRef<Record<string, boolean>>({});
   const remoteMicRef = useRef<Record<string, boolean>>({});
   const voiceVolumeRef = useRef(getAudioSettings().voiceVolume);
@@ -101,14 +112,38 @@ export function useRoomVoice({
   const metersRef = useRef<Map<string, MeterEntry>>(new Map());
   const lastDuckAtRef = useRef(0);
   const onNoticeRef = useRef(onNotice);
+  const blockedSetRef = useRef<Set<string>>(new Set(blockedPlayerIds));
   const roomPlayersRef = useRef<string[]>([]);
+  const baseIceServersRef = useRef<RTCIceServer[]>(parseBaseIceServers());
+  const relayServersRef = useRef<RTCIceServer[]>([]);
+  const relayPendingRef = useRef<Promise<void> | null>(null);
 
   onNoticeRef.current = onNotice;
   micOnRef.current = micOn;
   speakerOnRef.current = speakerOn;
+  playbackBlockedRef.current = playbackBlocked;
   mutedPeersRef.current = mutedPeers;
   remoteMicRef.current = remoteMicByUserId;
-  roomPlayersRef.current = (room?.players ?? []).map((p) => p.id);
+  blockedSetRef.current = new Set(blockedPlayerIds);
+  roomPlayersRef.current = (room?.players ?? [])
+    .map((p) => p.id)
+    .filter((id) => !blockedSetRef.current.has(id));
+
+  const getIceServers = useCallback(
+    (): RTCIceServer[] => [...baseIceServersRef.current, ...relayServersRef.current],
+    [],
+  );
+
+  const waitForRelay = useCallback(async (timeoutMs = RELAY_INITIAL_WAIT_MS): Promise<void> => {
+    const pending = relayPendingRef.current;
+    if (!pending) return;
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  }, []);
 
   const ensureMeterContext = useCallback((): AudioContext | null => {
     if (typeof window === 'undefined') return null;
@@ -180,10 +215,50 @@ export function useRoomVoice({
     entry.audioEl.volume = Math.max(0, Math.min(1, voiceVolumeRef.current));
   }, []);
 
+  const refreshPlaybackBlockedState = useCallback(() => {
+    if (!speakerOnRef.current) {
+      setPlaybackBlocked(false);
+      return;
+    }
+    let anyBlocked = false;
+    peersRef.current.forEach((entry, peerId) => {
+      if (
+        entry.audioEl.srcObject &&
+        !mutedPeersRef.current[peerId] &&
+        entry.audioEl.paused
+      ) {
+        anyBlocked = true;
+      }
+    });
+    if (!anyBlocked) {
+      setPlaybackBlocked(false);
+    }
+  }, []);
+
+  const attemptPlay = useCallback(
+    (peerId: string, entry: PeerEntry) => {
+      if (!entry.audioEl.srcObject) return;
+      void entry.audioEl
+        .play()
+        .then(() => {
+          refreshPlaybackBlockedState();
+        })
+        .catch(() => {
+          if (speakerOnRef.current && !mutedPeersRef.current[peerId]) {
+            setPlaybackBlocked(true);
+          }
+        });
+    },
+    [refreshPlaybackBlockedState],
+  );
+
   const syncAllAudioElements = useCallback(() => {
     peersRef.current.forEach((entry, peerId) => {
       syncPeerAudioElement(peerId, entry);
     });
+    if (!speakerOnRef.current) {
+      setPlaybackBlocked(false);
+    }
   }, [syncPeerAudioElement]);
 
   // Subscribe to voiceVolume changes from SettingsModal
@@ -230,6 +305,7 @@ export function useRoomVoice({
 
   const ensurePeerConnection = useCallback(
     (peerId: string, activeRoomId: string, myUserId: string): PeerEntry | null => {
+      if (blockedSetRef.current.has(peerId)) return null;
       const existing = peersRef.current.get(peerId);
       if (existing) {
         const state = existing.pc.connectionState;
@@ -241,7 +317,7 @@ export function useRoomVoice({
       }
       if (typeof RTCPeerConnection === 'undefined') return null;
 
-      const pc = new RTCPeerConnection({ iceServers: parseIceServers() });
+      const pc = new RTCPeerConnection({ iceServers: getIceServers() });
       const audioEl = new Audio();
       audioEl.autoplay = true;
       audioEl.setAttribute('playsinline', 'true');
@@ -285,9 +361,7 @@ export function useRoomVoice({
         entry.remoteStream = stream;
         entry.audioEl.srcObject = stream;
         syncPeerAudioElement(peerId, entry);
-        void entry.audioEl.play().catch(() => {
-          // Will start on next user gesture if autoplay was deferred
-        });
+        attemptPlay(peerId, entry);
         attachMeter(peerId, stream);
       };
 
@@ -327,7 +401,11 @@ export function useRoomVoice({
               entry.disconnectTimer = null;
               if (peersRef.current.get(peerId) !== entry) return;
               if (pc.connectionState !== 'disconnected') return;
-              if (!entry.iceRestartAttempted && typeof pc.restartIce === 'function') {
+              if (
+                !entry.iceRestartAttempted &&
+                pc.signalingState === 'stable' &&
+                typeof pc.restartIce === 'function'
+              ) {
                 entry.iceRestartAttempted = true;
                 try {
                   pc.restartIce();
@@ -336,13 +414,20 @@ export function useRoomVoice({
                 }
               } else {
                 closePeer(peerId);
+                if (micOnRef.current && localStreamRef.current && !blockedSetRef.current.has(peerId)) {
+                  ensurePeerConnection(peerId, activeRoomId, myUserId);
+                }
               }
             }, 3500);
           }
           return;
         }
         if (state === 'failed') {
-          if (!entry.iceRestartAttempted && typeof pc.restartIce === 'function') {
+          if (
+            !entry.iceRestartAttempted &&
+            pc.signalingState === 'stable' &&
+            typeof pc.restartIce === 'function'
+          ) {
             entry.iceRestartAttempted = true;
             try {
               pc.restartIce();
@@ -351,6 +436,9 @@ export function useRoomVoice({
             }
           } else {
             closePeer(peerId);
+            if (micOnRef.current && localStreamRef.current && !blockedSetRef.current.has(peerId)) {
+              ensurePeerConnection(peerId, activeRoomId, myUserId);
+            }
           }
           return;
         }
@@ -363,7 +451,7 @@ export function useRoomVoice({
       void myUserId;
       return entry;
     },
-    [attachMeter, closePeer, syncPeerAudioElement],
+    [attachMeter, attemptPlay, closePeer, getIceServers, syncPeerAudioElement],
   );
 
   // Voice Activity Detection polling loop (smooth speaking glow + gentle BGM ducking)
@@ -429,7 +517,48 @@ export function useRoomVoice({
     return () => window.clearInterval(timer);
   }, [roomId, userId]);
 
-  // WebSocket voice signaling listener & room lifecycle cleanup
+  const releaseLocalMic = useCallback(
+    (myUserId: string | null) => {
+      const stream = localStreamRef.current;
+      if (!stream) return;
+      const tracks = stream.getAudioTracks();
+      for (const entry of peersRef.current.values()) {
+        for (const sender of entry.pc.getSenders()) {
+          if (sender.track && tracks.some((t) => t.id === sender.track?.id)) {
+            try {
+              entry.pc.removeTrack(sender);
+            } catch {
+              // ignore if peer closed concurrently
+            }
+          }
+        }
+      }
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      localStreamRef.current = null;
+      if (myUserId) detachMeter(myUserId);
+    },
+    [detachMeter],
+  );
+
+  const unlockAudio = useCallback(() => {
+    if (meterCtxRef.current?.state === 'suspended') {
+      void meterCtxRef.current.resume().catch(() => {});
+    }
+    let anyAudio = false;
+    peersRef.current.forEach((entry, peerId) => {
+      if (entry.audioEl.srcObject) {
+        anyAudio = true;
+        attemptPlay(peerId, entry);
+      }
+    });
+    if (!anyAudio) {
+      setPlaybackBlocked(false);
+    }
+  }, [attemptPlay]);
+
+  // WebSocket voice signaling listener, TURN credential loader, & room lifecycle cleanup
   useEffect(() => {
     if (!roomId || !userId || !supported) {
       return;
@@ -437,8 +566,65 @@ export function useRoomVoice({
 
     const activeRoomId = roomId;
     const myUserId = userId;
+    let active = true;
+    let relayRequestId = 0;
+
+    const loadRelay = (): Promise<void> => {
+      const reqId = ++relayRequestId;
+      const promise = roomsApi
+        .getIceServers(activeRoomId)
+        .then(({ iceServers, relayConfigured }) => {
+          if (!active || reqId !== relayRequestId) return;
+          if (!relayConfigured || iceServers.length === 0) {
+            console.warn('[voice] TURN relay is not configured on backend; using STUN fallback only.');
+          }
+          relayServersRef.current = iceServers;
+          const combined = getIceServers();
+          for (const [peerId, entry] of [...peersRef.current.entries()]) {
+            try {
+              entry.pc.setConfiguration({ iceServers: combined });
+            } catch {
+              // ignore if peer is closed or browser rejects config update
+            }
+            if (iceServers.length > 0 && entry.pc.connectionState !== 'connected') {
+              if (
+                entry.pc.signalingState === 'stable' &&
+                typeof entry.pc.restartIce === 'function'
+              ) {
+                try {
+                  entry.pc.restartIce();
+                } catch {
+                  // ignore
+                }
+              } else if (
+                entry.pc.connectionState === 'failed' ||
+                entry.pc.connectionState === 'disconnected'
+              ) {
+                closePeer(peerId);
+                if (micOnRef.current && localStreamRef.current && !blockedSetRef.current.has(peerId)) {
+                  ensurePeerConnection(peerId, activeRoomId, myUserId);
+                }
+              }
+            }
+          }
+        })
+        .catch(() => {
+          if (!active || reqId !== relayRequestId) return;
+          console.warn('[voice] Failed to load TURN relay credentials; using STUN fallback only.');
+        });
+      relayPendingRef.current = promise;
+      return promise;
+    };
+
+    void loadRelay();
+    const relayRefreshTimer = window.setInterval(() => {
+      if (!document.hidden) void loadRelay();
+    }, RELAY_REFRESH_INTERVAL_MS);
 
     const handleSignalOffer = async (fromUserId: string, sdp: RTCSessionDescriptionInit) => {
+      if (blockedSetRef.current.has(fromUserId)) return;
+      await waitForRelay();
+      if (!active || blockedSetRef.current.has(fromUserId)) return;
       const entry = ensurePeerConnection(fromUserId, activeRoomId, myUserId);
       if (!entry) return;
       const { pc } = entry;
@@ -470,6 +656,7 @@ export function useRoomVoice({
     };
 
     const handleSignalAnswer = async (fromUserId: string, sdp: RTCSessionDescriptionInit) => {
+      if (blockedSetRef.current.has(fromUserId)) return;
       const entry = peersRef.current.get(fromUserId);
       if (!entry) return;
       try {
@@ -491,6 +678,7 @@ export function useRoomVoice({
     };
 
     const handleSignalIce = async (fromUserId: string, candidate: RTCIceCandidateInit) => {
+      if (blockedSetRef.current.has(fromUserId)) return;
       const entry = peersRef.current.get(fromUserId);
       if (!entry) {
         const queued = pendingIceByUserRef.current.get(fromUserId) ?? [];
@@ -515,19 +703,58 @@ export function useRoomVoice({
     };
 
     const unsub = realtimeClient.addListener((event) => {
+      if (event.type === 'session:replaced') {
+        releaseLocalMic(myUserId);
+        for (const peerId of [...peersRef.current.keys()]) {
+          closePeer(peerId);
+        }
+        setMicOn(false);
+        setPlaybackBlocked(false);
+        const msg = event.message ?? 'Your account was opened in another tab or device.';
+        setVoiceError(msg);
+        onNoticeRef.current?.(msg);
+        return;
+      }
+
+      if (
+        event.type === 'error' &&
+        (event.code === 'VOICE_RATE_LIMITED' || event.code === 'VOICE_SIGNAL_FAILED')
+      ) {
+        setVoiceError(event.message ?? 'Voice signaling failed. Please try again.');
+        return;
+      }
+
       if (event.type === 'room:subscribed' && event.roomId === activeRoomId) {
+        // Clear any dead/disconnected peers after WebSocket reconnect before re-syncing
+        for (const [peerId, entry] of [...peersRef.current.entries()]) {
+          const st = entry.pc.connectionState;
+          if (st === 'failed' || st === 'disconnected' || st === 'closed') {
+            closePeer(peerId);
+          }
+        }
         realtimeClient.sendVoiceSyncRequest(activeRoomId);
         realtimeClient.sendVoiceState(activeRoomId, micOnRef.current, true);
+        if (micOnRef.current && localStreamRef.current) {
+          void waitForRelay().then(() => {
+            if (!active || !micOnRef.current || !localStreamRef.current) return;
+            for (const peerId of roomPlayersRef.current) {
+              if (peerId !== myUserId && !blockedSetRef.current.has(peerId)) {
+                ensurePeerConnection(peerId, activeRoomId, myUserId);
+              }
+            }
+          });
+        }
         return;
       }
 
       if (event.roomId !== activeRoomId) return;
 
       if (event.type === 'voice:sync-request' && event.userId && event.userId !== myUserId) {
+        if (blockedSetRef.current.has(event.userId)) return;
         // Reply with our current mic state so newcomers immediately see our status
         realtimeClient.sendVoiceState(activeRoomId, micOnRef.current, true);
         // If our mic is already active, proactively connect (or recreate dead peer) to the newcomer
-        if (localStreamRef.current) {
+        if (micOnRef.current && localStreamRef.current) {
           const existing = peersRef.current.get(event.userId);
           if (existing) {
             closePeer(event.userId);
@@ -539,6 +766,7 @@ export function useRoomVoice({
 
       if (event.type === 'voice:state' && event.userId && event.userId !== myUserId) {
         const peerId = event.userId;
+        if (blockedSetRef.current.has(peerId)) return;
         const peerMicOn = Boolean(event.micOn);
         const peerJoined = event.joined !== false;
         setRemoteMicByUserId((prev) => {
@@ -553,6 +781,13 @@ export function useRoomVoice({
         });
         if (!peerJoined) {
           closePeer(peerId);
+        } else if (micOnRef.current && localStreamRef.current) {
+          // Recover one-way voice when speaker reconnects and a listen-only peer replies with voice:state
+          const existing = peersRef.current.get(peerId);
+          const state = existing?.pc.connectionState;
+          if (!existing || state === 'failed' || state === 'disconnected' || state === 'closed') {
+            ensurePeerConnection(peerId, activeRoomId, myUserId);
+          }
         }
         return;
       }
@@ -607,6 +842,10 @@ export function useRoomVoice({
     realtimeClient.sendVoiceState(activeRoomId, micOnRef.current, true);
 
     return () => {
+      active = false;
+      window.clearInterval(relayRefreshTimer);
+      relayServersRef.current = [];
+      relayPendingRef.current = null;
       voiceGenRef.current += 1;
       unsub();
       realtimeClient.sendVoiceState(activeRoomId, false, false);
@@ -614,30 +853,35 @@ export function useRoomVoice({
       for (const peerId of [...peersRef.current.keys()]) {
         closePeer(peerId);
       }
-      if (localStreamRef.current) {
-        for (const track of localStreamRef.current.getTracks()) {
-          track.stop();
-        }
-        localStreamRef.current = null;
-      }
-      detachMeter(myUserId);
+      releaseLocalMic(myUserId);
       if (meterCtxRef.current) {
         void meterCtxRef.current.close().catch(() => {});
         meterCtxRef.current = null;
       }
       setMicOn(false);
       setMicBusy(false);
+      setPlaybackBlocked(false);
       setRemoteMicByUserId({});
       setMutedPeers({});
       setSpeakingByUserId({});
       setVoiceError(null);
     };
-  }, [roomId, userId, supported, ensurePeerConnection, closePeer, detachMeter]);
+  }, [
+    roomId,
+    userId,
+    supported,
+    ensurePeerConnection,
+    closePeer,
+    getIceServers,
+    waitForRelay,
+    releaseLocalMic,
+  ]);
 
-  // Prune peers who left the room roster
+  // Prune peers who left the room roster or were blocked
   useEffect(() => {
     if (!room) return;
-    const validIds = new Set(room.players.map((p) => p.id));
+    const blocked = new Set(blockedPlayerIds);
+    const validIds = new Set(room.players.map((p) => p.id).filter((id) => !blocked.has(id)));
     for (const peerId of [...peersRef.current.keys()]) {
       if (!validIds.has(peerId)) {
         closePeer(peerId);
@@ -672,7 +916,7 @@ export function useRoomVoice({
       }
       return changed ? next : prev;
     });
-  }, [room, closePeer]);
+  }, [room, blockedPlayerIds, closePeer]);
 
   const toggleMic = useCallback(async () => {
     if (!roomId || !userId || micBusy) return;
@@ -684,49 +928,34 @@ export function useRoomVoice({
     }
 
     // Resume meter AudioContext and unlock audio elements on user gesture
-    if (meterCtxRef.current?.state === 'suspended') {
-      void meterCtxRef.current.resume().catch(() => {});
-    }
-    peersRef.current.forEach((entry) => {
-      if (entry.audioEl.srcObject && entry.audioEl.paused) {
-        void entry.audioEl.play().catch(() => {});
-      }
-    });
+    unlockAudio();
 
-    // Fast path: already have mic stream -> instant 0ms track toggle
-    if (localStreamRef.current) {
-      const nextMicOn = !micOnRef.current;
-      for (const track of localStreamRef.current.getAudioTracks()) {
-        track.enabled = nextMicOn;
-      }
-      setMicOn(nextMicOn);
+    // Turning mic OFF: release capture immediately so browser mic indicator turns off
+    if (micOnRef.current || localStreamRef.current) {
+      voiceGenRef.current += 1;
+      releaseLocalMic(userId);
+      setMicOn(false);
       setVoiceError(null);
-      realtimeClient.sendVoiceState(roomId, nextMicOn, true);
-
-      // Ensure connections exist with all other room members when turning mic ON
-      if (nextMicOn) {
-        for (const peerId of roomPlayersRef.current) {
-          if (peerId !== userId) {
-            ensurePeerConnection(peerId, roomId, userId);
-          }
-        }
-      }
+      realtimeClient.sendVoiceState(roomId, false, true);
       return;
     }
 
-    // First-time mic activation: request microphone permission
-    const gen = voiceGenRef.current;
+    // Turning mic ON: request microphone capture and wait briefly for TURN relay config
+    const gen = ++voiceGenRef.current;
     setMicBusy(true);
     setVoiceError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
+      const [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        }),
+        waitForRelay(),
+      ]);
 
       if (voiceGenRef.current !== gen) {
         for (const track of stream.getTracks()) {
@@ -740,9 +969,9 @@ export function useRoomVoice({
       setMicOn(true);
       realtimeClient.sendVoiceState(roomId, true, true);
 
-      // Attach audio track to existing peers & connect to any other players in the room
+      // Attach audio track to existing peers & connect to any other non-blocked players in the room
       for (const peerId of roomPlayersRef.current) {
-        if (peerId === userId) continue;
+        if (peerId === userId || blockedSetRef.current.has(peerId)) continue;
         const existing = peersRef.current.get(peerId);
         if (existing) {
           const existingTrackIds = new Set(
@@ -773,25 +1002,42 @@ export function useRoomVoice({
         setMicBusy(false);
       }
     }
-  }, [roomId, userId, micBusy, supported, attachMeter, ensurePeerConnection]);
+  }, [
+    roomId,
+    userId,
+    micBusy,
+    supported,
+    attachMeter,
+    ensurePeerConnection,
+    releaseLocalMic,
+    unlockAudio,
+    waitForRelay,
+  ]);
 
   const toggleSpeaker = useCallback(() => {
     if (meterCtxRef.current?.state === 'suspended') {
       void meterCtxRef.current.resume().catch(() => {});
     }
+    // If browser blocked autoplay while speaker is already ON, first tap unlocks playback instead of muting
+    if (speakerOnRef.current && playbackBlockedRef.current) {
+      unlockAudio();
+      return;
+    }
     setSpeakerOn((prev) => {
       const next = !prev;
       if (next) {
         // Resume any deferred remote audio playback on user gesture
-        peersRef.current.forEach((entry) => {
+        peersRef.current.forEach((entry, peerId) => {
           if (entry.audioEl.srcObject && entry.audioEl.paused) {
-            void entry.audioEl.play().catch(() => {});
+            attemptPlay(peerId, entry);
           }
         });
+      } else {
+        setPlaybackBlocked(false);
       }
       return next;
     });
-  }, []);
+  }, [attemptPlay, unlockAudio]);
 
   const togglePeerMute = useCallback(
     (peerUserId: string) => {
@@ -819,7 +1065,7 @@ export function useRoomVoice({
         });
         const entry = peersRef.current.get(peerUserId);
         if (entry && entry.audioEl.srcObject && entry.audioEl.paused) {
-          void entry.audioEl.play().catch(() => {});
+          attemptPlay(peerUserId, entry);
         }
         return;
       }
@@ -834,7 +1080,12 @@ export function useRoomVoice({
         return next;
       });
     },
-    [userId],
+    [userId, attemptPlay],
+  );
+
+  const isBlocked = useCallback(
+    (peerUserId: string) => blockedSetRef.current.has(peerUserId),
+    [],
   );
 
   const clearVoiceError = useCallback(() => setVoiceError(null), []);
@@ -844,12 +1095,15 @@ export function useRoomVoice({
     micOn,
     micBusy,
     speakerOn,
+    playbackBlocked,
     remoteMicByUserId,
     mutedPeers,
     speakingByUserId,
     voiceError,
+    isBlocked,
     toggleMic,
     toggleSpeaker,
+    unlockAudio,
     togglePeerMute,
     clearVoiceError,
   };

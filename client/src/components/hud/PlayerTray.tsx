@@ -32,6 +32,7 @@ interface PlayerTrayProps {
   canRoll: boolean;
   rolling: boolean;
   diceValue: number | null;
+  landingMs?: number | null;
   finishProgress: number;
   tokensToWin?: TokensToWin;
   teamMode?: boolean;
@@ -54,6 +55,7 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
   canRoll,
   rolling,
   diceValue,
+  landingMs,
   finishProgress,
   tokensToWin = 4,
   teamMode = false,
@@ -79,6 +81,7 @@ export const PlayerTray: React.FC<PlayerTrayProps> = ({
     <Dice3D
       value={diceValue}
       rolling={rolling}
+      landingMs={landingMs}
       canRoll={canRoll}
       active={isTurn}
       color={color}

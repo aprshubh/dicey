@@ -7,9 +7,11 @@ import type { RoomDocument } from './room.types.js';
 export const ROOM_PREFIX = 'dicey:room:';
 export const ROOM_CODE_PREFIX = 'dicey:room-code:';
 export const ROOM_CHAT_PREFIX = 'dicey:room-chat:';
+export const ROOM_CHAT_ARCHIVE_PREFIX = 'dicey:room-chat-archive:';
 export const TURN_DEADLINES_KEY = 'dicey:room:turn-deadlines';
 export const PUBLIC_ROOMS_KEY = 'dicey:rooms:public';
 export const ROOM_TTL_SECONDS = 24 * 60 * 60;
+export const ROOM_CHAT_ARCHIVE_TTL_SECONDS = 15 * 60;
 export const ROOM_COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
 export const OPPOSITE_COLOR: Record<PlayerColor, PlayerColor> = {
     red: 'yellow',
@@ -20,6 +22,7 @@ export const OPPOSITE_COLOR: Record<PlayerColor, PlayerColor> = {
 
 export const roomKey = (id: string): string => `${ROOM_PREFIX}${id}`;
 export const roomChatKey = (roomId: string): string => `${ROOM_CHAT_PREFIX}${roomId}`;
+export const roomChatArchiveKey = (roomId: string): string => `${ROOM_CHAT_ARCHIVE_PREFIX}${roomId}`;
 
 const ROOM_CAS_SCRIPT = `
 local current = redis.call('GET', KEYS[1])
@@ -41,6 +44,12 @@ if ARGV[7] ~= '' then
     redis.call('ZADD', KEYS[6], tonumber(ARGV[7]), ARGV[5])
 else
     redis.call('ZREM', KEYS[6], ARGV[5])
+end
+if ARGV[9] == '1' then
+    if redis.call('EXISTS', KEYS[7]) == 1 then
+        redis.call('RENAME', KEYS[7], KEYS[8])
+        redis.call('EXPIRE', KEYS[8], tonumber(ARGV[10]))
+    end
 end
 return 1
 `;
@@ -104,6 +113,8 @@ export const saveRoom = async (
             'dicey:match-history:pending',
             TURN_DEADLINES_KEY,
             PUBLIC_ROOMS_KEY,
+            roomChatKey(room.id),
+            roomChatArchiveKey(room.id),
         ],
         arguments: [
             String(expectedRevision),
@@ -114,14 +125,11 @@ export const saveRoom = async (
             deadlineArg,
             publicScoreArg,
             historyId,
+            room.status === 'finished' ? '1' : '0',
+            String(ROOM_CHAT_ARCHIVE_TTL_SECONDS),
         ],
     });
     if (Number(result) === -1) throw new NotFoundError('Room not found or expired');
     if (Number(result) !== 1) throw new ConflictError('Room changed. Refresh the room state and retry.');
-    if (room.status === 'finished') {
-        await redisClient.del(roomChatKey(room.id)).catch((error: unknown) => {
-            console.error('Room chat cleanup failed:', error);
-        });
-    }
     await publishRoom(room);
 };

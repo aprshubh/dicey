@@ -1,0 +1,10 @@
+{
+  "minVersion": "1.0.0",
+  "latestVersion": "1.0.0",
+  "maintenance": false,
+  "maintenanceMessage": "",
+  "storeUrl": {
+    "android": "https://play.google.com/store/apps/details?id=in.dicey.arcade",
+    "web": "https://www.dicey.in"
+  }
+}

@@ -37,7 +37,39 @@ export interface CreateRoomOptions {
   snlEntryRule?: SnlEntryRule;
 }
 
+export interface VoiceIceResponse {
+  iceServers: RTCIceServer[];
+  relayConfigured: boolean;
+}
+
+export type RoomReportReason = 'harassment' | 'hate' | 'spam' | 'other';
+
 export const roomsApi = {
+  async reportPlayer(
+    roomId: string,
+    playerId: string,
+    reason: RoomReportReason,
+    messageId?: string,
+  ): Promise<void> {
+    await request(`/rooms/${roomId}/reports`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId, reason, messageId }),
+    });
+  },
+
+  async getIceServers(roomId: string): Promise<VoiceIceResponse> {
+    const res = await request<{
+      success: boolean;
+      data: { iceServers?: RTCIceServer[]; relayConfigured?: boolean };
+    }>(`/rooms/${roomId}/voice/ice`);
+    const iceServers = Array.isArray(res.data?.iceServers) ? res.data.iceServers : [];
+    const relayConfigured =
+      typeof res.data?.relayConfigured === 'boolean'
+        ? res.data.relayConfigured
+        : iceServers.length > 0;
+    return { iceServers, relayConfigured };
+  },
+
   async createRoom(options: CreateRoomOptions = {}) {
     const res = await request<RoomResponse>('/rooms', {
       method: 'POST',

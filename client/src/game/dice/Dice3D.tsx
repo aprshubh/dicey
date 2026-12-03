@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, useAnimate, useReducedMotion } from 'motion/react';
+import { animate, motion, useAnimate, useMotionValue, useReducedMotion, type Transition } from 'motion/react';
 import {
   DICE_SHADOW_KEYFRAMES,
+  DICE_ROLL_DURATION,
   DICE_SIX_POP_KEYFRAMES,
   DICE_SIX_POP_OPTIONS,
   DICE_TOSS_OPTIONS,
@@ -21,6 +22,7 @@ import {
 export interface Dice3DProps {
   value: number | null;
   rolling: boolean;
+  landingMs?: number | null;
   canRoll: boolean;
   active: boolean;
   color: PlayerColor;
@@ -30,6 +32,7 @@ export interface Dice3DProps {
 export const Dice3D: React.FC<Dice3DProps> = ({
   value,
   rolling,
+  landingMs,
   canRoll,
   active,
   color,
@@ -37,41 +40,65 @@ export const Dice3D: React.FC<Dice3DProps> = ({
 }) => {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const initialFace = value ?? 6;
-  const [angles, setAngles] = useState<CubeAngles>(() => {
-    const base = FACE_ANGLES[initialFace] ?? FACE_ANGLES[6];
-    return { x: base.x, y: base.y, z: 0 };
-  });
+  const initial = FACE_ANGLES[initialFace] ?? FACE_ANGLES[6];
   const [rollCount, setRollCount] = useState(0);
-  const [isRollingAnim, setIsRollingAnim] = useState(false);
+  const rotateX = useMotionValue(initial.x);
+  const rotateY = useMotionValue(initial.y);
+  const rotateZ = useMotionValue(0);
 
   const [sceneScope, animateScene] = useAnimate();
   const [shadowScope, animateShadow] = useAnimate();
 
-  const anglesRef = useRef<CubeAngles>(angles);
-  anglesRef.current = angles;
   const wasRollingRef = useRef(false);
   const rolledValueForCycleRef = useRef<number | null>(null);
+  const awaitingResultRef = useRef(false);
   const spinVariantRef = useRef(0);
   const handledPointerDownRef = useRef(false);
 
-  const runTossArc = (variant: number) => {
+  const runTossArc = (variant: number, duration = DICE_ROLL_DURATION) => {
     if (prefersReducedMotion) return;
+    const timing = { ...DICE_TOSS_OPTIONS, duration };
 
     if (sceneScope.current) {
-      void animateScene(sceneScope.current, getDiceTossKeyframes(variant), DICE_TOSS_OPTIONS);
+      void animateScene(sceneScope.current, getDiceTossKeyframes(variant), timing);
     }
 
     if (shadowScope.current) {
-      void animateShadow(shadowScope.current, DICE_SHADOW_KEYFRAMES, DICE_TOSS_OPTIONS);
+      void animateShadow(shadowScope.current, DICE_SHADOW_KEYFRAMES, timing);
     }
   };
 
   useEffect(() => {
+    const current = { x: rotateX.get(), y: rotateY.get(), z: rotateZ.get() };
+    const target = FACE_ANGLES[value ?? 6] ?? FACE_ANGLES[6];
+    const spinTo = (angles: CubeAngles, timing: Transition) => {
+      void animate(rotateX, angles.x, timing);
+      void animate(rotateY, angles.y, timing);
+      void animate(rotateZ, angles.z, timing);
+    };
+    const turnTo = (extraX: number, extraY: number, dirX: 1 | -1, dirY: 1 | -1, dirZ: 1 | -1) => ({
+      x: nextSpinAngle(current.x, target.x, extraX, dirX),
+      y: nextSpinAngle(current.y, target.y, extraY, dirY),
+      z: nextSpinAngle(current.z, 0, 0, dirZ),
+    });
+    const rollTiming = getDiceCubeTransition(true, prefersReducedMotion);
+    const idleTiming = getDiceCubeTransition(false, prefersReducedMotion);
+    const landingTiming = typeof landingMs === 'number'
+      ? { ...rollTiming, duration: landingMs / 1000 }
+      : rollTiming;
+
+    if (prefersReducedMotion) {
+      rotateX.jump(target.x);
+      rotateY.jump(target.y);
+      rotateZ.jump(0);
+      if (rolling && !wasRollingRef.current) setRollCount((count) => count + 1);
+      wasRollingRef.current = rolling;
+      return;
+    }
+
     if (rolling && !wasRollingRef.current) {
       wasRollingRef.current = true;
-      setIsRollingAnim(true);
       setRollCount((c) => c + 1);
-
       const variant = spinVariantRef.current++;
       const dirX: 1 | -1 = variant % 2 === 0 ? 1 : -1;
       const dirY: 1 | -1 = variant % 3 === 0 ? -1 : 1;
@@ -79,77 +106,71 @@ export const Dice3D: React.FC<Dice3DProps> = ({
       const extraTurnsX = 2 + (variant % 2);
       const extraTurnsY = 2 + ((variant + 1) % 2);
 
-      runTossArc(variant);
+      runTossArc(variant, typeof landingMs === 'number' ? landingMs / 1000 : undefined);
 
-      if (value !== null && FACE_ANGLES[value]) {
-        rolledValueForCycleRef.current = value;
-        const target = FACE_ANGLES[value];
-        setAngles({
-          x: nextSpinAngle(anglesRef.current.x, target.x, extraTurnsX, dirX),
-          y: nextSpinAngle(anglesRef.current.y, target.y, extraTurnsY, dirY),
-          z: nextSpinAngle(anglesRef.current.z, 0, 0, dirZ),
-        });
-      } else {
+      if (landingMs === null) {
+        awaitingResultRef.current = true;
         rolledValueForCycleRef.current = null;
-        setAngles({
-          x: anglesRef.current.x + dirX * 720,
-          y: anglesRef.current.y + dirY * 720,
-          z: anglesRef.current.z + dirZ * 360,
-        });
+        spinTo({ x: current.x + 720, y: current.y - 720, z: current.z + 360 },
+          { duration: DICE_ROLL_DURATION, ease: 'linear', repeat: Infinity });
+        return;
       }
+      rolledValueForCycleRef.current = value;
+      spinTo(turnTo(extraTurnsX, extraTurnsY, dirX, dirY, dirZ), landingTiming);
+      return;
+    }
+
+    if (rolling && awaitingResultRef.current && typeof landingMs === 'number' &&
+        value !== null && FACE_ANGLES[value]) {
+      awaitingResultRef.current = false;
+      rolledValueForCycleRef.current = value;
+      spinTo(turnTo(0, 0, 1, -1, 1), landingTiming);
       return;
     }
 
     if (
       rolling &&
+      !awaitingResultRef.current &&
       value !== null &&
       value !== rolledValueForCycleRef.current &&
       FACE_ANGLES[value]
     ) {
       rolledValueForCycleRef.current = value;
-      const target = FACE_ANGLES[value];
-      setAngles({
-        x: nextSpinAngle(anglesRef.current.x, target.x, 1, 1),
-        y: nextSpinAngle(anglesRef.current.y, target.y, 1, 1),
-        z: nextSpinAngle(anglesRef.current.z, 0, 0, 1),
-      });
+      spinTo(turnTo(1, 1, 1, 1, 1), rollTiming);
       return;
     }
 
     if (!rolling && wasRollingRef.current) {
       wasRollingRef.current = false;
-      setIsRollingAnim(false);
-      if (value !== null && value !== rolledValueForCycleRef.current && FACE_ANGLES[value]) {
+      const failed = awaitingResultRef.current;
+      awaitingResultRef.current = false;
+      if (failed || value !== rolledValueForCycleRef.current) {
         rolledValueForCycleRef.current = value;
-        const target = FACE_ANGLES[value];
-        setAngles({
-          x: nextSpinAngle(anglesRef.current.x, target.x, 0, 1),
-          y: nextSpinAngle(anglesRef.current.y, target.y, 0, 1),
-          z: nextSpinAngle(anglesRef.current.z, 0, 0, 1),
-        });
+        spinTo(turnTo(0, 0, 1, failed ? -1 : 1, 1), idleTiming);
       }
-      if (!prefersReducedMotion && value === 6 && sceneScope.current) {
+      if (!failed && !prefersReducedMotion && value === 6 && sceneScope.current) {
         void animateScene(sceneScope.current, DICE_SIX_POP_KEYFRAMES, DICE_SIX_POP_OPTIONS);
       }
       return;
     }
 
     if (!rolling && value !== null && FACE_ANGLES[value]) {
-      const target = FACE_ANGLES[value];
-      const curXMod = ((anglesRef.current.x % 360) + 360) % 360;
-      const curYMod = ((anglesRef.current.y % 360) + 360) % 360;
-      const curZMod = ((anglesRef.current.z % 360) + 360) % 360;
+      const curXMod = ((current.x % 360) + 360) % 360;
+      const curYMod = ((current.y % 360) + 360) % 360;
+      const curZMod = ((current.z % 360) + 360) % 360;
       const tgtXMod = ((target.x % 360) + 360) % 360;
       const tgtYMod = ((target.y % 360) + 360) % 360;
       if (curXMod !== tgtXMod || curYMod !== tgtYMod || curZMod !== 0) {
-        setAngles({
-          x: nextSpinAngle(anglesRef.current.x, target.x, 0, 1),
-          y: nextSpinAngle(anglesRef.current.y, target.y, 0, 1),
-          z: nextSpinAngle(anglesRef.current.z, 0, 0, 1),
-        });
+        spinTo(turnTo(0, 0, 1, 1, 1), idleTiming);
       }
     }
-  }, [rolling, value]);
+  }, [rolling, value, landingMs, prefersReducedMotion]);
+
+  useEffect(() => () => {
+    rotateX.stop();
+    rotateY.stop();
+    rotateZ.stop();
+  }, [rotateX, rotateY, rotateZ]);
 
   const isSixLanded = !rolling && value === 6 && rollCount > 0;
 
@@ -190,21 +211,7 @@ export const Dice3D: React.FC<Dice3DProps> = ({
         <span ref={sceneScope} className="dice-scene">
           <motion.span
             className="dice-cube-3d"
-            initial={false}
-            animate={
-              prefersReducedMotion
-                ? {
-                    rotateX: FACE_ANGLES[value ?? 6]?.x ?? 0,
-                    rotateY: FACE_ANGLES[value ?? 6]?.y ?? 180,
-                    rotateZ: 0,
-                  }
-                : {
-                    rotateX: angles.x,
-                    rotateY: angles.y,
-                    rotateZ: angles.z,
-                  }
-            }
-            transition={getDiceCubeTransition(isRollingAnim, prefersReducedMotion)}
+            style={{ rotateX, rotateY, rotateZ }}
           >
             {FACES.map((face) => {
               const pips = PIP_COORDS[face];

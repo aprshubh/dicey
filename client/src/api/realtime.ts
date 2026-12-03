@@ -30,11 +30,22 @@ export type RealtimeEvent = {
   connectionStatus?: RealtimeConnectionStatus;
   latencyMs?: number | null;
   chatMessage?: ChatMessage;
+  clientMessageId?: string;
   messages?: ChatMessage[];
   invite?: RoomInviteEntry;
 };
 
 export type RealtimeListener = (event: RealtimeEvent) => void;
+
+function mergeChatMessages(previous: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const byId = new Map(previous.map((msg) => [msg.id, msg]));
+  for (const msg of incoming) {
+    byId.set(msg.id, msg);
+  }
+  return [...byId.values()]
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(-50);
+}
 
 class RealtimeClient {
   private static readonly MAX_CACHED_CHAT_ROOMS = 10;
@@ -42,6 +53,7 @@ class RealtimeClient {
   private pingTimer: number | null = null;
   private listeners: Set<RealtimeListener> = new Set();
   private currentRoomId: string | null = null;
+  private subscribedRoomId: string | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
   private connectionGeneration = 0;
@@ -50,24 +62,35 @@ class RealtimeClient {
   private connectionStatus: RealtimeConnectionStatus = 'disconnected';
   private latencyMs: number | null = null;
   private chatHistoryByRoom = new Map<string, ChatMessage[]>();
+  private chatRoundByRoom = new Map<string, number>();
 
   getConnectionStatus(): RealtimeConnectionStatus {
     return this.connectionStatus;
+  }
+
+  isSubscribedTo(roomId: string): boolean {
+    return this.subscribedRoomId === roomId && this.socket?.readyState === WebSocket.OPEN;
   }
 
   getCachedChatHistory(roomId: string): ChatMessage[] | null {
     return this.chatHistoryByRoom.get(roomId) ?? null;
   }
 
-  private setCachedChatHistory(roomId: string, messages: ChatMessage[]) {
+  clearCachedChatHistory(roomId: string): void {
+    this.chatHistoryByRoom.delete(roomId);
+  }
+
+  private mergeCachedChatHistory(roomId: string, incoming: ChatMessage[]) {
+    const existing = this.chatHistoryByRoom.get(roomId) ?? [];
     if (this.chatHistoryByRoom.has(roomId)) {
       this.chatHistoryByRoom.delete(roomId);
     }
-    this.chatHistoryByRoom.set(roomId, messages.slice(-50));
+    this.chatHistoryByRoom.set(roomId, mergeChatMessages(existing, incoming));
     while (this.chatHistoryByRoom.size > RealtimeClient.MAX_CACHED_CHAT_ROOMS) {
       const oldestKey = this.chatHistoryByRoom.keys().next().value;
       if (oldestKey === undefined) break;
       this.chatHistoryByRoom.delete(oldestKey);
+      this.chatRoundByRoom.delete(oldestKey);
     }
   }
 
@@ -110,6 +133,7 @@ class RealtimeClient {
       this.reconnectTimer = null;
     }
     this.connectionGeneration += 1;
+    this.subscribedRoomId = null;
     this.stopPing();
     if (this.socket) {
       const prev = this.socket;
@@ -153,16 +177,24 @@ class RealtimeClient {
       if (this.socket !== socket) return;
       try {
         const data = JSON.parse(event.data) as RealtimeEvent;
+        if (data.type === 'room:subscribed' && data.roomId === this.currentRoomId) {
+          this.subscribedRoomId = this.currentRoomId;
+        }
         if (data.serverTime) {
           syncServerClock(data.serverTime);
         }
-        if (data.type === 'room:chat-history' && data.roomId && Array.isArray(data.messages)) {
-          this.setCachedChatHistory(data.roomId, data.messages);
-        } else if (data.type === 'room:chat' && data.roomId && data.chatMessage) {
-          const prev = this.chatHistoryByRoom.get(data.roomId) ?? [];
-          if (!prev.some((m) => m.id === data.chatMessage!.id)) {
-            this.setCachedChatHistory(data.roomId, [...prev, data.chatMessage]);
+        if ((data.type === 'room:snapshot' || data.type === 'room:updated') && data.room) {
+          const nextRound = data.room.round ?? 1;
+          const prevRound = this.chatRoundByRoom.get(data.room.id);
+          if (prevRound !== undefined && nextRound > prevRound) {
+            this.chatHistoryByRoom.delete(data.room.id);
           }
+          this.chatRoundByRoom.set(data.room.id, nextRound);
+        }
+        if (data.type === 'room:chat-history' && data.roomId && Array.isArray(data.messages)) {
+          this.mergeCachedChatHistory(data.roomId, data.messages);
+        } else if (data.type === 'room:chat' && data.roomId && data.chatMessage) {
+          this.mergeCachedChatHistory(data.roomId, [data.chatMessage]);
         }
         if (data.type === 'pong' && this.lastPingSentAt !== null) {
           this.latencyMs = Math.max(1, Math.round(performance.now() - this.lastPingSentAt));
@@ -173,16 +205,23 @@ class RealtimeClient {
             latencyMs: this.latencyMs,
           });
         }
+        if (data.type === 'session:replaced') {
+          this.shouldReconnect = false;
+        }
         this.emit(data);
       } catch {
         // ignore non-json
       }
     };
 
-    socket.onclose = () => {
+    socket.onclose = (closeEvent) => {
       if (this.socket !== socket) return;
       this.socket = null;
+      this.subscribedRoomId = null;
       this.stopPing();
+      if (closeEvent.code === 4001) {
+        this.shouldReconnect = false;
+      }
       if (this.shouldReconnect && this.connectionGeneration === generation) {
         this.setConnectionStatus('reconnecting');
         this.scheduleReconnect(generation);
@@ -215,15 +254,23 @@ class RealtimeClient {
   }
 
   subscribe(roomId: string) {
+    if (this.currentRoomId !== roomId) this.subscribedRoomId = null;
     this.currentRoomId = roomId;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ type: 'room:subscribe', roomId }));
     }
   }
 
-  sendChatMessage(roomId: string, text: string): boolean {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({ type: 'room:chat', roomId, text }));
+  sendChatMessage(roomId: string, text: string, clientMessageId?: string): boolean {
+    if (this.isSubscribedTo(roomId) && this.socket) {
+      this.socket.send(
+        JSON.stringify({
+          type: 'room:chat',
+          roomId,
+          text,
+          ...(clientMessageId ? { clientMessageId } : {}),
+        }),
+      );
       return true;
     }
     return false;
@@ -301,7 +348,9 @@ class RealtimeClient {
       this.socket = null;
     }
     this.currentRoomId = null;
+    this.subscribedRoomId = null;
     this.chatHistoryByRoom.clear();
+    this.chatRoundByRoom.clear();
     this.setConnectionStatus('disconnected');
   }
 }

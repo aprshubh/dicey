@@ -1,3 +1,8 @@
+import {
+  isLegalRoutePath,
+  LEGAL_PAGES,
+  type LegalRoutePath,
+} from '../legal/pages.js';
 import { isSeoRoutePath, normalizePathname, type SeoRoutePath } from '../seo/pages.js';
 import type { GameType, OfflineMode, PlayerColor, SnlEntryRule, TokensToWin } from '../types.js';
 
@@ -26,6 +31,7 @@ export interface OnlineCreateSettings {
 export type AppRoute =
   | { kind: 'home' }
   | { kind: 'seo'; path: SeoRoutePath }
+  | { kind: 'legal'; path: LegalRoutePath }
   | { kind: 'offline-setup'; mode: OfflineMode; settings: OfflineQuerySettings }
   | { kind: 'offline-game'; mode: OfflineMode; settings: OfflineQuerySettings }
   | { kind: 'online-lobby'; tab: 'create'; settings: OnlineCreateSettings }
@@ -132,6 +138,10 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
     return { kind: 'seo', path: normalized };
   }
 
+  if (isLegalRoutePath(normalized)) {
+    return { kind: 'legal', path: normalized };
+  }
+
   // Offline setup & active game routes
   if (normalized === '/play/vs-computer') {
     return {
@@ -197,6 +207,18 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
     }
   }
 
+  const mobileJoinMatch = /^\/join\/([a-zA-Z0-9]+)$/.exec(normalized);
+  if (mobileJoinMatch) {
+    const code = sanitizeRoomCode(mobileJoinMatch[1]);
+    if (ROOM_CODE_RE.test(code)) {
+      return {
+        kind: 'online-room',
+        code,
+        playing: false,
+      };
+    }
+  }
+
   // Auth routes
   if (normalized === '/login') {
     return { kind: 'auth', mode: 'login', token: '', next: sanitizeNextPath(params.get('next')) };
@@ -244,7 +266,7 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
 
 export function isKnownRoute(pathname: string): boolean {
   const normalized = normalizePathname(pathname);
-  if (normalized === '/' || isSeoRoutePath(normalized)) return true;
+  if (normalized === '/' || isSeoRoutePath(normalized) || isLegalRoutePath(normalized)) return true;
   if (
     normalized === '/play/vs-computer' ||
     normalized === '/play/pass-and-play' ||
@@ -266,7 +288,9 @@ export function isKnownRoute(pathname: string): boolean {
     return true;
   }
   const roomMatch = /^\/online\/room\/([a-zA-Z0-9]+)(\/play)?$/.exec(normalized);
-  return Boolean(roomMatch && ROOM_CODE_RE.test(sanitizeRoomCode(roomMatch[1])));
+  if (roomMatch && ROOM_CODE_RE.test(sanitizeRoomCode(roomMatch[1]))) return true;
+  const mobileJoinMatch = /^\/join\/([a-zA-Z0-9]+)$/.exec(normalized);
+  return Boolean(mobileJoinMatch && ROOM_CODE_RE.test(sanitizeRoomCode(mobileJoinMatch[1])));
 }
 
 function buildOfflineQuery(mode: OfflineMode, settings: OfflineQuerySettings): string {
@@ -322,6 +346,8 @@ export function buildRouteUrl(route: AppRoute): string {
       return '/';
     case 'seo':
       return route.path;
+    case 'legal':
+      return route.path;
     case 'offline-setup':
       return `/play/${route.mode}${buildOfflineQuery(route.mode, route.settings)}`;
     case 'offline-game':
@@ -366,6 +392,8 @@ export function getRouteTitle(route: AppRoute): string | null {
     case 'home':
     case 'seo':
       return null; // handled by applySeoMeta
+    case 'legal':
+      return LEGAL_PAGES[route.path].title;
     case 'offline-setup':
       return route.mode === 'vs-computer'
         ? 'Setup: Play vs Computer | Dicey'

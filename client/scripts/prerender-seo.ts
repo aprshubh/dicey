@@ -10,6 +10,7 @@ import {
   buildPageStructuredData,
   type SeoPageConfig,
 } from '../src/seo/pages.js';
+import { LEGAL_ROUTE_LIST, type LegalPageConfig } from '../src/legal/pages.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -215,6 +216,107 @@ function buildPageHtml(template: string, page: SeoPageConfig): string {
   return html;
 }
 
+function renderLegalPageFallbackMarkup(page: LegalPageConfig): string {
+  const sections = page.sections
+    .map((section) => {
+      const paragraphs = section.paragraphs
+        .map((paragraph) => `<p class="seo-copy seo-copy-spaced">${escapeHtml(paragraph)}</p>`)
+        .join('');
+      const bullets = section.bullets
+        ? `<ul class="seo-bullet-list">${section.bullets.map((bullet) => `<li>${escapeHtml(bullet)}</li>`).join('')}</ul>`
+        : '';
+      return `<section class="seo-card"><h2 class="seo-heading">${escapeHtml(section.heading)}</h2>${paragraphs}${bullets}</section>`;
+    })
+    .join('');
+
+  const relatedLinks = LEGAL_ROUTE_LIST.filter((other) => other.path !== page.path)
+    .map(
+      (other) =>
+        `<a href="${escapeHtml(other.path)}" class="seo-guide-chip">${escapeHtml(other.navLabel)}</a>`,
+    )
+    .join('');
+
+  const ctaHtml = page.cta
+    ? `<div class="seo-landing-actions"><a href="${escapeHtml(page.cta.href)}" class="seo-cta-primary">${escapeHtml(page.cta.label)}</a></div>`
+    : '';
+
+  return `<main class="screen-shell home-shell seo-landing-shell">
+  <header class="home-header">
+    <a href="/" class="top-pill-btn"><span>←</span><span>DICEY HOME</span></a>
+    <a href="mailto:support@dicey.in" class="top-pill-btn room-pill-code">SUPPORT</a>
+  </header>
+  <article class="seo-landing-article">
+    <section class="seo-landing-hero">
+      <span class="sticker-tag">${escapeHtml(page.badge)}</span>
+      <h1 class="seo-landing-h1">${escapeHtml(page.h1)}</h1>
+      <p class="seo-landing-lead">${escapeHtml(page.lead)}</p>
+      <p class="seo-copy">Last updated: ${escapeHtml(page.updatedAt)}</p>
+      ${ctaHtml}
+    </section>
+    ${sections}
+    <nav class="seo-card" aria-label="Dicey legal and account links">
+      <h2 class="seo-heading">Legal &amp; Support</h2>
+      <div class="seo-guide-links">
+        <a href="/" class="seo-guide-chip">Play Dicey Home</a>
+        ${relatedLinks}
+      </div>
+    </nav>
+  </article>
+</main>`;
+}
+
+function buildLegalPageHtml(template: string, page: LegalPageConfig): string {
+  const canonicalUrl = `${SITE_ORIGIN}${page.path}`;
+  const escapedTitle = escapeHtml(page.title);
+  const escapedDescription = escapeHtml(page.description);
+
+  let html = template;
+  html = replaceMetaTag(html, /<html\s+lang="[^"]*"/i, `<html lang="en"`);
+  html = replaceMetaTag(html, /<title>[\s\S]*?<\/title>/i, `<title>${escapedTitle}</title>`);
+  html = replaceMetaTag(
+    html,
+    /<meta\s+name="description"[\s\S]*?\/>/i,
+    `<meta name="description" content="${escapedDescription}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/i,
+    `<link rel="canonical" href="${canonicalUrl}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<meta\s+property="og:title"[\s\S]*?\/>/i,
+    `<meta property="og:title" content="${escapedTitle}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<meta\s+property="og:description"[\s\S]*?\/>/i,
+    `<meta property="og:description" content="${escapedDescription}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<meta\s+property="og:url"[\s\S]*?\/>/i,
+    `<meta property="og:url" content="${canonicalUrl}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+    `<meta name="twitter:title" content="${escapedTitle}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+    `<meta name="twitter:description" content="${escapedDescription}" />`,
+  );
+  html = replaceMetaTag(
+    html,
+    /<div\s+id="root"><\/div>/i,
+    `<div id="root">${renderLegalPageFallbackMarkup(page)}</div>`,
+  );
+
+  return html;
+}
+
 function main(): void {
   if (!fs.existsSync(templatePath)) {
     throw new Error(`dist/index.html not found at ${templatePath}. Run vite build first.`);
@@ -244,8 +346,16 @@ function main(): void {
     fs.writeFileSync(outPath, pageHtml, 'utf8');
   }
 
+  // 3. Prerender each legal & Play Store compliance page into dist/<slug>.html
+  for (const page of LEGAL_ROUTE_LIST) {
+    const slug = page.path.replace(/^\/+/, '');
+    const outPath = path.join(distDir, `${slug}.html`);
+    const pageHtml = buildLegalPageHtml(rawTemplate, page);
+    fs.writeFileSync(outPath, pageHtml, 'utf8');
+  }
+
   console.log(
-    `[prerender-seo] Generated static SEO HTML for / and ${SEO_ROUTE_LIST.length} landing pages.`,
+    `[prerender-seo] Generated static SEO HTML for /, ${SEO_ROUTE_LIST.length} landing pages, and ${LEGAL_ROUTE_LIST.length} legal pages.`,
   );
 }
 

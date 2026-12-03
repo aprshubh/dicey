@@ -21,6 +21,7 @@ import { soundFx } from '../audio/index.js';
 import { RoomChatPanel } from '../components/hud/RoomChatPanel.js';
 import { VoiceControls } from '../components/hud/VoiceControls.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
+import type { BlockedPlayersState } from '../hooks/useBlockedPlayers.js';
 import type { FriendsState } from '../hooks/useFriends.js';
 import type { RoomChatState } from '../hooks/useRoomChat.js';
 import type { RoomVoiceState } from '../hooks/useRoomVoice.js';
@@ -39,6 +40,7 @@ interface OnlineLobbyProps {
   connectionStatus?: RealtimeConnectionStatus;
   chat?: RoomChatState | null;
   voice?: RoomVoiceState | null;
+  blockedPlayersState?: BlockedPlayersState | null;
   friendsState?: FriendsState | null;
   onOpenFriends?: () => void;
   onReconnect?: () => void;
@@ -66,6 +68,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   connectionStatus,
   chat = null,
   voice = null,
+  blockedPlayersState = null,
   friendsState = null,
   onOpenFriends,
   onReconnect,
@@ -663,17 +666,29 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       {inviteOpen ? 'Hide Friends' : '+ Invite Friends'}
                     </button>
                   )}
-                  {voice && (
-                    <span
-                      className={`lobby-voice-status ${voice.micOn ? 'is-live' : !voice.speakerOn ? 'is-muted' : ''}`}
-                    >
-                      {voice.micOn
-                        ? 'Mic Live'
-                        : !voice.speakerOn
-                          ? 'Speaker Muted'
-                          : 'Voice Ready'}
-                    </span>
-                  )}
+                  {voice &&
+                    (voice.playbackBlocked && voice.speakerOn ? (
+                      <button
+                        type="button"
+                        className="top-pill-btn lobby-voice-status is-blocked"
+                        onClick={() => {
+                          soundFx.click();
+                          voice.unlockAudio();
+                        }}
+                      >
+                        Tap to Enable Audio
+                      </button>
+                    ) : (
+                      <span
+                        className={`lobby-voice-status ${voice.micOn ? 'is-live' : !voice.speakerOn ? 'is-muted' : ''}`}
+                      >
+                        {voice.micOn
+                          ? 'Mic Live'
+                          : !voice.speakerOn
+                            ? 'Speaker Muted'
+                            : 'Voice Ready'}
+                      </span>
+                    ))}
                 </div>
               </div>
 
@@ -819,7 +834,24 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         </span>
                       )}
                       {p && p.id === room.ownerId && <span className="host-tag">HOST</span>}
-                      {p && voice && (
+                      {p && !isSelf && blockedPlayersState && (
+                        <button
+                          type="button"
+                          className="top-pill-btn top-pill-muted"
+                          onClick={() => {
+                            soundFx.click();
+                            blockedPlayersState.toggleBlockedPlayer({ id: p.id, name: p.name });
+                          }}
+                          title={
+                            blockedPlayersState.isBlocked(p.id)
+                              ? `Unblock ${p.name}`
+                              : `Block ${p.name} (hides chat and voice)`
+                          }
+                        >
+                          {blockedPlayersState.isBlocked(p.id) ? 'Unblock' : 'Block'}
+                        </button>
+                      )}
+                      {p && voice && !voice.isBlocked(p.id) && (
                         <VoiceControls
                           isSelf={isSelf}
                           playerName={p.name}
@@ -900,12 +932,17 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       {room && chat && room.status !== 'finished' && (
         <RoomChatPanel
           open={chat.isOpen}
+          roomId={room.id}
           messages={chat.messages}
           currentUserId={user.id}
           error={chat.chatError}
           disabled={connectionStatus !== 'connected'}
+          draft={chat.draft}
+          onDraftChange={chat.setDraft}
+          sending={chat.sending}
           onClose={chat.closeChat}
           onSend={chat.sendMessage}
+          onBlockPlayer={blockedPlayersState?.toggleBlockedPlayer}
         />
       )}
     </div>

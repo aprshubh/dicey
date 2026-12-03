@@ -263,8 +263,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onSelectGame('ludo');
                 }}
               >
-                <span className="game-switch-title">Ludo</span>
-                <span className="game-switch-sub">Race your pawns</span>
+                <span className="game-switch-copy">
+                  <span className="game-switch-title">Ludo</span>
+                  <span className="game-switch-sub">Race your pawns</span>
+                </span>
+                <svg className="game-switch-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
               </button>
               <button
                 type="button"
@@ -276,8 +281,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onSelectGame('snakes_and_ladders');
                 }}
               >
-                <span className="game-switch-title">Snakes &amp; Ladders</span>
-                <span className="game-switch-sub">Climb to 100</span>
+                <span className="game-switch-copy">
+                  <span className="game-switch-title">Snakes &amp; Ladders</span>
+                  <span className="game-switch-sub">Climb to 100</span>
+                </span>
+                <svg className="game-switch-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
               </button>
             </div>
           </section>
@@ -343,9 +353,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <svg className="mode-watermark" viewBox="0 0 48 48" aria-hidden="true">
                     <path fillRule="evenodd" d="M9 11c-4 2-6 7-7 17-1 8 3 12 8 10 3-1 6-5 8-6h12c2 1 5 5 8 6 5 2 9-2 8-10-1-10-3-15-7-17-5-3-25-3-30 0Zm5 6a2 2 0 0 1 2 2v2h2a2 2 0 0 1 0 4h-2v2a2 2 0 0 1-4 0v-2h-2a2 2 0 0 1 0-4h2v-2a2 2 0 0 1 2-2Zm20 0a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Zm0 9a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Zm-4.5-4.5a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Zm9 0a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Z" />
                   </svg>
-                  <span className="bento-tile-copy">
-                    <strong>Vs. computer</strong>
-                    <span>Play against bots</span>
+                  <span className="bento-tile-footer">
+                    <span className="bento-tile-copy">
+                      <strong>Vs. computer</strong>
+                      <span>Play against bots</span>
+                    </span>
+                    <span className="bento-tile-chevron" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </span>
                   </span>
                 </button>
 
@@ -367,9 +384,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <circle cx="35" cy="12" r="7" />
                     <path d="M2 41v-3a14 14 0 0 1 28 0v3H2Zm31-7a17 17 0 0 0-6-10 12 12 0 0 1 20 9v1H33Z" />
                   </svg>
-                  <span className="bento-tile-copy">
-                    <strong>Pass &amp; play</strong>
-                    <span>Share this device</span>
+                  <span className="bento-tile-footer">
+                    <span className="bento-tile-copy">
+                      <strong>Pass &amp; play</strong>
+                      <span>Share this device</span>
+                    </span>
+                    <span className="bento-tile-chevron" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </span>
                   </span>
                 </button>
               </div>

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { redisClient } from '../src/config/redis.js';
 import User from '../src/modules/auth/auth.model.js';
 import authService from '../src/modules/auth/auth.service.js';
-import { getCookieOptions } from '../src/modules/auth/auth.controller.js';
+import { authController, getCookieOptions, isMobileClient } from '../src/modules/auth/auth.controller.js';
 import {
     ServiceUnavailableError,
     TooManyRequestsError,
@@ -693,6 +693,122 @@ const runAuthUnitTests = async () => {
     await cleanupUserAuthRedisKeys(delUserId, delEmail);
     await assertDeleteAccountOtpDailyLimitNotReached(delUserId);
     console.log('✓ Delete account OTP, 3/day rate limit, rollback, and cleanup verified');
+
+    // 14. Mobile client JSON token delivery (X-Client-Type: mobile) without leaking tokens to web
+    assert.equal(isMobileClient({ headers: { 'x-client-type': 'mobile' } } as never), true);
+    assert.equal(isMobileClient({ headers: { 'x-client-type': 'MOBILE' } } as never), true);
+    assert.equal(isMobileClient({ headers: {} } as never), false);
+    assert.equal(isMobileClient({ headers: { 'x-client-type': 'web' } } as never), false);
+
+    const mockRes = () => {
+        const headers: Record<string, string> = {};
+        const cookies: Record<string, string> = {};
+        let statusCode = 0;
+        let body: unknown = null;
+        return {
+            headers,
+            cookies,
+            get statusCode() {
+                return statusCode;
+            },
+            get body() {
+                return body;
+            },
+            cookie(name: string, val: string) {
+                cookies[name] = val;
+                return this;
+            },
+            clearCookie() {
+                return this;
+            },
+            setHeader(name: string, val: string) {
+                headers[name.toLowerCase()] = val;
+                return this;
+            },
+            status(code: number) {
+                statusCode = code;
+                return this;
+            },
+            json(payload: unknown) {
+                body = payload;
+                return this;
+            },
+        };
+    };
+
+    const origLogin = authService.login;
+    const origRefresh = authService.refreshTokens;
+    const origChangePwd = authService.changePassword;
+    try {
+        const fakeUser = { id: userId, name: 'Mobile User', email: 'm@example.com', role: 'user' };
+        const fakeTokens = { accessToken: 'access-jwt-123', refreshToken: 'refresh-jwt-456' };
+        authService.login = (async () => ({ user: fakeUser, tokens: fakeTokens })) as unknown as typeof authService.login;
+        authService.refreshTokens = (async () => ({ tokens: fakeTokens })) as unknown as typeof authService.refreshTokens;
+        authService.changePassword = (async () => ({ tokens: fakeTokens })) as unknown as typeof authService.changePassword;
+
+        // Web login: cookies set, NO tokens in JSON body
+        const webLoginRes = mockRes();
+        await authController.login(
+            { headers: {}, body: {}, ip: '127.0.0.1', socket: {} } as never,
+            webLoginRes as never,
+            (err) => { if (err) throw err; },
+        );
+        assert.equal(webLoginRes.statusCode, 200);
+        assert.equal(webLoginRes.cookies.accessToken, fakeTokens.accessToken);
+        assert.equal((webLoginRes.body as { data: Record<string, unknown> }).data.accessToken, undefined);
+        assert.equal((webLoginRes.body as { data: Record<string, unknown> }).data.refreshToken, undefined);
+
+        // Mobile login: cookies set + tokens in JSON body + Cache-Control: no-store
+        const mobileLoginRes = mockRes();
+        await authController.login(
+            { headers: { 'x-client-type': 'mobile' }, body: {}, ip: '127.0.0.1', socket: {} } as never,
+            mobileLoginRes as never,
+            (err) => { if (err) throw err; },
+        );
+        assert.equal(mobileLoginRes.statusCode, 200);
+        assert.equal(mobileLoginRes.headers['cache-control'], 'no-store');
+        assert.equal((mobileLoginRes.body as { data: Record<string, unknown> }).data.accessToken, fakeTokens.accessToken);
+        assert.equal((mobileLoginRes.body as { data: Record<string, unknown> }).data.refreshToken, fakeTokens.refreshToken);
+
+        // Mobile refresh: returns rotated tokens in JSON body
+        const mobileRefreshRes = mockRes();
+        await authController.refreshToken(
+            { headers: { 'x-client-type': 'mobile' }, cookies: {}, body: { refreshToken: 'old-rt' }, ip: '127.0.0.1', socket: {} } as never,
+            mobileRefreshRes as never,
+            (err) => { if (err) throw err; },
+        );
+        assert.equal(mobileRefreshRes.statusCode, 200);
+        assert.equal(mobileRefreshRes.headers['cache-control'], 'no-store');
+        assert.equal((mobileRefreshRes.body as { data: Record<string, unknown> }).data.accessToken, fakeTokens.accessToken);
+        assert.equal((mobileRefreshRes.body as { data: Record<string, unknown> }).data.refreshToken, fakeTokens.refreshToken);
+
+        // Web refresh: does NOT include tokens in JSON body
+        const webRefreshRes = mockRes();
+        await authController.refreshToken(
+            { headers: {}, cookies: { refreshToken: 'old-rt' }, body: {}, ip: '127.0.0.1', socket: {} } as never,
+            webRefreshRes as never,
+            (err) => { if (err) throw err; },
+        );
+        assert.equal(webRefreshRes.statusCode, 200);
+        assert.equal((webRefreshRes.body as { data?: unknown }).data, undefined);
+
+        // Mobile change-password: returns rotated tokens in JSON body
+        const mobileChangeRes = mockRes();
+        await authController.changePassword(
+            { headers: { 'x-client-type': 'mobile' }, user: { userId }, body: {}, ip: '127.0.0.1', socket: {} } as never,
+            mobileChangeRes as never,
+            (err) => { if (err) throw err; },
+        );
+        assert.equal(mobileChangeRes.statusCode, 200);
+        assert.equal(mobileChangeRes.headers['cache-control'], 'no-store');
+        assert.equal((mobileChangeRes.body as { data: Record<string, unknown> }).data.accessToken, fakeTokens.accessToken);
+        assert.equal((mobileChangeRes.body as { data: Record<string, unknown> }).data.refreshToken, fakeTokens.refreshToken);
+    } finally {
+        authService.login = origLogin;
+        authService.refreshTokens = origRefresh;
+        authService.changePassword = origChangePwd;
+    }
+    console.log('✓ Mobile JSON token delivery & web cookie-only isolation passed');
 };
 
 runAuthUnitTests().catch((err) => {

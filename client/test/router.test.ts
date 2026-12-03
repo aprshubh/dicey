@@ -225,3 +225,22 @@ test('generates appropriate titles and sanitizes room codes', () => {
   );
   assert.equal(sanitizeRoomCode('a1-b2 c3!'), 'A1B2C3');
 });
+
+test('parses legal pages and mobile /join/:code invite links', () => {
+  assert.deepEqual(parseRoute('/privacy'), { kind: 'legal', path: '/privacy' });
+  assert.deepEqual(parseRoute('/terms/'), { kind: 'legal', path: '/terms' });
+  assert.deepEqual(parseRoute('/delete-account'), { kind: 'legal', path: '/delete-account' });
+  assert.equal(isKnownRoute('/privacy'), true);
+  assert.equal(isKnownRoute('/terms'), true);
+  assert.equal(isKnownRoute('/delete-account'), true);
+  assert.equal(buildRouteUrl({ kind: 'legal', path: '/privacy' }), '/privacy');
+  assert.equal(getRouteTitle({ kind: 'legal', path: '/privacy' }), 'Privacy Policy | Dicey');
+
+  assert.deepEqual(parseRoute('/join/ab12cd'), {
+    kind: 'online-room',
+    code: 'AB12CD',
+    playing: false,
+  });
+  assert.equal(isKnownRoute('/join/AB12CD'), true);
+  assert.equal(isKnownRoute('/join/SHORT'), false);
+});

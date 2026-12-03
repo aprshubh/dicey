@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
 import { DICE_SETTLE_MS } from '../animations/index.js';
 import {
   chooseBotMove,
@@ -97,6 +98,8 @@ export function useOfflineGame({
   flashBanner,
   clearBanner,
 }: UseOfflineGameOptions) {
+  const reduced = useReducedMotion();
+  const diceSettleMs = reduced ? 0 : DICE_SETTLE_MS;
   const initialSavedRef = useRef<PersistedOfflineMatch | null | undefined>(undefined);
   if (initialSavedRef.current === undefined) {
     initialSavedRef.current = loadSavedOfflineMatch();
@@ -261,7 +264,7 @@ export function useOfflineGame({
         }
 
         setOfflineGame(snlResult.state);
-      }, DICE_SETTLE_MS);
+      }, diceSettleMs);
       return;
     }
 
@@ -295,8 +298,8 @@ export function useOfflineGame({
       }
 
       setOfflineGame(result.state);
-    }, DICE_SETTLE_MS);
-  }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner]);
+    }, diceSettleMs);
+  }, [offlineGame, isOfflineRolling, isAnimatingMove, setLastDiceByColor, flashBanner, diceSettleMs]);
 
   // Offline Bot turn & Human single-move auto-play
   useEffect(() => {

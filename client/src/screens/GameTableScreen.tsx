@@ -15,6 +15,7 @@ import { Modal } from '../components/ui/Modal.js';
 import { COLOR_PALETTE } from '../constants/colors.js';
 import { BOARD_PERSPECTIVE, LudoBoard, SNL_BOARD_SIZE, SnlBoard, legalMovesForOnline } from '../game/index.js';
 import type { RoomChatState } from '../hooks/useRoomChat.js';
+import type { OnlineDiceRoll } from '../hooks/useOnlineRoom.js';
 import type { RoomVoiceState } from '../hooks/useRoomVoice.js';
 import type {
   GamePlayer,
@@ -32,6 +33,7 @@ interface GameTableScreenProps {
   user: IUser | null;
   lastOfflineConfig: OfflineSetupConfig | null;
   isRolling: boolean;
+  onlineRoll?: OnlineDiceRoll | null;
   isAnimatingMove: boolean;
   onlineBusy: boolean;
   opponentRollingColor: PlayerColor | null;
@@ -42,6 +44,7 @@ interface GameTableScreenProps {
   soundOn: boolean;
   chat?: RoomChatState | null;
   voice?: RoomVoiceState | null;
+  onBlockPlayer?: (player: { id: string; name: string }) => void;
   onToggleSound: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
@@ -61,6 +64,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   user,
   lastOfflineConfig,
   isRolling,
+  onlineRoll,
   isAnimatingMove,
   onlineBusy,
   opponentRollingColor,
@@ -71,6 +75,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   soundOn,
   chat = null,
   voice = null,
+  onBlockPlayer,
   onToggleSound,
   onOpenSettings,
   onExit,
@@ -167,10 +172,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       isTurn && activeGame && activeGame.diceValue !== null
         ? activeGame.diceValue
         : lastDiceByColor[color] ?? null;
-    const rolling = (isTurn && isRolling) || (!isOfflineScreen && opponentRollingColor === color);
+    const ownOnlineRoll = onlineRoll?.color === color ? onlineRoll : undefined;
+    const rolling = (isOfflineScreen ? isTurn && isRolling : !!ownOnlineRoll) ||
+      (!isOfflineScreen && opponentRollingColor === color);
 
     const trayVoice: PlayerTrayVoiceProps | null =
-      isVoiceAvailable && voice && player && user
+      isVoiceAvailable && voice && player && user && !voice.isBlocked(player.id)
         ? (() => {
             const isSelf = player.id === user.id;
             return {
@@ -200,6 +207,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         canRoll={canRollForColor(color)}
         rolling={rolling}
         diceValue={diceValue}
+        landingMs={ownOnlineRoll?.landingMs}
         finishProgress={finishProgress}
         tokensToWin={activeGame?.tokensToWin ?? 4}
         teamMode={Boolean(activeGame?.teamMode)}
@@ -420,6 +428,19 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </svg>
           </button>
 
+          {isVoiceAvailable && voice?.playbackBlocked && voice.speakerOn && (
+            <button
+              type="button"
+              className="top-pill-btn lobby-voice-status is-blocked"
+              onClick={() => {
+                soundFx.click();
+                voice.unlockAudio();
+              }}
+            >
+              Tap to Enable Audio
+            </button>
+          )}
+
           <button
             type="button"
             className="icon-pill-btn"
@@ -502,12 +523,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {isChatAvailable && chat && (
         <RoomChatPanel
           open={chat.isOpen}
+          roomId={room?.id ?? null}
           messages={chat.messages}
           currentUserId={user?.id ?? null}
           error={chat.chatError}
           disabled={connectionStatus !== 'connected'}
+          draft={chat.draft}
+          onDraftChange={chat.setDraft}
+          sending={chat.sending}
           onClose={chat.closeChat}
           onSend={chat.sendMessage}
+          onBlockPlayer={onBlockPlayer}
         />
       )}
 

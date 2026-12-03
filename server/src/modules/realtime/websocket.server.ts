@@ -15,6 +15,7 @@ import {
 import {
     MAX_CONNECTIONS_PER_USER,
     REALTIME_PATH,
+    SESSION_REPLACED_CLOSE_CODE,
     WebSocketPeer,
 } from './websocket.peer.js';
 
@@ -70,12 +71,6 @@ const acceptUpgrade = async (
     }
     const { userId, authVersion } = authTicket;
 
-    const existing = connectionsByUser.get(userId);
-    if ((existing?.size ?? 0) >= MAX_CONNECTIONS_PER_USER) {
-        writeHttpError(socket, 429, 'Too Many Requests');
-        return;
-    }
-
     const acceptKey = createHash('sha1')
         .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
         .digest('base64');
@@ -91,12 +86,45 @@ const acceptUpgrade = async (
     );
 
     const peer = new WebSocketPeer(userId, socket, authVersion);
+
+    // Enforce single active connection per account (MAX_CONNECTIONS_PER_USER = 1):
+    // displace older local and cross-instance connections for this userId so voice/game state stays isolated.
+    const existing = connectionsByUser.get(userId);
+    if (existing && existing.size >= MAX_CONNECTIONS_PER_USER) {
+        const toReplace = [...existing];
+        for (const oldPeer of toReplace) {
+            oldPeer.send({
+                type: 'session:replaced',
+                code: 'SESSION_REPLACED',
+                message: 'Your account was opened in another tab or device.',
+            });
+            oldPeer.close(SESSION_REPLACED_CLOSE_CODE, 'Replaced by a newer session');
+        }
+    }
+
     let userPeers = connectionsByUser.get(userId);
     if (!userPeers) {
         userPeers = new Set<WebSocketPeer>();
         connectionsByUser.set(userId, userPeers);
     }
     userPeers.add(peer);
+
+    if (redisClient.isReady) {
+        void redisClient
+            .publish(
+                'dicey:realtime',
+                JSON.stringify({
+                    type: 'auth:connection-replaced',
+                    userId,
+                    keepConnectionId: peer.connectionId,
+                    code: SESSION_REPLACED_CLOSE_CODE,
+                    reason: 'Replaced by a newer session',
+                }),
+            )
+            .catch(() => {
+                // Local connections were already replaced synchronously above
+            });
+    }
     peer.onText = (text) => {
         void handleClientMessage(peer, text).catch((error: unknown) => {
             logEvent('error', 'ws_message_error', {
@@ -139,6 +167,13 @@ export const closeUserRealtimeConnections = (
     if (peers && peers.size > 0) {
         const snapshot = [...peers];
         for (const peer of snapshot) {
+            if (code === SESSION_REPLACED_CLOSE_CODE) {
+                peer.send({
+                    type: 'session:replaced',
+                    code: 'SESSION_REPLACED',
+                    message: reason,
+                });
+            }
             peer.close(code, reason);
         }
     }
@@ -182,16 +217,39 @@ export const attachRealtimeServer = async (server: Server): Promise<void> => {
                 roomId?: string;
                 [key: string]: unknown;
             };
+            if (message.type === 'auth:connection-replaced' && typeof message.userId === 'string') {
+                const userPeers = connectionsByUser.get(message.userId);
+                const keepConnectionId = typeof message.keepConnectionId === 'string' ? message.keepConnectionId : '';
+                if (userPeers) {
+                    const code = typeof message.code === 'number' ? message.code : SESSION_REPLACED_CLOSE_CODE;
+                    const reason =
+                        typeof message.reason === 'string' ? message.reason : 'Replaced by a newer session';
+                    for (const peer of [...userPeers]) {
+                        if (peer.connectionId === keepConnectionId) continue;
+                        peer.send({
+                            type: 'session:replaced',
+                            code: 'SESSION_REPLACED',
+                            message: 'Your account was opened in another tab or device.',
+                        });
+                        peer.close(code, reason);
+                    }
+                }
+                return;
+            }
             if (message.type === 'auth:session-revoked' && typeof message.userId === 'string') {
                 const userPeers = connectionsByUser.get(message.userId);
                 if (userPeers) {
+                    const code = typeof message.code === 'number' ? message.code : 1008;
+                    const reason = typeof message.reason === 'string' ? message.reason : 'Session revoked';
                     for (const peer of [...userPeers]) {
-                        peer.close(
-                            typeof message.code === 'number' ? message.code : 1008,
-                            typeof message.reason === 'string'
-                                ? message.reason
-                                : 'Session revoked',
-                        );
+                        if (code === SESSION_REPLACED_CLOSE_CODE) {
+                            peer.send({
+                                type: 'session:replaced',
+                                code: 'SESSION_REPLACED',
+                                message: reason,
+                            });
+                        }
+                        peer.close(code, reason);
                     }
                 }
                 return;

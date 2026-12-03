@@ -4,8 +4,9 @@ import type { Socket } from 'node:net';
 export const REALTIME_PATH = '/realtime';
 export const MAX_FRAME_BYTES = 64 * 1024;
 export const MAX_FRAGMENTS = 16;
-export const MAX_CONNECTIONS_PER_USER = 5;
+export const MAX_CONNECTIONS_PER_USER = 1;
 export const MAX_MESSAGES_PER_SECOND = 100;
+export const SESSION_REPLACED_CLOSE_CODE = 4001;
 
 export type JsonMessage = Record<string, unknown>;
 

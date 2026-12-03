@@ -4,14 +4,16 @@ import { authenticate } from '../../shared/middlewares/authenticate.middleware.j
 import { rateLimiter } from '../../shared/middlewares/rate-limiter.middleware.js';
 import { validate } from '../../shared/middlewares/validate.middleware.js';
 import roomService, { roomChatKey } from './room.service.js';
+import { roomChatArchiveKey } from './room.store.js';
 import { RoomReport } from './room-report.model.js';
-import { getTurnCredentials } from './turn-credentials.js';
+import { getTurnIceConfig } from './turn-credentials.js';
 import User from '../auth/auth.model.js';
 import { redisClient } from '../../config/redis.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/index.js';
 import type { RoomChatMessage } from '../realtime/websocket.handlers.js';
 
 const router = Router();
+let turnUnconfiguredWarned = false;
 
 const createRoomSchema = z.object({
     body: z.object({
@@ -137,8 +139,12 @@ router.post('/:roomId/reports', roomReportLimiter, validate(reportSchema), async
 
     let messageText: string | undefined;
     if (messageId) {
-        const history = await redisClient.lRange(roomChatKey(roomId), -50, -1);
-        const message = history.map((raw) => JSON.parse(raw) as RoomChatMessage)
+        const [activeHistory, archivedHistory] = await Promise.all([
+            redisClient.lRange(roomChatKey(roomId), -50, -1),
+            redisClient.lRange(roomChatArchiveKey(roomId), -50, -1),
+        ]);
+        const message = [...activeHistory, ...archivedHistory]
+            .map((raw) => JSON.parse(raw) as RoomChatMessage)
             .find((entry) => entry.id === messageId && entry.senderId === playerId);
         if (!message) throw new NotFoundError('This message is no longer available. You can still report the player if they are in the room.');
         messageText = message.text;
@@ -157,8 +163,13 @@ router.get('/:roomId', roomReadLimiter, validate(roomIdSchema), asyncRoute(async
 router.get('/:roomId/voice/ice', roomReadLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {
     const userId = req.user!.userId;
     await roomService.getRoomForMember(getRoomId(req), userId);
+    const { iceServers, relayConfigured } = getTurnIceConfig(userId);
+    if (!relayConfigured && !turnUnconfiguredWarned) {
+        turnUnconfiguredWarned = true;
+        console.warn('[voice] TURN relay is not configured (TURN_URLS / TURN_SHARED_SECRET missing or invalid); clients will fall back to STUN only.');
+    }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, data: { iceServers: getTurnCredentials(userId) } });
+    res.json({ success: true, data: { iceServers, relayConfigured } });
 }));
 
 router.post('/:roomId/start', gameStartLimiter, validate(roomIdSchema), asyncRoute(async (req, res) => {

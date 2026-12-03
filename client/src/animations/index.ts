@@ -175,7 +175,10 @@ export const victoryCardVariants: Variants = {
 };
 
 export const DICE_ROLL_DURATION = 0.86;
-export const DICE_SETTLE_MS = 960;
+export const DICE_SETTLE_MS = DICE_ROLL_DURATION * 1000;
+export const DICE_MIN_LANDING_MS = 180;
+export const diceLandingMs = (elapsedMs: number) =>
+  Math.max(DICE_MIN_LANDING_MS, DICE_SETTLE_MS - elapsedMs);
 export const DICE_HOP_TIMES = [0, 0.36, 0.72, 0.88, 1];
 export const DICE_HOP_EASINGS = ['easeOut', 'easeIn', 'easeOut', 'easeInOut'] as const;
 
@@ -210,7 +213,7 @@ export const DICE_SIX_POP_OPTIONS = {
 
 export const getDiceCubeTransition = (isRollingAnim: boolean, prefersReducedMotion: boolean) =>
   prefersReducedMotion
-    ? { duration: 0.14, ease: EASE_OUT }
+    ? { duration: 0 }
     : {
         duration: isRollingAnim ? DICE_ROLL_DURATION : 0.24,
         ease: isRollingAnim ? EASE_DICE_ROLL : EASE_IN_OUT,

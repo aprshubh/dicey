@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DICE_SETTLE_MS } from '../animations/index.js';
+import { useReducedMotion } from 'motion/react';
+import { DICE_SETTLE_MS, diceLandingMs } from '../animations/index.js';
 import { realtimeClient } from '../api/realtime.js';
 import { getServerNowMs, roomsApi, type CreateRoomOptions } from '../api/rooms.js';
 import {
@@ -16,6 +17,8 @@ import type {
 import { soundFx } from '../audio/index.js';
 
 const ACTIVE_ROOM_STORAGE_KEY = 'dicey:active-room-id';
+
+export type OnlineDiceRoll = { color: PlayerColor; landingMs: number | null };
 
 export const saveActiveRoomId = (roomId: string | null) => {
   try {
@@ -56,7 +59,10 @@ export function useOnlineRoom({
   const [room, setRoom] = useState<RoomDocument | null>(null);
   const [onlineBusy, setOnlineBusy] = useState(false);
   const [onlineError, setOnlineError] = useState('');
-  const [isOnlineRolling, setIsOnlineRolling] = useState(false);
+  const [onlineRoll, setOnlineRoll] = useState<OnlineDiceRoll | null>(null);
+  const isOnlineRolling = onlineRoll !== null;
+  const reduced = useReducedMotion();
+  const diceSettleMs = reduced ? 0 : DICE_SETTLE_MS;
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [connectionStatus, setConnectionStatus] =
     useState<RealtimeConnectionStatus>('disconnected');
@@ -213,7 +219,7 @@ export function useOnlineRoom({
                 setScreen('online-game');
               }
             }
-          }, DICE_SETTLE_MS);
+          }, diceSettleMs);
           return;
         }
         applyRoomUpdate(event.room, subscribedRoomId);
@@ -240,7 +246,7 @@ export function useOnlineRoom({
       pendingOpponentRoomRef.current = null;
       pendingWsRoomRef.current = null;
     };
-  }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate, setScreen, setLastDiceByColor]);
+  }, [room?.id, user?.id, isOnlineScreen, applyRoomUpdate, setScreen, setLastDiceByColor, diceSettleMs]);
 
   // Sync opponents' dice rolls online so everyone sees the die tumble and land on their rolled number
   useEffect(() => {
@@ -265,8 +271,8 @@ export function useOnlineRoom({
       opponentRollTimerRef.current = null;
       setOpponentRollingColor(null);
       if (roll.value === 6) soundFx.six();
-    }, DICE_SETTLE_MS);
-  }, [screen, room?.game?.lastRoll, user, setLastDiceByColor]);
+    }, diceSettleMs);
+  }, [screen, room?.game?.lastRoll, user, setLastDiceByColor, diceSettleMs]);
 
   // Online turn countdown (clock-skew-corrected via serverTime — M8)
   useEffect(() => {
@@ -367,7 +373,7 @@ export function useOnlineRoom({
     setLastDiceByColor({});
     realtimeClient.disconnect();
     setRoom(null);
-    setIsOnlineRolling(false);
+    setOnlineRoll(null);
     setOnlineBusy(false);
 
     if (leavingRoomId) {
@@ -401,21 +407,27 @@ export function useOnlineRoom({
     const targetRoomId = currentRoom.id;
     const prevConsecutiveSixes = currentRoom.game.consecutiveSixes;
     const active = currentRoom.game.players[currentRoom.game.currentPlayerIndex];
+    if (!active) return;
+    const startedAt = performance.now();
+    const session = onlineSessionGenRef.current;
     isRollingRef.current = true;
     pendingWsRoomRef.current = null;
-    setIsOnlineRolling(true);
+    setOnlineRoll({ color: active.color, landingMs: null });
     setOnlineBusy(true);
     soundFx.diceRoll();
     try {
-      const minRollDelay = new Promise<void>((resolve) => window.setTimeout(resolve, DICE_SETTLE_MS));
       const updated = await roomsApi.rollDice(targetRoomId, currentRoom.revision);
-      if (activeRoomIdRef.current !== targetRoomId) return;
+      if (activeRoomIdRef.current !== targetRoomId || onlineSessionGenRef.current !== session) return;
       const rolled = updated.game?.lastRoll?.value ?? updated.game?.diceValue ?? null;
-      if (rolled && active) {
+      if (rolled) {
+        const landingMs = reduced ? 0 : diceLandingMs(performance.now() - startedAt);
         setLastDiceByColor((prev) => ({ ...prev, [active.color]: rolled }));
+        setOnlineRoll({ color: active.color, landingMs });
+        if (landingMs) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, landingMs));
+        }
       }
-      await minRollDelay;
-      if (activeRoomIdRef.current !== targetRoomId) return;
+      if (activeRoomIdRef.current !== targetRoomId || onlineSessionGenRef.current !== session) return;
       if (updated.game?.lastRoll?.rollId) {
         lastSeenRollIdRef.current = Math.max(
           lastSeenRollIdRef.current,
@@ -473,7 +485,7 @@ export function useOnlineRoom({
           : updated;
       applyRoomUpdate(latest, targetRoomId);
     } catch (err) {
-      if (activeRoomIdRef.current !== targetRoomId) return;
+      if (activeRoomIdRef.current !== targetRoomId || onlineSessionGenRef.current !== session) return;
       const msg = err instanceof Error ? err.message : 'Roll failed';
       if (!msg.toLowerCase().includes('stale')) {
         flashBanner(msg);
@@ -483,13 +495,15 @@ export function useOnlineRoom({
         .then((fresh) => applyRoomUpdate(fresh, targetRoomId))
         .catch(() => {});
     } finally {
-      isRollingRef.current = false;
-      const leftover = takeBufferedWsRoom();
-      if (leftover) applyRoomUpdate(leftover, targetRoomId);
-      setIsOnlineRolling(false);
-      setOnlineBusy(false);
+      if (onlineSessionGenRef.current === session) {
+        isRollingRef.current = false;
+        const leftover = takeBufferedWsRoom();
+        if (leftover) applyRoomUpdate(leftover, targetRoomId);
+        setOnlineRoll(null);
+        setOnlineBusy(false);
+      }
     }
-  }, [onlineBusy, setLastDiceByColor, flashBanner, applyRoomUpdate]);
+  }, [onlineBusy, setLastDiceByColor, flashBanner, applyRoomUpdate, reduced]);
 
   const handleOnlineMove = useCallback(
     async (tokenId: string) => {
@@ -644,6 +658,7 @@ export function useOnlineRoom({
     onlineError,
     setOnlineError,
     isOnlineRolling,
+    onlineRoll,
     secondsLeft,
     connectionStatus,
     opponentRollingColor,

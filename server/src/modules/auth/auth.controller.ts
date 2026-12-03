@@ -47,6 +47,11 @@ const extractMetadata = (req: Request): RequestMetadata => ({
     ipAddress: req.ip || req.socket.remoteAddress,
 });
 
+export const isMobileClient = (req: Request): boolean => {
+    const header = req.headers['x-client-type'];
+    return typeof header === 'string' && header.trim().toLowerCase() === 'mobile';
+};
+
 export class AuthController {
     public register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
@@ -98,12 +103,19 @@ export class AuthController {
             const { user, tokens } = await authService.login(req.body, metadata);
 
             setAuthCookies(res, tokens);
+            const mobile = isMobileClient(req);
+            if (mobile) {
+                res.setHeader('Cache-Control', 'no-store');
+            }
 
             res.status(200).json({
                 success: true,
                 message: 'Logged in successfully',
                 data: {
                     user,
+                    ...(mobile
+                        ? { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken }
+                        : {}),
                 },
             });
         } catch (error) {
@@ -127,10 +139,17 @@ export class AuthController {
             const { tokens } = await authService.refreshTokens(refreshToken, metadata);
 
             setAuthCookies(res, tokens);
+            const mobile = isMobileClient(req);
+            if (mobile) {
+                res.setHeader('Cache-Control', 'no-store');
+            }
 
             res.status(200).json({
                 success: true,
                 message: 'Token pair refreshed successfully',
+                ...(mobile
+                    ? { data: { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken } }
+                    : {}),
             });
         } catch (error) {
             if (error instanceof UnauthorizedError) {
@@ -192,10 +211,17 @@ export class AuthController {
             const { tokens } = await authService.changePassword(userId, req.body, metadata);
 
             setAuthCookies(res, tokens);
+            const mobile = isMobileClient(req);
+            if (mobile) {
+                res.setHeader('Cache-Control', 'no-store');
+            }
 
             res.status(200).json({
                 success: true,
                 message: 'Password changed successfully',
+                ...(mobile
+                    ? { data: { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken } }
+                    : {}),
             });
         } catch (error) {
             next(error);

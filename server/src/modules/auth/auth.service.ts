@@ -196,7 +196,13 @@ export class AuthService {
         }
 
         user.lastLogin = new Date();
+        user.authVersion = (user.authVersion ?? 0) + 1;
         await user.save();
+
+        // Enforce single active device/session per account: revoke prior sessions and close older realtime sockets
+        await revokeAllUserSessions(user.id);
+        await invalidateUserAuthStatus(user.id);
+        closeUserRealtimeConnections(user.id, 4001, 'Signed in on another device');
 
         const tokenId = generateTokenId();
         const tokens = generateTokenPair(
@@ -204,7 +210,7 @@ export class AuthService {
                 userId: user.id,
                 email: user.email,
                 role: user.role,
-                authVersion: user.authVersion ?? 0,
+                authVersion: user.authVersion,
             },
             tokenId
         );

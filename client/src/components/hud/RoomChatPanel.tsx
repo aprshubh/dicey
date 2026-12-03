@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { backdropVariants, chatDrawerVariants } from '../../animations/index.js';
+import { roomsApi, type RoomReportReason } from '../../api/rooms.js';
 import { soundFx } from '../../audio/index.js';
 import { COLOR_PALETTE } from '../../constants/colors.js';
 import { acquireOverlayInert } from '../../utils/overlayInert.js';
@@ -16,6 +17,13 @@ const QUICK_MESSAGES = [
   '😂',
 ];
 
+const REPORT_REASONS: Array<{ value: RoomReportReason; label: string }> = [
+  { value: 'harassment', label: 'Harassment' },
+  { value: 'hate', label: 'Hate speech' },
+  { value: 'spam', label: 'Spam' },
+  { value: 'other', label: 'Other' },
+];
+
 interface RoomChatPanelProps {
   open: boolean;
   roomId?: string | null;
@@ -23,8 +31,12 @@ interface RoomChatPanelProps {
   currentUserId: string | null;
   error: string;
   disabled: boolean;
+  draft?: string;
+  onDraftChange?: (value: string) => void;
+  sending?: boolean;
   onClose: () => void;
-  onSend: (text: string) => boolean;
+  onSend: (text: string, fromDraft?: boolean) => boolean;
+  onBlockPlayer?: (player: { id: string; name: string }) => void;
 }
 
 const formatTime = (iso: string): string => {
@@ -40,10 +52,19 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   currentUserId,
   error,
   disabled,
+  draft: controlledDraft,
+  onDraftChange,
+  sending = false,
   onClose,
   onSend,
+  onBlockPlayer,
 }) => {
-  const [draft, setDraft] = useState('');
+  const [uncontrolledDraft, setUncontrolledDraft] = useState('');
+  const draft = controlledDraft !== undefined ? controlledDraft : uncontrolledDraft;
+  const setDraft = onDraftChange ?? setUncontrolledDraft;
+  const [reportingMsg, setReportingMsg] = useState<ChatMessage | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportNotice, setReportNotice] = useState('');
   const panelRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -110,29 +131,42 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
   }, [open, disabled, onClose]);
 
   useEffect(() => {
-    setDraft('');
-  }, [roomId]);
-
-  useEffect(() => {
-    if (disabled || (!open && messages.length === 0)) {
-      setDraft('');
+    if (controlledDraft === undefined) {
+      setUncontrolledDraft('');
     }
-  }, [disabled, open, messages.length]);
+    setReportingMsg(null);
+    setReportNotice('');
+  }, [roomId, controlledDraft]);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (disabled) return;
-    const trimmed = draft.trim();
-    if (!trimmed) return;
-    if (onSend(trimmed)) {
-      setDraft('');
+    if (disabled || sending) return;
+    if (!draft.trim()) return;
+    const ok = onSend(draft, true);
+    if (ok && controlledDraft === undefined) {
+      setUncontrolledDraft('');
     }
   };
 
   const handleQuickSend = (text: string) => {
-    if (disabled) return;
+    if (disabled || sending) return;
     soundFx.click();
-    onSend(text);
+    onSend(text, false);
+  };
+
+  const handleReportSubmit = async (reason: RoomReportReason) => {
+    if (!reportingMsg || !roomId || reportBusy) return;
+    setReportBusy(true);
+    setReportNotice('');
+    try {
+      await roomsApi.reportPlayer(roomId, reportingMsg.senderId, reason, reportingMsg.id);
+      setReportingMsg(null);
+      setReportNotice(`Reported ${reportingMsg.senderName}.`);
+    } catch (err) {
+      setReportNotice(err instanceof Error ? err.message : 'Could not submit report.');
+    } finally {
+      setReportBusy(false);
+    }
   };
 
   if (typeof document === 'undefined') return null;
@@ -244,12 +278,90 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
                             <span>{msg.text}</span>
                             <span className="chat-msg-time">{formatTime(msg.createdAt)}</span>
                           </p>
+                          {!isOwn && (roomId || onBlockPlayer) && (
+                            <div
+                              className="chat-msg-actions"
+                              style={{ display: 'flex', gap: 8, marginTop: 4, fontSize: 11, opacity: 0.85 }}
+                            >
+                              {roomId && (
+                                <button
+                                  type="button"
+                                  className="chat-msg-action-btn"
+                                  style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                                  onClick={() => {
+                                    soundFx.click();
+                                    setReportingMsg((prev) => (prev?.id === msg.id ? null : msg));
+                                    setReportNotice('');
+                                  }}
+                                >
+                                  Report
+                                </button>
+                              )}
+                              {onBlockPlayer && (
+                                <button
+                                  type="button"
+                                  className="chat-msg-action-btn"
+                                  style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                                  onClick={() => {
+                                    soundFx.click();
+                                    onBlockPlayer({ id: msg.senderId, name: msg.senderName });
+                                    if (reportingMsg?.senderId === msg.senderId) {
+                                      setReportingMsg(null);
+                                    }
+                                    setReportNotice(`Blocked ${msg.senderName}. Their chat and voice are now hidden.`);
+                                  }}
+                                >
+                                  Block
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
                   })
                 )}
               </div>
+
+              {reportingMsg && (
+                <div
+                  className="chat-report-bar"
+                  role="region"
+                  aria-label={`Report ${reportingMsg.senderName}`}
+                  style={{ padding: '8px 12px', borderTop: '1px solid var(--border-subtle, rgba(255,255,255,0.12))', fontSize: 12 }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <span>Report {reportingMsg.senderName}:</span>
+                    <button
+                      type="button"
+                      onClick={() => setReportingMsg(null)}
+                      style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+                      aria-label="Cancel report"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {REPORT_REASONS.map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        className="chat-quick-chip"
+                        disabled={reportBusy}
+                        onClick={() => void handleReportSubmit(item.value)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {reportNotice && (
+                <div className="chat-error-banner" role="status">
+                  {reportNotice}
+                </div>
+              )}
 
               {error && (
                 <div className="chat-error-banner" role="alert">
@@ -263,7 +375,7 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
                     key={text}
                     type="button"
                     className="chat-quick-chip"
-                    disabled={disabled}
+                    disabled={disabled || sending}
                     onClick={() => handleQuickSend(text)}
                   >
                     {text}
@@ -287,9 +399,9 @@ export const RoomChatPanel: React.FC<RoomChatPanelProps> = ({
                 <button
                   type="submit"
                   className="chat-send-btn"
-                  disabled={disabled || !draft.trim()}
+                  disabled={disabled || sending || !draft.trim()}
                 >
-                  Send
+                  {sending ? 'Sending…' : 'Send'}
                 </button>
               </form>
             </motion.section>

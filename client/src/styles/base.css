@@ -170,47 +170,72 @@
 
 /* === styles/tokens.css === */
 :root {
-  /* Raw light / dark color tokens — unified with Dicey warm-paper tactile theme */
-  --bg-canvas-light: #fbf7ef;
-  --bg-canvas-dark: #17181b;
-  --bg-dots-light: #e1d7ca;
-  --bg-dots-dark: #2f2f2a;
+  /* Raw light / dark color tokens — refined warm-neutral & soft-graphite Dicey theme */
+  --bg-canvas-light: #f6f5f0;
+  --bg-canvas-dark: #111315;
+  --bg-dots-light: #dcd9ce;
+  --bg-dots-dark: #262a2e;
   --surface-light: #ffffff;
-  --surface-dark: #23252a;
-  --surface-end-light: #f6f2eb;
-  --surface-end-dark: #1d1f24;
-  --surface-muted-light: #f2ece1;
-  --surface-muted-dark: #2a2d34;
-  --surface-tint-light: #f9f5ec;
-  --surface-tint-dark: #282c34;
-  --surface-active-light: #f4fce0;
-  --surface-active-dark: #232d1c;
-  --seg-bg-light: #ece5d8;
-  --seg-bg-dark: #141518;
-  --ink-light: #141318;
-  --ink-dark: #f7f4ee;
-  --ink-soft-light: #3f4147;
-  --ink-soft-dark: #d1d4da;
-  --ink-muted-light: #64676e;
-  --ink-muted-dark: #9ca1ab;
-  --border-ink-light: #c8bfb2;
-  --border-ink-dark: #43464f;
-  --border-subtle-light: rgba(68, 56, 40, 0.13);
-  --border-subtle-dark: rgba(255, 255, 255, 0.1);
-  --shadow-ink-light: #c7bfb3;
-  --shadow-ink-dark: #0e0f12;
-  --highlight-top-light: rgba(255, 255, 255, 0.85);
-  --highlight-top-dark: rgba(255, 255, 255, 0.09);
-  --ambient-shadow-light: rgba(72, 59, 39, 0.14);
-  --ambient-shadow-dark: rgba(0, 0, 0, 0.44);
-  --alert-error-bg-light: #ffe7ea;
-  --alert-error-bg-dark: #381820;
-  --alert-error-text-light: #a61b39;
-  --alert-error-text-dark: #fda4af;
-  --alert-info-bg-light: #e4f8df;
-  --alert-info-bg-dark: #18301d;
-  --alert-info-text-light: #1f5c1a;
-  --alert-info-text-dark: #a6eb9c;
+  --surface-dark: #1b1e21;
+  --surface-end-light: #f7f7f3;
+  --surface-end-dark: #16191c;
+  --surface-muted-light: #eceee8;
+  --surface-muted-dark: #25292d;
+  --surface-tint-light: #f4f5f0;
+  --surface-tint-dark: #212529;
+  --surface-active-light: #eaf5d0;
+  --surface-active-dark: #2b3820;
+  --seg-bg-light: #e7eae2;
+  --seg-bg-dark: #16181b;
+  --ink-light: #19211b;
+  --ink-dark: #f4f5f0;
+  --ink-soft-light: #434b44;
+  --ink-soft-dark: #c9cfc8;
+  --ink-muted-light: #646b63;
+  --ink-muted-dark: #9ba39a;
+  --border-ink-light: #d1d6cb;
+  --border-ink-dark: #34393d;
+  --border-subtle-light: #e2e6dc;
+  --border-subtle-dark: #292e33;
+  --shadow-ink-light: #c8cec0;
+  --shadow-ink-dark: #0a0c0e;
+  --highlight-top-light: rgba(255, 255, 255, 0.9);
+  --highlight-top-dark: rgba(255, 255, 255, 0.07);
+  --ambient-shadow-light: rgba(25, 33, 27, 0.08);
+  --ambient-shadow-dark: rgba(0, 0, 0, 0.38);
+
+  /* Semantic tinted surfaces (light / dark aware, inspired by mobile tokens) */
+  --soft-green-bg-light: #eaf5d0;
+  --soft-green-bg-dark: #2b3820;
+  --soft-green-ink-light: #285c12;
+  --soft-green-ink-dark: #c4f238;
+  --soft-green-border-light: #cbe396;
+  --soft-green-border-dark: #43592e;
+  --peach-bg-light: #fff1dc;
+  --peach-bg-dark: #27211a;
+  --peach-border-light: #eed6b0;
+  --peach-border-dark: #463a2b;
+  --sky-bg-light: #eaf3ff;
+  --sky-bg-dark: #182332;
+  --sky-border-light: #c0d8fa;
+  --sky-border-dark: #2a3f5b;
+  --mint-bg-light: #eaf5d0;
+  --mint-bg-dark: #1f2c19;
+  --mint-border-light: #c7e393;
+  --mint-border-dark: #39522b;
+  --ambient-glow-primary-light: rgba(184, 240, 62, 0.24);
+  --ambient-glow-primary-dark: rgba(184, 240, 62, 0.14);
+  --ambient-glow-secondary-light: rgba(47, 111, 78, 0.08);
+  --ambient-glow-secondary-dark: rgba(47, 111, 78, 0.14);
+
+  --alert-error-bg-light: #fef2f2;
+  --alert-error-bg-dark: rgba(220, 38, 38, 0.16);
+  --alert-error-text-light: #b91c1c;
+  --alert-error-text-dark: #fca5a5;
+  --alert-info-bg-light: #eaf5d0;
+  --alert-info-bg-dark: #1f2c19;
+  --alert-info-text-light: #285c12;
+  --alert-info-text-dark: #c4f238;
   --board-surface-light: #f4efe4;
   --board-surface-dark: #1c1f27;
   --board-cell-stroke-light: #b9c1ce;
@@ -221,12 +246,12 @@
   --board-socket-outer-dark: #232836;
   --board-socket-inner-light: #ffffff;
   --board-socket-inner-dark: #191c24;
-  --pawn-ring-stroke-light: #141318;
-  --pawn-ring-stroke-dark: #f7f4ee;
-  --scrollbar-track-light: #efe9dc;
-  --scrollbar-track-dark: #141518;
-  --scrollbar-thumb-light: #9e9588;
-  --scrollbar-thumb-dark: #585c69;
+  --pawn-ring-stroke-light: #19211b;
+  --pawn-ring-stroke-dark: #f4f5f0;
+  --scrollbar-track-light: #eceee8;
+  --scrollbar-track-dark: #16181b;
+  --scrollbar-thumb-light: #b4bab0;
+  --scrollbar-thumb-dark: #484e54;
 
   /* Snakes & Ladders board light / dark tokens */
   --snl-tile-a-light: #fffbeb;
@@ -272,6 +297,17 @@
   --shadow-ink: var(--shadow-ink-light);
   --highlight-top: var(--highlight-top-light);
   --ambient-shadow: var(--ambient-shadow-light);
+  --soft-green-bg: var(--soft-green-bg-light);
+  --soft-green-ink: var(--soft-green-ink-light);
+  --soft-green-border: var(--soft-green-border-light);
+  --peach-bg: var(--peach-bg-light);
+  --peach-border: var(--peach-border-light);
+  --sky-bg: var(--sky-bg-light);
+  --sky-border: var(--sky-border-light);
+  --mint-bg: var(--mint-bg-light);
+  --mint-border: var(--mint-border-light);
+  --ambient-glow-primary: var(--ambient-glow-primary-light);
+  --ambient-glow-secondary: var(--ambient-glow-secondary-light);
   --alert-error-bg: var(--alert-error-bg-light);
   --alert-error-text: var(--alert-error-text-light);
   --alert-info-bg: var(--alert-info-bg-light);
@@ -315,6 +351,17 @@
     --shadow-ink: var(--shadow-ink-dark);
     --highlight-top: var(--highlight-top-dark);
     --ambient-shadow: var(--ambient-shadow-dark);
+    --soft-green-bg: var(--soft-green-bg-dark);
+    --soft-green-ink: var(--soft-green-ink-dark);
+    --soft-green-border: var(--soft-green-border-dark);
+    --peach-bg: var(--peach-bg-dark);
+    --peach-border: var(--peach-border-dark);
+    --sky-bg: var(--sky-bg-dark);
+    --sky-border: var(--sky-border-dark);
+    --mint-bg: var(--mint-bg-dark);
+    --mint-border: var(--mint-border-dark);
+    --ambient-glow-primary: var(--ambient-glow-primary-dark);
+    --ambient-glow-secondary: var(--ambient-glow-secondary-dark);
     --alert-error-bg: var(--alert-error-bg-dark);
     --alert-error-text: var(--alert-error-text-dark);
     --alert-info-bg: var(--alert-info-bg-dark);
@@ -359,6 +406,17 @@
     --shadow-ink: light-dark(var(--shadow-ink-light), var(--shadow-ink-dark));
     --highlight-top: light-dark(var(--highlight-top-light), var(--highlight-top-dark));
     --ambient-shadow: light-dark(var(--ambient-shadow-light), var(--ambient-shadow-dark));
+    --soft-green-bg: light-dark(var(--soft-green-bg-light), var(--soft-green-bg-dark));
+    --soft-green-ink: light-dark(var(--soft-green-ink-light), var(--soft-green-ink-dark));
+    --soft-green-border: light-dark(var(--soft-green-border-light), var(--soft-green-border-dark));
+    --peach-bg: light-dark(var(--peach-bg-light), var(--peach-bg-dark));
+    --peach-border: light-dark(var(--peach-border-light), var(--peach-border-dark));
+    --sky-bg: light-dark(var(--sky-bg-light), var(--sky-bg-dark));
+    --sky-border: light-dark(var(--sky-border-light), var(--sky-border-dark));
+    --mint-bg: light-dark(var(--mint-bg-light), var(--mint-bg-dark));
+    --mint-border: light-dark(var(--mint-border-light), var(--mint-border-dark));
+    --ambient-glow-primary: light-dark(var(--ambient-glow-primary-light), var(--ambient-glow-primary-dark));
+    --ambient-glow-secondary: light-dark(var(--ambient-glow-secondary-light), var(--ambient-glow-secondary-dark));
     --alert-error-bg: light-dark(var(--alert-error-bg-light), var(--alert-error-bg-dark));
     --alert-error-text: light-dark(var(--alert-error-text-light), var(--alert-error-text-dark));
     --alert-info-bg: light-dark(var(--alert-info-bg-light), var(--alert-info-bg-dark));
@@ -404,32 +462,32 @@
   --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  /* Signature Dicey playful palette (matching HomeScreen) */
-  --lime: #c6f607;
-  --lime-face: linear-gradient(145deg, #e7ff49, #c6f607 68%, #bbf400);
-  --lime-rim: #9fc128;
-  --lime-edge: #89b719;
-  --lime-highlight: #f5ff93;
-  --forest-face: linear-gradient(145deg, #366718, #214808);
-  --forest-rim: #a8d52b;
-  --forest-edge: #93b922;
-  --surface-face: linear-gradient(155deg, var(--surface), var(--surface-end));
-  --peach-face: linear-gradient(130deg, #fff0db, #ffe0bc);
-  --peach-rim: #dfa979;
-  --peach-edge: #d49b6c;
+  /* Signature Dicey playful palette (refined lime & forest) */
+  --lime: #c4f238;
+  --lime-face: linear-gradient(145deg, #d7fb5a, #c4f238 62%, #b5e625);
+  --lime-rim: #a8d826;
+  --lime-edge: #86b318;
+  --lime-highlight: #efff9e;
+  --forest-face: linear-gradient(145deg, #2f7812, #1d5b0d 58%, #164a0a);
+  --forest-rim: #a8d826;
+  --forest-edge: #7fa91a;
+  --surface-face: linear-gradient(160deg, var(--surface), var(--surface-end));
+  --peach-face: linear-gradient(135deg, var(--peach-bg), color-mix(in oklab, var(--peach-bg) 88%, var(--peach-border)));
+  --peach-rim: var(--peach-border);
+  --peach-edge: color-mix(in oklab, var(--peach-border) 82%, var(--ink));
 
   --coral: #ff5c6c;
   --cobalt: #22a7f2;
   --mint: #2ec971;
   --danger: #e11d48;
 
-  /* Soft-bevel tactile elevation system */
-  --shadow-sm: inset 0 1.5px 0 var(--highlight-top), 0 2.5px 0 var(--shadow-ink), 0 5px 10px var(--ambient-shadow);
-  --shadow-md: inset 0 2px 0 var(--highlight-top), 0 3.5px 0 var(--shadow-ink), 0 8px 18px var(--ambient-shadow);
-  --shadow-lg: inset 0 2px 0 var(--highlight-top), 0 5px 0 var(--shadow-ink), 0 14px 32px var(--ambient-shadow);
+  /* Refined tactile elevation system (softer ambient depth + crisp hairline edges) */
+  --shadow-sm: inset 0 1px 0 var(--highlight-top), 0 1.5px 0 var(--shadow-ink), 0 3px 8px var(--ambient-shadow);
+  --shadow-md: inset 0 1.5px 0 var(--highlight-top), 0 2.5px 0 var(--shadow-ink), 0 8px 20px var(--ambient-shadow);
+  --shadow-lg: inset 0 1.5px 0 var(--highlight-top), 0 4px 0 var(--shadow-ink), 0 16px 36px var(--ambient-shadow);
   --shadow-soft: 0 2px 10px var(--ambient-shadow);
-  --shadow-lime: inset 0 2px 0 var(--lime-highlight), 0 3.5px 0 var(--lime-edge), 0 8px 16px var(--ambient-shadow);
-  --shadow-lime-sm: inset 0 1.5px 0 var(--lime-highlight), 0 2.5px 0 var(--lime-edge), 0 5px 10px var(--ambient-shadow);
+  --shadow-lime: inset 0 1.5px 0 var(--lime-highlight), 0 3px 0 var(--lime-edge), 0 8px 18px var(--ambient-shadow);
+  --shadow-lime-sm: inset 0 1.5px 0 var(--lime-highlight), 0 2px 0 var(--lime-edge), 0 5px 12px var(--ambient-shadow);
 
   --target-size: 38px;
   --board-size: min(

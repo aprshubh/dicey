@@ -28,7 +28,11 @@
   gap: 0.9rem;
   border: 1px solid var(--border-ink);
   border-radius: 1.5rem;
-  background: var(--bg-canvas);
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 68% 36% at 88% 0%, var(--ambient-glow-primary), transparent 72%),
+    radial-gradient(ellipse 52% 28% at 14% 0%, var(--ambient-glow-secondary), transparent 70%);
+  background-repeat: no-repeat;
   color: var(--ink);
   padding: 1.25rem;
   box-shadow: var(--shadow-lg);
@@ -134,10 +138,10 @@
 }
 
 .seg-tab.active {
-  background: var(--forest-face);
-  color: #ffffff;
-  border-color: var(--forest-rim);
-  box-shadow: inset 0 0 0 2px #d8fa64, 0 2px 0 var(--forest-edge), 0 4px 8px var(--ambient-shadow);
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border-ink);
+  box-shadow: 0 1px 4px var(--ambient-shadow);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -315,11 +319,11 @@
   border-radius: 0.78rem;
   border: 1px solid var(--peach-rim);
   background: var(--peach-face);
-  color: var(--ink-on-accent);
+  color: var(--ink);
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: inset 0 1.5px 0 #fff6e9, 0 2px 0 var(--peach-edge);
+  box-shadow: inset 0 1px 0 var(--highlight-top), 0 1.5px 0 var(--peach-rim);
 }
 
 .form-alert {
@@ -402,10 +406,10 @@
 }
 
 .count-pill.selected {
-  background: var(--forest-face);
-  color: #ffffff;
-  border-color: var(--forest-rim);
-  box-shadow: inset 0 0 0 2px #d8fa64, 0 2.5px 0 var(--forest-edge), 0 5px 10px var(--ambient-shadow);
+  background: var(--soft-green-bg);
+  color: var(--soft-green-ink);
+  border-color: var(--soft-green-border);
+  box-shadow: 0 2px 6px var(--ambient-shadow);
   font-weight: 700;
 }
 
@@ -418,10 +422,10 @@
 @media (prefers-reduced-motion: no-preference) {
   .count-pill:active {
     transform: translateY(1.5px);
-    box-shadow: inset 0 1.5px 0 var(--highlight-top), 0 1px 0 var(--shadow-ink);
+    box-shadow: inset 0 1px 0 var(--highlight-top), 0 1px 0 var(--shadow-ink);
   }
   .count-pill.selected:active {
-    box-shadow: inset 0 0 0 2px #d8fa64, 0 1px 0 var(--forest-edge);
+    box-shadow: 0 1px 3px var(--ambient-shadow);
   }
 }
 
@@ -605,8 +609,7 @@
 /* Team badges keep dark ink on pastel pills */
 .team-badge-1,
 .team-badge-2,
-.assist-badge,
-.btn-ghost-sm {
+.assist-badge {
   color: var(--ink-on-accent);
 }
 

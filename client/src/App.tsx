@@ -7,6 +7,7 @@ import { RoomInviteToast } from './components/hud/RoomInviteToast.js';
 import { HomeScreen, type AuthInitStatus } from './screens/HomeScreen.js';
 import type { OfflineSetupConfig } from './engine/offlineLudo.js';
 import { readBrowserLocation, splitUrl, useAppRouter } from './hooks/useAppRouter.js';
+import { useBlockedPlayers } from './hooks/useBlockedPlayers.js';
 import { useFriends } from './hooks/useFriends.js';
 import { useOfflineGame } from './hooks/useOfflineGame.js';
 import { loadActiveRoomId, useOnlineRoom } from './hooks/useOnlineRoom.js';
@@ -29,6 +30,7 @@ import {
   isSeoRoutePath,
   type SeoPlayAction,
 } from './seo/pages.js';
+import { LEGAL_PAGES, isLegalRoutePath } from './legal/pages.js';
 import type { GameType, IUser, OfflineMode, PlayerColor } from './types.js';
 import {
   getAudioSettings,
@@ -71,6 +73,9 @@ const ProfileModal = lazy(() =>
 );
 const SeoLandingPage = lazy(() =>
   import('./screens/SeoLandingPage.js').then((mod) => ({ default: mod.SeoLandingPage })),
+);
+const LegalPage = lazy(() =>
+  import('./screens/LegalPage.js').then((mod) => ({ default: mod.LegalPage })),
 );
 const MotionModal = lazy(() =>
   import('./components/ui/Modal.js').then((mod) => ({ default: mod.Modal })),
@@ -278,6 +283,7 @@ function App() {
     onlineError,
     setOnlineError,
     isOnlineRolling,
+    onlineRoll,
     secondsLeft,
     connectionStatus,
     opponentRollingColor,
@@ -308,16 +314,20 @@ function App() {
       (onlineScreenForHook === 'online-lobby' || onlineScreenForHook === 'online-game'),
   );
 
+  const blockedPlayersState = useBlockedPlayers(user?.id ?? null);
+
   const roomChat = useRoomChat({
     room,
     user,
     enabled: isRoomCommsActive,
+    blockedPlayerIds: blockedPlayersState.blockedIds,
   });
 
   const roomVoice = useRoomVoice({
     room,
     user,
     enabled: isRoomCommsActive,
+    blockedPlayerIds: blockedPlayersState.blockedIds,
     onNotice: flashBanner,
   });
 
@@ -594,7 +604,13 @@ function App() {
   }, [restoreSavedRoom, replaceUrl]);
 
   const rememberBackgroundForModal = useCallback(() => {
-    if (route.kind === 'home' || route.kind === 'seo' || route.kind === 'online-lobby' || route.kind === 'online-room') {
+    if (
+      route.kind === 'home' ||
+      route.kind === 'seo' ||
+      route.kind === 'legal' ||
+      route.kind === 'online-lobby' ||
+      route.kind === 'online-room'
+    ) {
       setModalReturnUrl(currentFullUrl);
     }
   }, [route.kind, currentFullUrl]);
@@ -1011,6 +1027,7 @@ function App() {
           soundOn={soundOn}
           chat={roomChat}
           voice={roomVoice}
+          onBlockPlayer={blockedPlayersState.toggleBlockedPlayer}
           onToggleSound={toggleSound}
           onOpenSettings={handleOpenSettings}
           onExit={handleExitOfflineMatch}
@@ -1039,6 +1056,7 @@ function App() {
           user={user}
           lastOfflineConfig={lastOfflineConfig}
           isRolling={isOnlineRolling}
+            onlineRoll={onlineRoll}
           isAnimatingMove={isAnimatingMove}
           onlineBusy={onlineBusy}
           opponentRollingColor={opponentRollingColor}
@@ -1049,6 +1067,7 @@ function App() {
           soundOn={soundOn}
           chat={roomChat}
           voice={roomVoice}
+          onBlockPlayer={blockedPlayersState.toggleBlockedPlayer}
           onToggleSound={toggleSound}
           onOpenSettings={handleOpenSettings}
           onExit={() => void handleOnlineLeave()}
@@ -1097,6 +1116,7 @@ function App() {
           connectionStatus={connectionStatus}
           chat={roomChat}
           voice={roomVoice}
+          blockedPlayersState={blockedPlayersState}
           friendsState={friendsState}
           onOpenFriends={handleOpenFriends}
           onReconnect={() => realtimeClient.reconnectNow()}
@@ -1127,8 +1147,28 @@ function App() {
     );
   }
 
-  // SEO Landing Page (or modal opened on top of an SEO Landing Page)
+  // Legal Page (/privacy, /terms, /delete-account)
   const backgroundPathname = splitUrl(modalReturnUrl).pathname;
+  const activeLegalPath =
+    route.kind === 'legal'
+      ? route.path
+      : (route.kind === 'offline-setup' || route.kind === 'auth' || route.kind === 'profile') &&
+          isLegalRoutePath(backgroundPathname)
+        ? backgroundPathname
+        : null;
+
+  if (activeLegalPath) {
+    return (
+      <Suspense fallback={<div className="screen-shell home-shell" aria-busy="true" />}>
+        <LegalPage page={LEGAL_PAGES[activeLegalPath]} onNavigate={navigateTo}>
+          {sharedHomeModals}
+          {settingsModalNode}
+        </LegalPage>
+      </Suspense>
+    );
+  }
+
+  // SEO Landing Page (or modal opened on top of an SEO Landing Page)
   const activeSeoPath =
     route.kind === 'seo'
       ? route.path

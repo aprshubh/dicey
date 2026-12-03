@@ -123,6 +123,7 @@ export type RealtimeConnectionStatus = 'disconnected' | 'connecting' | 'connecte
 
 export interface ChatMessage {
   id: string;
+  clientMessageId?: string;
   roomId: string;
   senderId: string;
   senderName: string;
