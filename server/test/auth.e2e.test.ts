@@ -347,8 +347,8 @@ const runTests = async () => {
         assert.equal(invalidatedRes.status, 401);
         console.log('✓ Stolen / reused token detected & all sessions purged');
 
-        // 12. Re-login on two devices & test Change Password invalidating other active device
-        console.log('\n[12] Re-logging in on two devices...');
+        // 12. Single-device enforcement: second login immediately revokes prior device session
+        console.log('\n[12] Testing single-device login revocation...');
         await clearRateLimits();
         const reloginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
             method: 'POST',
@@ -359,7 +359,7 @@ const runTests = async () => {
             }),
         });
         assert.equal(reloginRes.status, 200);
-        session = extractCookies(reloginRes);
+        const firstDeviceSession = extractCookies(reloginRes);
 
         const secondDeviceLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
             method: 'POST',
@@ -370,10 +370,28 @@ const runTests = async () => {
             }),
         });
         assert.equal(secondDeviceLoginRes.status, 200);
-        const secondDeviceSession = extractCookies(secondDeviceLoginRes);
+        session = extractCookies(secondDeviceLoginRes);
 
-        // 13. Change Password while another device is active
-        console.log('\n[13] Testing POST /change-password revokes other active device...');
+        // Device 1's access token and refresh token must be revoked immediately when Device 2 logs in
+        const device1MeAfterSecondLogin = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: firstDeviceSession.header },
+        });
+        assert.equal(device1MeAfterSecondLogin.status, 401);
+        assert.equal((await device1MeAfterSecondLogin.json()).code, 'SESSION_REVOKED');
+
+        const device1RefreshAfterSecondLogin = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Cookie: firstDeviceSession.header,
+            },
+        });
+        assert.equal(device1RefreshAfterSecondLogin.status, 401);
+        console.log('✓ Second device login immediately revoked prior device session');
+
+        // 13. Change Password rotates current session and revokes prior tokens
+        console.log('\n[13] Testing POST /change-password revokes prior session tokens...');
+        const preChangeSession = session;
         const changePassRes = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
             method: 'POST',
             headers: {
@@ -389,28 +407,28 @@ const runTests = async () => {
         session = extractCookies(changePassRes);
         assert.ok(session.accessToken);
 
-        // Device 1 remains authenticated with its newly issued cookies
-        const device1MeAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        // Active device remains authenticated with its newly issued cookies
+        const activeDeviceMeAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/me`, {
             headers: { Cookie: session.header },
         });
-        assert.equal(device1MeAfterPwChange.status, 200);
+        assert.equal(activeDeviceMeAfterPwChange.status, 200);
 
-        // Device 2's access token and refresh token must both be rejected immediately
-        const device2MeAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/me`, {
-            headers: { Cookie: secondDeviceSession.header },
+        // Previous access token and refresh token must both be rejected immediately
+        const priorMeAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: preChangeSession.header },
         });
-        assert.equal(device2MeAfterPwChange.status, 401);
-        assert.equal((await device2MeAfterPwChange.json()).code, 'SESSION_REVOKED');
+        assert.equal(priorMeAfterPwChange.status, 401);
+        assert.equal((await priorMeAfterPwChange.json()).code, 'SESSION_REVOKED');
 
-        const device2RefreshAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
+        const priorRefreshAfterPwChange = await fetch(`${baseUrl}/api/v1/auth/refresh-token`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                Cookie: secondDeviceSession.header,
+                Cookie: preChangeSession.header,
             },
         });
-        assert.equal(device2RefreshAfterPwChange.status, 401);
-        console.log('✓ Password changed & other active device sessions revoked');
+        assert.equal(priorRefreshAfterPwChange.status, 401);
+        console.log('✓ Password changed & prior session tokens revoked');
 
         // 14. Forgot Password & Reset Password (6-digit OTP)
         console.log('\n[14] Testing Forgot & Reset Password Flow...');
@@ -490,9 +508,16 @@ const runTests = async () => {
         assert.equal(deviceBRes.status, 200);
         const deviceB = extractCookies(deviceBRes);
 
+        // Single-device login already revoked deviceA
+        const deviceAMeAfterBLogin = await fetch(`${baseUrl}/api/v1/auth/me`, {
+            headers: { Cookie: deviceA.header },
+        });
+        assert.equal(deviceAMeAfterBLogin.status, 401);
+        assert.equal((await deviceAMeAfterBLogin.json()).code, 'SESSION_REVOKED');
+
         const logoutAllRes = await fetch(`${baseUrl}/api/v1/auth/logout-all`, {
             method: 'POST',
-            headers: { Cookie: deviceA.header },
+            headers: { Cookie: deviceB.header },
         });
         assert.equal(logoutAllRes.status, 200);
 
@@ -501,7 +526,7 @@ const runTests = async () => {
         });
         assert.equal(deviceBMeAfter.status, 401);
         assert.equal((await deviceBMeAfter.json()).code, 'SESSION_REVOKED');
-        console.log('✓ Logout-All immediately revoked other device access tokens');
+        console.log('✓ Logout-All immediately revoked active access tokens via authVersion');
 
         // 18. Account-level OTP attempt lockout (5 wrong attempts invalidates OTP & blocks)
         console.log('\n[18] Testing account-level OTP brute-force lockout...');
