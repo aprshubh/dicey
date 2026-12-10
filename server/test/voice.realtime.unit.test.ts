@@ -65,6 +65,13 @@ async function run() {
         sentMessages.push(msg);
     };
 
+    for (const raw of ['null', '[]', 'true', '1', '"ping"', '{']) {
+        await handleClientMessage(peer, raw);
+        assert.equal(sentMessages.pop()?.code, 'INVALID_MESSAGE');
+    }
+    await handleClientMessage(peer, '{"type":"unknown"}');
+    assert.equal(sentMessages.pop()?.code, 'UNSUPPORTED_MESSAGE');
+
     // Stub Redis user status cache + publish + roomService
     const origGet = redisClient.get;
     const origPublish = redisClient.publish;
@@ -74,6 +81,20 @@ async function run() {
         Object.defineProperty(redisClient, 'isReady', { value: true, configurable: true });
         (redisClient as unknown as { get: (k: string) => Promise<string | null> }).get = async () =>
             JSON.stringify({ isActive: true, isVerified: true, authVersion: 1, passwordChangedAt: null });
+        const closeEvents: number[] = [];
+        const revokedPeer = new WebSocketPeer('revoked-user', createMockSocket(), 0);
+        revokedPeer.close = (code) => { closeEvents.push(code ?? 1000); };
+        revokedPeer.send = (message) => { assert.fail('Revoked connection sent ' + message.type); };
+        await handleClientMessage(revokedPeer, '{"type":"ping"}');
+        assert.deepEqual(closeEvents, [1008]);
+
+        const nonMember = new WebSocketPeer('non-member', createMockSocket(), 1);
+        nonMember.send = (message) => { sentMessages.push(message); };
+        roomService.getRoomForMember = async () => { throw new Error('Room access denied'); };
+        await handleClientMessage(nonMember, '{"type":"room:subscribe","roomId":"room-1"}');
+        assert.equal(sentMessages.pop()?.code, 'ROOM_ACCESS_DENIED');
+        assert.equal(nonMember.rooms.size, 0);
+
         (roomService as unknown as { getRoomForMember: typeof roomService.getRoomForMember }).getRoomForMember =
             async () =>
                 ({

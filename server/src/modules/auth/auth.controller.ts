@@ -102,10 +102,11 @@ export class AuthController {
             const metadata = extractMetadata(req);
             const { user, tokens } = await authService.login(req.body, metadata);
 
-            setAuthCookies(res, tokens);
             const mobile = isMobileClient(req);
             if (mobile) {
                 res.setHeader('Cache-Control', 'no-store');
+            } else {
+                setAuthCookies(res, tokens);
             }
 
             res.status(200).json({
@@ -138,10 +139,11 @@ export class AuthController {
             const metadata = extractMetadata(req);
             const { tokens } = await authService.refreshTokens(refreshToken, metadata);
 
-            setAuthCookies(res, tokens);
             const mobile = isMobileClient(req);
             if (mobile) {
                 res.setHeader('Cache-Control', 'no-store');
+            } else {
+                setAuthCookies(res, tokens);
             }
 
             res.status(200).json({
@@ -210,10 +212,11 @@ export class AuthController {
             const metadata = extractMetadata(req);
             const { tokens } = await authService.changePassword(userId, req.body, metadata);
 
-            setAuthCookies(res, tokens);
             const mobile = isMobileClient(req);
             if (mobile) {
                 res.setHeader('Cache-Control', 'no-store');
+            } else {
+                setAuthCookies(res, tokens);
             }
 
             res.status(200).json({

@@ -68,7 +68,7 @@ export const LEGAL_PAGES: Record<LegalRoutePath, LegalPageConfig> = {
         heading: '4. Data Retention & Account Deletion',
         paragraphs: [
           'You can permanently delete your Dicey account at any time inside the app (Profile → Delete Account), on the web, or by visiting our Account Deletion page.',
-          'When you confirm account deletion, your profile, credentials, active sessions, friendships, and match history are permanently removed. Safety and moderation report records may be retained for up to 90 days to prevent abuse.',
+          'When you confirm account deletion, your profile, credentials, active sessions, friendships, and pending room invites are permanently removed immediately. Historical multiplayer match records are retained in anonymized form ("Deleted Player") so opponents’ match statistics remain intact, and safety/moderation report records may be retained for up to 90 days to prevent abuse.',
         ],
       },
       {
@@ -182,7 +182,8 @@ export const LEGAL_PAGES: Record<LegalRoutePath, LegalPageConfig> = {
           'Once confirmed, account deletion is permanent and cannot be undone:',
         ],
         bullets: [
-          'Permanently deleted immediately: your name, username, email address, password hash, active sessions, friendships, room invites, and match history.',
+          'Permanently deleted immediately: your name, username, email address, password hash, active sessions, friendships, and pending room invites.',
+          'Anonymized immediately: historical multiplayer match records have your display name replaced with "Deleted Player" so opponents’ match stats remain accurate.',
           'Temporarily retained (up to 90 days): abuse and moderation report records involving reported chat content, retained solely for trust and safety compliance before automatic removal.',
         ],
       },

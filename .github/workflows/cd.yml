@@ -120,6 +120,8 @@ jobs:
           ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
           REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          TURN_URLS: ${{ vars.TURN_URLS }}
+          TURN_SHARED_SECRET: ${{ secrets.TURN_SHARED_SECRET }}
           OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
           OCI_BUCKET_NAME: ${{ vars.OCI_BUCKET_NAME }}
         run: |
@@ -148,6 +150,9 @@ jobs:
               "RESEND_API_KEY=$RESEND_API_KEY" \
               'MAIL_FROM="Dicey <no-reply@dicey.in>"' \
               'APP_URL=https://www.dicey.in'
+            if [ -n "${TURN_URLS:-}" ] && [ -n "${TURN_SHARED_SECRET:-}" ]; then
+              printf '%s\n' "TURN_URLS=$TURN_URLS" "TURN_SHARED_SECRET=$TURN_SHARED_SECRET"
+            fi
             if [ -n "${OCI_NAMESPACE:-}" ] && [ -n "${OCI_BUCKET_NAME:-}" ]; then
               printf '%s\n' "OCI_NAMESPACE=$OCI_NAMESPACE" "OCI_BUCKET_NAME=$OCI_BUCKET_NAME"
             fi

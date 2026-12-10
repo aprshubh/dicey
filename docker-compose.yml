@@ -25,6 +25,8 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:?Set RESEND_API_KEY}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM}
       APP_URL: ${APP_URL:?Set APP_URL}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
     expose: ["10000"]
     depends_on:
       mongodb: { condition: service_healthy }

@@ -33,9 +33,8 @@ const acceptUpgrade = async (
         return;
     }
     const origin = request.headers.origin;
-    const originDisallowed = config.isProduction
-        ? !origin || !config.allowedOrigins.includes(origin)
-        : Boolean(origin && !config.allowedOrigins.includes(origin));
+    // Browsers always include Origin on WebSocket upgrades; native mobile apps omit it and authenticate via single-use ticket.
+    const originDisallowed = Boolean(origin && !config.allowedOrigins.includes(origin));
     if (originDisallowed) {
         writeHttpError(socket, 403, 'Forbidden');
         return;

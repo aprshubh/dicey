@@ -8,6 +8,8 @@ import { roomChatArchiveKey } from './room.store.js';
 import { RoomReport } from './room-report.model.js';
 import { getTurnIceConfig } from './turn-credentials.js';
 import User from '../auth/auth.model.js';
+import { invalidateUserAuthStatus, revokeAllUserSessions } from '../auth/utils/redis-token.util.js';
+import { closeUserRealtimeConnections } from '../realtime/websocket.server.js';
 import { redisClient } from '../../config/redis.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/index.js';
 import type { RoomChatMessage } from '../realtime/websocket.handlers.js';
@@ -128,6 +130,33 @@ router.patch('/moderation/reports/:reportId', roomReportLimiter, validate(report
     });
     if (!report) throw new NotFoundError('Report not found.');
     res.json({ success: true });
+}));
+
+const suspendUserSchema = z.object({
+    params: z.object({
+        userId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'Invalid user ID'),
+    }),
+});
+
+router.post('/moderation/users/:userId/suspend', roomReportLimiter, validate(suspendUserSchema), asyncRoute(async (req, res) => {
+    const moderatorId = req.user!.userId;
+    await requireModerator(moderatorId);
+    const targetUserId = String(req.params.userId);
+    if (targetUserId === moderatorId) {
+        throw new BadRequestError('Moderators cannot suspend their own account.');
+    }
+    const updated = await User.findByIdAndUpdate(
+        targetUserId,
+        { $set: { isActive: false }, $inc: { authVersion: 1 } },
+        { new: true },
+    );
+    if (!updated) throw new NotFoundError('User not found.');
+    await Promise.all([
+        revokeAllUserSessions(targetUserId),
+        invalidateUserAuthStatus(targetUserId),
+    ]);
+    closeUserRealtimeConnections(targetUserId, 1008, 'Account suspended');
+    res.json({ success: true, message: 'User suspended and active sessions revoked.' });
 }));
 
 router.post('/:roomId/reports', roomReportLimiter, validate(reportSchema), asyncRoute(async (req, res) => {

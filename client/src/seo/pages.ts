@@ -722,7 +722,7 @@ export function buildHomeStructuredData(): Record<string, unknown> {
         name: 'Dicey',
         alternateName: ['Dicey Arcade', 'Dicey Game'],
         url: `${SITE_ORIGIN}/`,
-        logo: `${SITE_ORIGIN}/favicon.svg`,
+        logo: `${SITE_ORIGIN}/icon-512.png`,
       },
       {
         '@type': 'WebSite',

@@ -157,7 +157,12 @@ export const sendError = (peer: WebSocketPeer, code: string, message: string): v
 export const handleClientMessage = async (peer: WebSocketPeer, raw: string): Promise<void> => {
     let message: JsonMessage;
     try {
-        message = JSON.parse(raw) as JsonMessage;
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            sendError(peer, 'INVALID_MESSAGE', 'Message must be a JSON object.');
+            return;
+        }
+        message = parsed as JsonMessage;
     } catch {
         sendError(peer, 'INVALID_MESSAGE', 'Message must be valid JSON.');
         return;

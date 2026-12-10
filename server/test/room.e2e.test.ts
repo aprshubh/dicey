@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import { ConflictError, ForbiddenError } from '../src/shared/errors/index.js';
+import config from '../src/config/config.js';
+import connectDB from '../src/config/db.js';
 import connectRedis, { redisClient } from '../src/config/redis.js';
+import MatchHistory from '../src/modules/matches/match-history.model.js';
+import { roomChatArchiveKey } from '../src/modules/rooms/room.store.js';
 import roomService, { roomChatKey, type RoomDocument } from '../src/modules/rooms/room.service.js';
 
 const runTests = async (): Promise<void> => {
-    await connectRedis();
+    if (config.isProduction) throw new Error('Refusing to run e2e tests in production mode.');
 
     const owner = { userId: 'room-test-owner', email: 'owner@example.test' };
     const guest = { userId: 'room-test-guest', email: 'guest@example.test' };
@@ -14,6 +19,8 @@ const runTests = async (): Promise<void> => {
     let roomCode = '';
 
     try {
+        await Promise.all([connectRedis(), connectDB(config.mongoUri)]);
+        await MatchHistory.init();
         let room = await roomService.createRoom(owner, { maxPlayers: 2, isPrivate: true });
         roomId = room.id;
         roomCode = room.code;
@@ -73,6 +80,7 @@ const runTests = async (): Promise<void> => {
         const rejectedRolls = [rollAttemptA, rollAttemptB].filter((r) => r.status === 'rejected');
         assert.equal(fulfilledRolls.length, 1, 'CAS must allow only one concurrent roll at the same revision');
         assert.equal(rejectedRolls.length, 1, 'CAS must reject the competing concurrent roll with ConflictError');
+        assert.ok(rejectedRolls[0].reason instanceof ConflictError);
         room = (fulfilledRolls[0] as PromiseFulfilledResult<RoomDocument>).value;
 
         let attempts = 0;
@@ -97,6 +105,7 @@ const runTests = async (): Promise<void> => {
         const rejectedMoves = [moveAttemptA, moveAttemptB].filter((r) => r.status === 'rejected');
         assert.equal(fulfilledMoves.length, 1, 'CAS must allow only one concurrent move at the same revision');
         assert.equal(rejectedMoves.length, 1, 'CAS must reject the competing concurrent move');
+        assert.ok(rejectedMoves[0].reason instanceof ConflictError);
         room = (fulfilledMoves[0] as PromiseFulfilledResult<RoomDocument>).value;
         const movedToken = room.game!.players
             .find((player) => player.id === activePlayer.id)!
@@ -157,17 +166,31 @@ const runTests = async (): Promise<void> => {
             0,
             'ephemeral room chat must be cleared when match finishes',
         );
+        assert.equal(await redisClient.lLen(roomChatArchiveKey(room.id)), 1);
+        const recordedMatch = await MatchHistory.findOne({ roomId: room.id }).lean();
+        assert.equal(recordedMatch?.winnerId, owner.userId, 'the winning player must be persisted');
+        assert.ok(!(await redisClient.sIsMember('dicey:match-history:pending', room.id)));
 
         console.log('Room integration tests passed.');
     } finally {
-        if (roomId) {
-            await redisClient.del([
-                'dicey:room:' + roomId,
-                'dicey:room-code:' + roomCode,
-                roomChatKey(roomId),
+        try {
+            if (roomId) {
+                await Promise.all([
+                    MatchHistory.deleteOne({ roomId }),
+                    redisClient.del([
+                        'dicey:room:' + roomId,
+                        'dicey:room-code:' + roomCode,
+                        roomChatKey(roomId),
+                        roomChatArchiveKey(roomId),
+                    ]),
+                ]);
+            }
+        } finally {
+            await Promise.allSettled([
+                mongoose.disconnect(),
+                redisClient.isOpen ? redisClient.quit() : Promise.resolve(),
             ]);
         }
-        if (redisClient.isOpen) await redisClient.quit();
     }
 };
 
